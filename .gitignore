@@ -1,0 +1,12 @@
+.setup/
+.venv/
+.ruff_cache/
+.pytest_cache/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+.runtime/
+config/hardware.local.json

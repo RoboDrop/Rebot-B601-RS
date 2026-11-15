@@ -1,0 +1,1248 @@
+{
+  "verified": [
+    {
+      "joint": 1,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 36.0,
+      "value": 36.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.17,
+      "value": 0.17000000178813934,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.012,
+      "value": 0.012000000104308128,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 57.0,
+      "value": 57.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 13.0,
+      "value": 13.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 12.0,
+      "value": 12.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 12.0,
+      "value": 12.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 1.0,
+      "value": 1.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 3.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 1,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 36.0,
+      "value": 36.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.08,
+      "value": 0.07999999821186066,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.012,
+      "value": 0.012000000104308128,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 57.0,
+      "value": 57.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 17.0,
+      "value": 17.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 13.5,
+      "value": 13.5,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 1.5,
+      "value": 1.5,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 0.4,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 0.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 36.0,
+      "value": 36.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.08,
+      "value": 0.07999999821186066,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.012,
+      "value": 0.012000000104308128,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 57.0,
+      "value": 57.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 17.0,
+      "value": 17.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 13.5,
+      "value": 13.5,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 1.5,
+      "value": 1.5,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 0.4,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 0.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 14.0,
+      "value": 14.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.125,
+      "value": 0.125,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.0158,
+      "value": 0.015799999237060547,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 1.0,
+      "value": 1.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 16.0,
+      "value": 16.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 30.0,
+      "value": 30.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 8.0,
+      "value": 8.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.05,
+      "value": 0.05000000074505806,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 20.0,
+      "value": 20.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 1.0,
+      "value": 1.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 3.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 4,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 14.0,
+      "value": 14.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.125,
+      "value": 0.125,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.0158,
+      "value": 0.015799999237060547,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 33.0,
+      "value": 33.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 16.0,
+      "value": 16.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 18.0,
+      "value": 18.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 5.0,
+      "value": 5.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.05,
+      "value": 0.05000000074505806,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 20.0,
+      "value": 20.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 1.0,
+      "value": 1.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 3.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 5,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 14.0,
+      "value": 14.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.125,
+      "value": 0.125,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.0158,
+      "value": 0.015799999237060547,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 33.0,
+      "value": 33.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 16.0,
+      "value": 16.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 5.0,
+      "value": 5.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.05,
+      "value": 0.05000000074505806,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 20.0,
+      "value": 20.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 1.0,
+      "value": 1.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 3.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 6,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "runMode",
+      "param_id": "0x7005",
+      "type": "i8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "limitTorque",
+      "param_id": "0x700b",
+      "type": "f32",
+      "default": 14.0,
+      "value": 14.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "curKp",
+      "param_id": "0x7010",
+      "type": "f32",
+      "default": 0.125,
+      "value": 0.125,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "curKi",
+      "param_id": "0x7011",
+      "type": "f32",
+      "default": 0.0158,
+      "value": 0.015799999237060547,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "curFilterGain",
+      "param_id": "0x7014",
+      "type": "f32",
+      "default": 0.1,
+      "value": 0.10000000149011612,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "limitSpd",
+      "param_id": "0x7017",
+      "type": "f32",
+      "default": 33.0,
+      "value": 33.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "limitCur",
+      "param_id": "0x7018",
+      "type": "f32",
+      "default": 16.0,
+      "value": 16.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "locKp",
+      "param_id": "0x701e",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "spdKp",
+      "param_id": "0x701f",
+      "type": "f32",
+      "default": 5.0,
+      "value": 5.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "spdKi",
+      "param_id": "0x7020",
+      "type": "f32",
+      "default": 0.02,
+      "value": 0.019999999552965164,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "spdFilterGain",
+      "param_id": "0x7021",
+      "type": "f32",
+      "default": 0.05,
+      "value": 0.05000000074505806,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "accRad",
+      "param_id": "0x7022",
+      "type": "f32",
+      "default": 20.0,
+      "value": 20.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 1.0,
+      "value": 1.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "accSet",
+      "param_id": "0x7025",
+      "type": "f32",
+      "default": 10.0,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 0.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "canTimeout",
+      "param_id": "0x7028",
+      "type": "u32",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "zeroSta",
+      "param_id": "0x7029",
+      "type": "u8",
+      "default": 1.0,
+      "value": 1,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "damper",
+      "param_id": "0x702a",
+      "type": "u8",
+      "default": 0.0,
+      "value": 0,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "addOffset",
+      "param_id": "0x702b",
+      "type": "f32",
+      "default": 0.0,
+      "value": 0.0,
+      "error": null
+    }
+  ],
+  "differences": [
+    {
+      "joint": 2,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 0.4,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 2,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 0.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "velMax",
+      "param_id": "0x7024",
+      "type": "f32",
+      "default": 0.4,
+      "value": 10.0,
+      "error": null
+    },
+    {
+      "joint": 3,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 0.0,
+      "value": 3,
+      "error": null
+    },
+    {
+      "joint": 7,
+      "key": "epScanTime",
+      "param_id": "0x7026",
+      "type": "u16",
+      "default": 0.0,
+      "value": 3,
+      "error": null
+    }
+  ]
+}

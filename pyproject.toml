@@ -1,0 +1,6 @@
+[project]
+name = "rebot-planner"
+version = "0.1.0"
+description = "Local B601-RS sequence planner and supervised execution"
+requires-python = ">=3.11,<3.12"
+dependencies = ["numpy==2.4.6", "scipy==1.17.1", "tesseract-robotics-nanobind==0.34.1.7", "motorbridge==0.6.0"]

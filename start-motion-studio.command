@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+if curl -fsS --max-time 1 http://127.0.0.1:8776/api/status >/dev/null 2>&1; then
+  open http://127.0.0.1:8776
+  exit 0
+fi
+if [ ! -f config/hardware.local.json ]; then
+  printf '%s\n' 'Configure config/hardware.local.json first. See README.md.'
+  exit 1
+fi
+mkdir -p .runtime
+nohup ./start.sh --hardware config/hardware.local.json --allow-physical-execution >.runtime/server.log 2>&1 &
+printf '%s\n' "$!" >.runtime/server.pid
+# The server is local; this loop never changes or restarts network services.
+for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  if curl -fsS --max-time 1 http://127.0.0.1:8776/api/status >/dev/null 2>&1; then
+    open http://127.0.0.1:8776
+    exit 0
+  fi
+  sleep 1
+done
+printf '%s\n' 'Motion Studio did not start. See .runtime/server.log.'
+exit 1

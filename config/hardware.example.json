@@ -1,0 +1,58 @@
+{
+  "channel": "can0",
+  "adapter_label": "UTC-T01 / XCAN-USB, dedicated Rebot CAN adapter",
+  "host_id": 253,
+  "calibration_verified": false,
+  "model_sign": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "model_offset": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "gripper_m_per_rad": 0.010615711252653929,
+  "kp": [
+    50,
+    150,
+    150,
+    50,
+    50,
+    50,
+    50
+  ],
+  "kd": [
+    3,
+    10,
+    10,
+    5,
+    4,
+    4,
+    4
+  ],
+  "max_temperature_c": 70,
+  "watchdog_ms": 300,
+  "control_hz": 50,
+  "profile_verified": false,
+  "profile_name": "Seeed B601-RS / MotorBridge RS gripper",
+  "adapter_usb": {
+    "vendor_id": 3186,
+    "product_id": 12,
+    "location_id": 17825792
+  },
+  "sources": {
+    "arm_profile": "https://github.com/Seeed-Projects/reBotArm_control_py/blob/main/config/rebotarm_rs.yaml",
+    "gripper_mapping": "https://github.com/motorbridge/motorbridge-studio/blob/main/src/components/RobotArmPage.jsx",
+    "quick_start": "https://wiki.seeedstudio.com/rebot_b601_rs_getting_started/"
+  }
+}

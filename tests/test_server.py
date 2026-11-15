@@ -1,0 +1,81 @@
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from rebot_planner.hardware import Hardware
+from rebot_planner.server import Application, handler
+
+
+class ServerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = Application(Hardware())
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler(cls.app))
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+
+    def post(
+        self, path, body, origin="http://127.0.0.1:8776", content="application/json"
+    ):
+        req = urllib.request.Request(
+            self.url + path,
+            data=json.dumps(body).encode(),
+            headers={
+                "Origin": origin,
+                "Host": "127.0.0.1:8776",
+                "Content-Type": content,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def test_cross_origin_and_non_json_requests_rejected(self):
+        self.assertEqual(
+            self.post("/api/connect", {}, origin="https://example.com")[0], 403
+        )
+        self.assertEqual(self.post("/api/connect", {}, content="text/plain")[0], 415)
+        self.assertIsNone(self.app.hardware.controller)
+
+    def test_cannot_execute_client_invented_plan(self):
+        status, result = self.post(
+            "/api/execute",
+            {
+                "plan_id": "invented",
+                "confirm": "EXECUTE ON REBOT",
+                "frames": [{"q": [0] * 7}],
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("expired", result["error"])
+
+    def test_confirmation_required_before_execution(self):
+        status, result = self.post("/api/execute", {"plan_id": "anything"})
+        self.assertEqual(status, 400)
+        self.assertIn("Confirm", result["error"])
+
+    def test_default_connection_does_not_open_bus(self):
+        status, result = self.post("/api/connect", {})
+        self.assertEqual(status, 400)
+        self.assertIn("--hardware", result["error"])
+        self.assertIsNone(self.app.hardware.controller)
+
+    def test_stop_is_available_without_planner_lock(self):
+        with self.app.planning_lock:
+            self.assertEqual(self.post("/api/stop", {})[0], 200)
+        self.assertTrue(self.app.hardware.abort.is_set())
+
+
+if __name__ == "__main__":
+    unittest.main()

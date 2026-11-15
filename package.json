@@ -1,0 +1,21 @@
+{
+  "name": "rebot-motion-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5178",
+    "build": "vite build",
+    "start": "./scripts/python.sh -m rebot_planner.server",
+    "test": "./scripts/python.sh -m unittest discover -s tests -v && node --test tests/document.test.js"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "three": "0.183.2",
+    "urdf-loader": "0.12.6"
+  },
+  "devDependencies": {
+    "vite": "8.0.10"
+  }
+}

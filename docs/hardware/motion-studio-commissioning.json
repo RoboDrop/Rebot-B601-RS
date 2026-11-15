@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-14",
+  "all_motors_online": true,
+  "motor_ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "watchdog_ms": 300,
+  "watchdog_register": "0x7028",
+  "watchdog_raw": 6000,
+  "parameter_audit_count": 133,
+  "existing_parameter_differences_preserved": 5,
+  "physical_trial": {
+    "plan_duration_seconds": 4.5,
+    "joint": 6,
+    "target_excursion_rad": 0.035,
+    "measured_excursion_rad": 0.03217824548482895,
+    "return_error_rad": -3.5353004932403564e-05,
+    "max_other_joint_deviation_rad": [
+      0.0012357069936115295,
+      0.0,
+      0.0,
+      0.00023009447613731027,
+      0.0004218439571559429
+    ],
+    "final_motor_states": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "max_temperature_c": 27.0,
+    "error": ""
+  },
+  "scope": "Small unloaded wrist move from calibrated folded pose. No full-workspace, payload, or measured gripper stroke certification.",
+  "host_network_changes": "none"
+}

@@ -1,0 +1,410 @@
+import json
+import plistlib
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+
+from rebot_planner.hardware import Hardware
+from rebot_planner.collision_monitor import CollisionMonitorError
+from rebot_planner.model import HOME, ROOT
+
+
+class FakeMotor:
+    def __init__(self, index, owner):
+        self.index = index
+        self.owner = owner
+        self.pos = HOME[index] / ((0.05 / 4.71) if index == 6 else 1)
+        self.watchdog = 0
+        self.mode = 0
+        self.enabled = False
+
+    def robstride_get_param_f32(self, *args, **kwargs):
+        return self.pos
+
+    def robstride_get_param_i8(self, *args, **kwargs):
+        return self.mode
+
+    def robstride_get_param_u32(self, *args, **kwargs):
+        return self.watchdog if not self.owner.bad_watchdog else 0
+
+    def robstride_write_param_u32(self, address, value):
+        self.watchdog = value
+        self.owner.calls.append(("watchdog", self.index, address, value))
+
+    def get_state(self):
+        return SimpleNamespace(
+            pos=self.pos,
+            vel=0,
+            t_mos=self.owner.temperature,
+            t_rotor=25,
+            fault_code=self.owner.fault,
+            status_code=2 if self.enabled else 0,
+        )
+
+    def get_state_snapshot(self):
+        return SimpleNamespace(
+            feedback_age_s=self.owner.age,
+            state=SimpleNamespace(
+                pos=self.pos,
+                vel=0,
+                t_mos=self.owner.temperature,
+                t_rotor=25,
+                fault_code=0,
+            ),
+        )
+
+    def ensure_mode(self, *args):
+        self.owner.calls.append(("mode", self.index))
+        self.mode = 0
+
+    def send_mit(self, pos, vel, kp, kd, tau):
+        self.pos = pos
+        self.owner.calls.append(("command", self.index, pos))
+
+    def enable(self):
+        self.enabled = True
+        self.owner.calls.append(("enable", self.index))
+
+    def disable(self):
+        self.enabled = False
+        self.owner.calls.append(("disable", self.index))
+
+    def close(self):
+        pass
+
+
+class FakeController:
+    def __init__(self, channel):
+        self.calls = []
+        self.age = 0.0
+        self.temperature = 25
+        self.fault = 0
+        self.bad_watchdog = False
+        self.motors = []
+
+    def add_robstride_motor(self, motor_id, host, model):
+        m = FakeMotor(motor_id - 1, self)
+        self.motors.append(m)
+        return m
+
+    def poll_feedback_once(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class ClearMonitor:
+    def __init__(self, *args):
+        pass
+
+    def initial(self, q, check_abort):
+        check_abort()
+
+    def check(self, q):
+        pass
+
+    def close(self):
+        pass
+
+
+class HardwareTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.config = json.loads((ROOT / "config/hardware.example.json").read_text())
+        self.path = Path(self.temp.name) / "hardware.json"
+        self.controllers = []
+
+    def make(self, verified=True, allowed=True):
+        self.config.update(calibration_verified=verified, profile_verified=verified)
+        self.path.write_text(json.dumps(self.config))
+        hw = Hardware(self.path, allowed, FakeController)
+        self.controllers.append(hw)
+        return hw
+
+    def tearDown(self):
+        for hw in self.controllers:
+            hw.shutdown()
+        self.temp.cleanup()
+
+    def plan(self):
+        return {
+            "start": HOME,
+            "duration": 0.05,
+            "obstacles": [],
+            "frames": [{"t": 0, "q": HOME}, {"t": 0.05, "q": HOME}],
+        }
+
+    def test_startup_and_connect_do_not_enable_or_move(self):
+        hw = self.make()
+        self.assertIsNone(hw.controller)
+        hw.connect()
+        self.assertEqual(hw.controller.calls, [])
+        self.assertEqual(hw.phase, "ready")
+
+    def test_execution_requires_launch_flag_and_calibration(self):
+        for verified, allowed in [(False, True), (True, False)]:
+            hw = self.make(verified, allowed)
+            hw.connect()
+            with self.assertRaises(ValueError):
+                hw.execute(self.plan())
+            self.assertEqual(hw.controller.calls, [])
+
+    def test_stale_plan_start_rejected(self):
+        hw = self.make()
+        hw.connect()
+        hw.controller.motors[0].pos += 0.2
+        with self.assertRaisesRegex(ValueError, "differs"):
+            hw.execute(self.plan())
+        self.assertEqual(hw.controller.calls, [])
+
+    def test_conversion_round_trip(self):
+        hw = self.make()
+        hw.config["model_sign"] = [-1, 1, -1, 1, 1, 1, -1]
+        hw.config["model_offset"] = [0.1, 0.5, 0.2, 0, 0, 0, 0.3]
+        np.testing.assert_allclose(hw.to_model(hw.to_motor(HOME)), HOME)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_success_holds_and_stop_disables_every_motor(self):
+        hw = self.make()
+        hw.connect()
+        hw.execute(self.plan())
+        deadline = time.monotonic() + 2
+        while hw.phase != "holding" and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(0.03)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        hw.stop()
+        hw.worker.join(1)
+        self.assertEqual(hw.phase, "ready", hw.error)
+        self.assertTrue(all(not m.enabled for m in hw.motors))
+        writes = [c for c in hw.controller.calls if c[0] == "watchdog"]
+        self.assertEqual(len(writes), 7)
+        self.assertTrue(all(c[2:] == (0x7028, 6000) for c in writes))
+        self.assertEqual(sum(c[0] == "disable" for c in hw.controller.calls), 7)
+
+    def test_collision_fault_snapshot_survives_later_telemetry(self):
+        checked = list(HOME)
+        checked[0] = 0.012
+
+        class FaultMonitor(ClearMonitor):
+            def check(self, q):
+                raise CollisionMonitorError("Live pose collision: test contact", checked)
+
+        hw = self.make()
+        hw.connect()
+        with patch("rebot_planner.hardware.CollisionMonitor", FaultMonitor):
+            hw.execute({**self.plan(), "id": "failed-plan"})
+            hw.worker.join(2)
+        snapshot = hw.status()["last_fault"]
+        self.assertEqual(snapshot["checked_q"], checked)
+        self.assertEqual(snapshot["latest_feedback_q"], HOME)
+        self.assertEqual(snapshot["last_commanded_q"], HOME)
+        self.assertEqual(snapshot["plan_id"], "failed-plan")
+        self.assertTrue(all(not motor.enabled for motor in hw.motors))
+        hw.motors[0].pos = 0.1
+        self.assertEqual(hw.refresh()["actual"][0], 0.1)
+        self.assertEqual(snapshot["latest_feedback_q"][0], HOME[0])
+        self.assertEqual(snapshot["checked_q"], checked)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_feedback_and_temperature_faults_never_enable(self):
+        for field, value in [("age", 1), ("temperature", 85), ("fault", 8)]:
+            hw = self.make()
+            hw.connect()
+            setattr(hw.controller, field, value)
+            with self.assertRaises(RuntimeError):
+                hw.execute(self.plan())
+            self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_heartbeat_loss_disables_every_motor(self):
+        hw = self.make()
+        hw.connect()
+        hw.execute(self.plan())
+        time.sleep(0.2)
+        hw.last_heartbeat = time.monotonic() - 3
+        hw.worker.join(1)
+        self.assertEqual(hw.phase, "fault")
+        self.assertIn("heartbeat", hw.error)
+        self.assertTrue(all(not m.enabled for m in hw.motors))
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_stop_during_mode_setup_prevents_enable(self):
+        hw = self.make()
+        hw.connect()
+        hw.motors[0].ensure_mode = lambda *args: hw.stop()
+        hw.execute(self.plan())
+        hw.worker.join(1)
+        self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_watchdog_readback_failure_never_enables(self):
+        hw = self.make()
+        hw.connect()
+        hw.controller.bad_watchdog = True
+        hw.execute(self.plan())
+        hw.worker.join(1)
+        self.assertEqual(hw.phase, "fault")
+        self.assertIn("watchdog verification", hw.error)
+        self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
+
+    def test_small_encoder_noise_is_clamped_but_real_limit_errors_rejected(self):
+        hw = self.make()
+        q = [0, -0.0005, -0.0001, 0, 0, 0, 0]
+        self.assertEqual(hw.to_model(q)[1], 0)
+        q[1] = -0.01
+        with self.assertRaises(ValueError):
+            hw.to_model(q)
+
+    def test_limit_error_identifies_gripper_reference_instead_of_clamping_it(self):
+        hw = self.make()
+        raw = hw.to_motor(HOME)
+        raw[6] = -0.15945731103420258
+        with self.assertRaisesRegex(ValueError, r"Gripper J7 maps to -1\.693 mm.*closed-position reference"):
+            hw.to_model(raw)
+        raw[1] = -0.01
+        with self.assertRaisesRegex(ValueError, r"J2 is -0\.01000 rad.*Gripper J7"):
+            hw.to_model(raw)
+
+    def test_verified_gripper_reference_round_trips_without_changing_arm_mapping(self):
+        hw = self.make()
+        closed_motor_position = -0.15945731103420258
+        hw.config["model_offset"][6] = -closed_motor_position
+        for travel in (0, 0.00005780916459336403, 0.025, 0.05):
+            q = np.array(HOME)
+            q[6] = travel
+            raw = hw.to_motor(q)
+            np.testing.assert_array_equal(raw[:6], q[:6])
+            np.testing.assert_allclose(hw.to_model(raw), q, atol=1e-15)
+            self.assertAlmostEqual(raw[6], closed_motor_position + travel / hw.config["gripper_m_per_rad"])
+
+    def test_closed_gripper_with_negative_motor_reference_connects_without_commands(self):
+        closed_motor_position = -0.1594189703464508
+
+        class ClosedGripperController(FakeController):
+            def add_robstride_motor(self, motor_id, host, model):
+                motor = super().add_robstride_motor(motor_id, host, model)
+                if motor_id == 7:
+                    motor.pos = closed_motor_position
+                return motor
+
+        hw = self.make()
+        hw.config["model_offset"][6] = -closed_motor_position
+        hw.factory = ClosedGripperController
+        status = hw.connect()
+        self.assertEqual(status["phase"], "ready")
+        self.assertEqual(status["raw"][6], closed_motor_position)
+        self.assertEqual(status["actual"][6], 0)
+        self.assertEqual(hw.controller.calls, [])
+
+    def test_bad_motor_feedback_is_rejected_before_mapping(self):
+        hw = self.make()
+        for raw in ([0] * 6, [0] * 8, [0] * 6 + [float("nan")]):
+            with self.assertRaisesRegex(ValueError, "seven finite positions"):
+                hw.to_model(raw)
+
+    def test_idle_stop_disables_external_enabled_motor_and_disconnect_releases(self):
+        hw = self.make()
+        hw.connect()
+        hw.motors[0].enabled = True
+        with self.assertRaisesRegex(ValueError, "already enabled"):
+            hw.execute(self.plan())
+        hw.stop()
+        hw.worker.join(1)
+        self.assertFalse(any(m.enabled for m in hw.motors))
+        hw.disconnect()
+        self.assertEqual(hw.phase, "disconnected")
+        self.assertIsNone(hw.controller)
+
+    def test_idle_stale_feedback_prevents_capture(self):
+        hw = self.make()
+        hw.connect()
+        hw.controller.age = 1
+        self.assertEqual(hw.refresh()["phase"], "fault")
+        self.assertIsNone(hw.actual)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_only_run_owner_can_refresh_heartbeat(self):
+        hw = self.make()
+        hw.connect()
+        result = hw.execute(self.plan())
+        before = hw.last_heartbeat
+        self.assertNotIn("lease", hw.status())
+        with self.assertRaises(ValueError):
+            hw.heartbeat("a different browser")
+        self.assertEqual(hw.last_heartbeat, before)
+        hw.heartbeat(result["lease"])
+        hw.stop()
+        hw.worker.join(1)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_late_heartbeat_after_stop_is_harmless_and_cannot_keep_new_run_alive(self):
+        hw = self.make()
+        hw.connect()
+        old_lease = hw.execute(self.plan())["lease"]
+        hw.stop()
+        hw.worker.join(1)
+        before = hw.last_heartbeat
+        self.assertEqual(hw.heartbeat(old_lease)["phase"], "ready")
+        self.assertEqual(hw.last_heartbeat, before)
+        hw.execute(self.plan())
+        before = hw.last_heartbeat
+        with self.assertRaises(ValueError):
+            hw.heartbeat(old_lease)
+        self.assertEqual(hw.last_heartbeat, before)
+        hw.stop()
+        hw.worker.join(1)
+
+    def test_stop_during_preflight_read_prevents_start(self):
+        hw = self.make()
+        hw.connect()
+        original = hw.motors[0].robstride_get_param_f32
+
+        def interrupted_read(*args, **kwargs):
+            hw.abort.set()
+            return original(*args, **kwargs)
+
+        hw.motors[0].robstride_get_param_f32 = interrupted_read
+        with self.assertRaisesRegex(ValueError, "Stopped during"):
+            hw.execute(self.plan())
+        self.assertIsNone(hw.worker)
+        self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
+
+    def test_macos_adapter_identity_accepts_ioreg_dictionary_and_rejects_wrong_port(
+        self,
+    ):
+        hw = self.make()
+        identity = hw.config["adapter_usb"]
+        node = {
+            "idVendor": identity["vendor_id"],
+            "idProduct": identity["product_id"],
+            "locationID": identity["location_id"],
+        }
+        tree = plistlib.dumps({"IORegistryEntryChildren": [node]})
+        with (
+            patch("rebot_planner.hardware.sys.platform", "darwin"),
+            patch("rebot_planner.hardware.ROOT", Path(self.temp.name)),
+            patch("rebot_planner.hardware.subprocess.check_output", return_value=tree),
+        ):
+            hw._claim_adapter()
+            self.assertIsNotNone(hw.bus_lock)
+            hw._close()
+            hw.config["adapter_usb"]["location_id"] += 1
+            with self.assertRaisesRegex(ValueError, "missing, moved, or ambiguous"):
+                hw._claim_adapter()
+
+    def test_unverified_read_exposes_raw_not_model_pose(self):
+        hw = self.make(False)
+        status = hw.connect()
+        self.assertIsNone(status["actual"])
+        self.assertEqual(len(status["raw"]), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
