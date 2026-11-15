@@ -18,8 +18,15 @@ import time
 import numpy as np
 
 from .collision_monitor import CollisionMonitor
-from .model import LOWER, ROOT, UPPER, bounded, vector
-from .planning import sample_plan
+from .model import LOWER, ROOT, UPPER, VELOCITY, bounded, vector
+from .planning import sample_plan_state
+
+
+def next_control_tick(tick, finished, period):
+    """Skip expired deadlines instead of sending catch-up command bursts."""
+    if finished - tick > 0.15:
+        raise RuntimeError("Control loop overrun")
+    return tick + max(1, math.floor((finished - tick) / period) + 1) * period
 
 
 class Hardware:
@@ -125,6 +132,17 @@ class Hardware:
         q = vector(q).copy()
         q[6] /= self.config["gripper_m_per_rad"]
         return (q - self.config["model_offset"]) * self.config["model_sign"]
+
+    def to_motor_velocity(self, velocity):
+        velocity = np.asarray(velocity, dtype=float)
+        if velocity.shape != (7,) or not np.all(np.isfinite(velocity)):
+            raise ValueError("Command velocity must contain seven finite values")
+        if np.any(np.abs(velocity) > VELOCITY + 1e-9):
+            raise ValueError("Command velocity exceeds motion limits")
+        raw = velocity.copy()
+        raw[6] /= self.config["gripper_m_per_rad"]
+        # Offsets calibrate position only; signs and units also apply to speed.
+        return raw * self.config["model_sign"]
 
     def _claim_adapter(self):
         identity = self.config.get("adapter_usb")
@@ -432,18 +450,21 @@ class Hardware:
                     raise RuntimeError("Control loop overrun")
                 # Ramp gains while holding the measured start; then execute.
                 elapsed = max(0.0, now - began - 1.0)
-                target = sample_plan(plan, min(elapsed, plan["duration"]))
+                target, velocity = sample_plan_state(
+                    plan, min(elapsed, plan["duration"])
+                )
                 actual = self._feedback(last_target)
                 if now - began > 0.15 and any(s != 2 for s in self.motor_states):
                     raise RuntimeError("A motor left run mode unexpectedly")
                 monitor.check(actual)
                 raw = self.to_motor(target)
+                raw_velocity = self.to_motor_velocity(velocity)
                 ramp = min(1.0, now - began)
                 for i, motor in enumerate(self.motors):
                     self._check_abort()
                     motor.send_mit(
                         float(raw[i]),
-                        0,
+                        float(raw_velocity[i]),
                         self.config["kp"][i] * ramp,
                         self.config["kd"][i],
                         0,
@@ -452,7 +473,7 @@ class Hardware:
                 self.elapsed = min(elapsed, plan["duration"])
                 if elapsed >= plan["duration"]:
                     self.phase = "holding"
-                tick += period
+                tick = next_control_tick(tick, time.monotonic(), period)
                 self.abort.wait(max(0, tick - time.monotonic()))
         except InterruptedError as exc:
             self.error = str(exc) if str(exc) != "Stopped by operator" else ""

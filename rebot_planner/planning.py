@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from bisect import bisect_left
 import numpy as np
 from .model import RobotModel, vector, bounded, LOWER, UPPER, VELOCITY, ACCELERATION
 
@@ -94,12 +95,44 @@ def quintic(u):
 
 
 def sample_plan(plan, seconds):
+    return sample_plan_state(plan, seconds)[0]
+
+
+def sample_plan_state(plan, seconds):
+    """Position and its analytic velocity on the collision-checked path.
+
+    Each piece is one straight joint-space edge, including constant dwells.
+    Evaluating its quintic directly avoids the velocity steps introduced by
+    linear interpolation between preview frames. Lookup is logarithmic and
+    never rebuilds a full trajectory-sized time array in the control loop.
+    """
+    pieces = plan.get("pieces")
+    if plan.get("interpolation") == "quintic" and pieces:
+        i = min(
+            len(pieces) - 1, bisect_left(pieces, seconds, key=lambda p: p["end"])
+        )
+        piece = pieces[i]
+        duration = piece["end"] - piece["start"]
+        u = float(np.clip((seconds - piece["start"]) / duration, 0, 1))
+        a, b = np.array(piece["q0"]), np.array(piece["q1"])
+        delta = b - a
+        q = a + delta * quintic(u)
+        velocity = delta * (30 * u**2 * (1 - u)**2 / duration)
+        return q, velocity
+
+    # Legacy frame-only plans retain position-only behavior. Do not infer a
+    # velocity target from sampled positions with discontinuous slopes.
     frames = plan["frames"]
-    times = [f["t"] for f in frames]
-    i = max(0, min(len(frames) - 2, int(np.searchsorted(times, seconds)) - 1))
+    if len(frames) == 1:
+        q = np.array(frames[0]["q"])
+        return q, np.zeros_like(q)
+    i = max(0, min(
+        len(frames) - 2, bisect_left(frames, seconds, key=lambda f: f["t"]) - 1
+    ))
     a, b = frames[i], frames[i + 1]
     u = np.clip((seconds - a["t"]) / max(1e-9, b["t"] - a["t"]), 0, 1)
-    return np.array(a["q"]) + (np.array(b["q"]) - a["q"]) * u
+    q = np.array(a["q"]) + (np.array(b["q"]) - a["q"]) * u
+    return q, np.zeros_like(q)
 
 
 def plan_sequence(payload, model=None):
@@ -114,6 +147,7 @@ def plan_sequence(payload, model=None):
         raise ValueError(f"Start collides: {hit}")
     frames = [{"t": 0.0, "q": start.tolist(), "tcp": model.tcp(start), "step": 0}]
     segments = []
+    pieces = []
     current = start
     clock = 0.0
     for index, step in enumerate(steps):
@@ -125,6 +159,10 @@ def plan_sequence(payload, model=None):
         began = clock
         if kind == "wait":
             clock += bounded(step.get("seconds", 1), 0.05, 30, "Wait")
+            pieces.append({
+                "start": began, "end": clock,
+                "q0": current.tolist(), "q1": current.tolist(),
+            })
             frames.append(
                 {
                     "t": clock,
@@ -169,6 +207,10 @@ def plan_sequence(payload, model=None):
                     int(np.ceil(duration * 50)),
                     int(np.ceil(np.max(delta / RESOLUTION) * 1.875)),
                 )
+                pieces.append({
+                    "start": clock, "end": clock + duration,
+                    "q0": a.tolist(), "q1": b.tolist(),
+                })
                 for n in range(1, count + 1):
                     u = n / count
                     q = a + (b - a) * quintic(u)
@@ -199,6 +241,8 @@ def plan_sequence(payload, model=None):
     return {
         "id": uuid.uuid4().hex,
         "frames": frames,
+        "interpolation": "quintic",
+        "pieces": pieces,
         "duration": clock,
         "segments": segments,
         "speed": speed,

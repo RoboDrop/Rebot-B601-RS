@@ -99,6 +99,19 @@ export function loadDocument() {
   }
 }
 export function sample(plan, t) {
+  if (plan.interpolation === "quintic" && plan.pieces?.length) {
+    const pieces = plan.pieces;
+    let low = 0, high = pieces.length - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (pieces[mid].end < t) low = mid + 1;
+      else high = mid;
+    }
+    const p = pieces[low];
+    const u = Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start)));
+    const blend = u * u * u * (10 + u * (-15 + 6 * u));
+    return p.q0.map((v, i) => v + (p.q1[i] - v) * blend);
+  }
   const f = plan.frames;
   let low = 0,
     high = f.length - 1;

@@ -17,6 +17,23 @@ test('playback clamps endpoints and interpolates the trajectory',()=>{
  assert.deepEqual(sample(plan,-1),[0,0]);assert.deepEqual(sample(plan,1),[1,2]);assert.deepEqual(sample(plan,5),[2,4]);
 });
 
+test('quintic playback follows exact motion pieces, dwell, and final hold',()=>{
+ const plan={interpolation:'quintic',pieces:[
+  {start:0,end:2,q0:[0,.02],q1:[.4,.02]},
+  {start:2,end:3,q0:[.4,.02],q1:[.4,.02]},
+  {start:3,end:5,q0:[.4,.02],q1:[.4,.04]},
+ ]};
+ const near=(actual,expected)=>actual.forEach((v,i)=>assert.ok(Math.abs(v-expected[i])<1e-12));
+ near(sample(plan,-1),[0,.02]);
+ near(sample(plan,.5),[.4*.103515625,.02]);
+ near(sample(plan,1),[.2,.02]);
+ near(sample(plan,2),[.4,.02]);
+ near(sample(plan,2.5),[.4,.02]);
+ near(sample(plan,3),[.4,.02]);
+ near(sample(plan,4),[.4,.03]);
+ near(sample(plan,10),[.4,.04]);
+});
+
 test('connected planning selects live start even while editing a distant target', async()=>{
  const {planStartSource, matchesPlanStart}=await import('../web/src/document.js');
  const hardware={phase:'ready',calibrated:true,actual:[0,0,0,0,0,0,0]};

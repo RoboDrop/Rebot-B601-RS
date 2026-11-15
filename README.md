@@ -80,7 +80,11 @@ Collision assets enclose individual CAD shells for link2, link5, and the fingers
 
 Planning tries direct joint interpolation, then deterministic bidirectional RRT-Connect with shortcutting and revalidation. Arm motion holds the gripper fixed; any target finger change follows the arm move. Explicit gripper actions do not move the arm to avoid obstacles.
 
-Edges are checked at no more than 0.025 rad per joint / 0.5 mm finger travel. Quintic trajectories are checked at at least 50 Hz with additional spatial samples. Default velocity limits are 0.25 rad/s and 0.01 m/s finger travel; acceleration limits are 0.5 rad/s² and 0.02 m/s². The speed control scales both, and detour corners stop smoothly.
+Edges are checked at no more than 0.025 rad per joint / 0.5 mm finger travel. Quintic trajectories are checked at at least 50 Hz with additional spatial samples. Execution and preview evaluate those same quintic edges directly between samples. Default velocity limits are 0.25 rad/s and 0.01 m/s finger travel; acceleration limits are 0.5 rad/s² and 0.02 m/s². The speed control scales both, and detour corners stop smoothly.
+
+The MIT driver sends position and the matching analytic velocity, with zero velocity during the gain ramp, waits, and final hold. Velocity uses the calibrated joint signs and gripper scale, without position offsets. Sending zero velocity throughout a move makes the motor's damping oppose the desired motion; matching the reference velocity removes that contribution to tracking lag. This follows the motion-control diagrams in the [RS06 manual](https://files.seeedstudio.com/products/RobStride/Product%20Literature/RS06/RS06User%20Manual251112.pdf) and [RS00 manual](https://files.seeedstudio.com/products/RobStride/Product%20Literature/RS00/RS00User%20Manual251112.pdf). Missed 50 Hz command deadlines are skipped instead of being replayed in a burst; the 150 ms overrun cutoff still applies.
+
+The smoothing change has software validation only; improvement on this robot has not been measured. Gains, control rate, and calibration remain at the commissioned values. Restart the Motion Studio server and replan to use it; opening the launcher while an old server is running only opens that existing server. Legacy frame-only plans retain position-only behavior. If roughness persists, the next diagnostic is a supervised trace of desired/actual velocity, tracking error, and command intervals before changing gains or update rate.
 
 These discrete checks do not guarantee continuous clearance. Model errors, payloads, cables, unmodeled fixtures, thin obstacles, and tracking error can invalidate a plan. Internal units are radians, meters, and seconds; TCP XYZ refers to the URDF `gripper_end` origin.
 
@@ -95,7 +99,7 @@ npm test
 npm run build
 ```
 
-Tests cover the real collision model, planning, bounds, timing, IK, project validation, and hardware interlocks with fake motors. They send no CAN traffic.
+Tests cover the real collision model, planning, bounds, timing, analytic position/velocity consistency, gripper velocity conversion, command scheduling, IK, project validation, and hardware interlocks with fake motors. They send no CAN traffic.
 
 - `web/src/`: interface, project data, and 3D viewer.
 - `rebot_planner/`: model, planner, HTTP server, and CAN driver.

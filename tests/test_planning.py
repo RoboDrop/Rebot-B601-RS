@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from rebot_planner.model import RobotModel, HOME, vector, VELOCITY, ACCELERATION
-from rebot_planner.planning import plan_sequence, edge_valid, route, sample_plan
+from rebot_planner.planning import plan_sequence, edge_valid, route, sample_plan, sample_plan_state
 
 
 class PlanningTests(unittest.TestCase):
@@ -117,6 +117,75 @@ class PlanningTests(unittest.TestCase):
             plan_sequence(
                 {"start": HOME, "steps": [{"kind": "wait", "seconds": 1}]}, model
             )
+
+    def test_analytic_commands_match_checked_frames_and_obey_limits_between_them(self):
+        target = np.array(HOME)
+        target[0] = -0.13
+        target[6] = 0.031
+        plan = plan_sequence({
+            "start": HOME, "speed": 0.45,
+            "steps": [{"kind": "move", "q": target},
+                      {"kind": "wait", "seconds": 0.3},
+                      {"kind": "move", "q": HOME}],
+        }, self.model)
+        # Plan output survives JSON transport without a private sampler cache.
+        import json
+        plan = json.loads(json.dumps(plan))
+        for frame in plan["frames"]:
+            np.testing.assert_allclose(sample_plan(plan, frame["t"]), frame["q"], atol=1e-14)
+        for piece in plan["pieces"]:
+            a, b = np.array(piece["q0"]), np.array(piece["q1"])
+            for t in np.linspace(piece["start"], piece["end"], 33)[1:-1]:
+                q, velocity = sample_plan_state(plan, t)
+                self.assertTrue(np.all(q >= np.minimum(a, b) - 1e-12))
+                self.assertTrue(np.all(q <= np.maximum(a, b) + 1e-12))
+                self.assertTrue(np.all(np.abs(velocity) <= VELOCITY * plan["speed"] + 1e-12))
+                h = 1e-5
+                before, v_before = sample_plan_state(plan, t - h)
+                after, v_after = sample_plan_state(plan, t + h)
+                np.testing.assert_allclose(velocity, (after - before) / (2 * h), atol=1e-8)
+                acceleration = (v_after - v_before) / (2 * h)
+                self.assertTrue(np.all(np.abs(acceleration) <= ACCELERATION * plan["speed"] + 1e-8))
+                self.assertIsNone(self.model.collision(q))
+            for t in (piece["start"], piece["end"]):
+                _, velocity = sample_plan_state(plan, t)
+                np.testing.assert_array_equal(velocity, np.zeros(7))
+        for t, expected in ((-10, HOME), (plan["duration"] + 10, HOME)):
+            q, velocity = sample_plan_state(plan, t)
+            np.testing.assert_allclose(q, expected, atol=1e-14)
+            np.testing.assert_array_equal(velocity, np.zeros(7))
+        dwell = plan["segments"][1]
+        q, velocity = sample_plan_state(plan, (dwell["start"] + dwell["end"]) / 2)
+        np.testing.assert_allclose(q, target)
+        np.testing.assert_array_equal(velocity, np.zeros(7))
+
+    def test_detour_corners_have_zero_velocity_and_do_not_cut_checked_edges(self):
+        class Wall:
+            def collision(self, q):
+                return "wall" if abs(q[0]) < 0.15 and 0.7 < q[1] < 1.7 else None
+
+            def tcp(self, q):
+                return [0, 0, 0]
+
+        a, b = np.array(HOME), np.array(HOME)
+        a[0], b[0] = -0.4, 0.4
+        model = Wall()
+        plan = plan_sequence({"start": a, "steps": [{"q": b}]}, model)
+        self.assertGreater(len(plan["pieces"]), 1)
+        for piece in plan["pieces"]:
+            q, velocity = sample_plan_state(plan, piece["end"])
+            np.testing.assert_allclose(q, piece["q1"], atol=1e-12)
+            np.testing.assert_array_equal(velocity, np.zeros(7))
+            for t in np.linspace(piece["start"], piece["end"], 101):
+                self.assertIsNone(model.collision(sample_plan(plan, t)))
+
+    def test_legacy_frames_keep_position_only_commands(self):
+        target = np.array(HOME)
+        target[0] = 0.1
+        plan = {"frames": [{"t": 0, "q": HOME}, {"t": 2, "q": target}]}
+        q, velocity = sample_plan_state(plan, 1)
+        np.testing.assert_allclose(q, (np.array(HOME) + target) / 2)
+        np.testing.assert_array_equal(velocity, np.zeros(7))
 
     def test_scene_box_blocks_target(self):
         box = {

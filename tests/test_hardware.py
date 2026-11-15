@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rebot_planner.hardware import Hardware
+from rebot_planner.hardware import Hardware, next_control_tick
 from rebot_planner.collision_monitor import CollisionMonitorError
 from rebot_planner.model import HOME, ROOT
+from rebot_planner.planning import plan_sequence
 
 
 class FakeMotor:
@@ -64,7 +65,7 @@ class FakeMotor:
 
     def send_mit(self, pos, vel, kp, kd, tau):
         self.pos = pos
-        self.owner.calls.append(("command", self.index, pos))
+        self.owner.calls.append(("command", self.index, pos, vel, kp, kd, tau))
 
     def enable(self):
         self.enabled = True
@@ -168,6 +169,69 @@ class HardwareTests(unittest.TestCase):
         hw.config["model_sign"] = [-1, 1, -1, 1, 1, 1, -1]
         hw.config["model_offset"] = [0.1, 0.5, 0.2, 0, 0, 0, 0.3]
         np.testing.assert_allclose(hw.to_model(hw.to_motor(HOME)), HOME)
+
+    def test_velocity_mapping_applies_sign_and_gripper_scale_without_position_offsets(self):
+        hw = self.make()
+        hw.config["model_sign"] = [-1, 1, -1, 1, 1, 1, -1]
+        hw.config["model_offset"] = [0.1, 0.5, 0.2, 0, 0, 0, 0.3]
+        velocity = np.array([0.1, -0.2, 0.05, 0, -0.1, 0.2, 0.003])
+        h = 1e-4
+        expected = (hw.to_motor(np.array(HOME) + velocity * h) - hw.to_motor(HOME)) / h
+        np.testing.assert_allclose(hw.to_motor_velocity(velocity), expected, atol=1e-10)
+        np.testing.assert_array_equal(hw.to_motor_velocity(np.zeros(7)), np.zeros(7))
+        for bad in ([0] * 6, [0] * 6 + [float("nan")], [0.3] + [0] * 6, [0] * 6 + [0.02]):
+            with self.assertRaises(ValueError):
+                hw.to_motor_velocity(bad)
+
+    def test_control_deadlines_skip_missed_slots_and_still_reject_overruns(self):
+        self.assertAlmostEqual(next_control_tick(10, 10.005, 0.02), 10.02)
+        self.assertAlmostEqual(next_control_tick(10, 10.025, 0.02), 10.04)
+        self.assertAlmostEqual(next_control_tick(10, 10.087, 0.02), 10.10)
+        with self.assertRaisesRegex(RuntimeError, "overrun"):
+            next_control_tick(10, 10.151, 0.02)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_generated_plan_sends_velocity_and_stops_it_during_ramp_dwell_and_hold(self):
+        class ClearModel:
+            def collision(self, q):
+                return None
+
+            def tcp(self, q):
+                return [0, 0, 0]
+
+        hw = self.make()
+        hw.connect()
+        hw.config["model_sign"] = [-1, 1, 1, 1, 1, 1, -1]
+        hw.config["model_offset"] = [0.1, 0, 0, 0, 0, 0, 0.3]
+        for motor, raw in zip(hw.motors, hw.to_motor(HOME)):
+            motor.pos = float(raw)
+        target = np.array(HOME)
+        target[0] += 0.02
+        target[6] += 0.001
+        plan = plan_sequence({"start": HOME, "speed": 1, "steps": [
+            {"q": target}, {"kind": "wait", "seconds": 0.1},
+        ]}, ClearModel())
+        hw.execute(plan)
+        deadline = time.monotonic() + 4
+        while hw.phase != "holding" and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(0.02)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        hw.stop()
+        hw.worker.join(1)
+        commands = [c for c in hw.controller.calls if c[0] == "command"]
+        for joint in range(7):
+            joint_commands = [c for c in commands if c[1] == joint]
+            self.assertTrue(all(c[3] == 0 for c in joint_commands if c[4] < hw.config["kp"][joint]))
+            self.assertEqual(joint_commands[-1][3], 0)
+            if joint in (0, 6):
+                self.assertTrue(any(c[3] < 0 for c in joint_commands))
+                self.assertTrue(all(c[3] <= 0 for c in joint_commands))
+            else:
+                self.assertTrue(all(c[3] == 0 for c in joint_commands))
+            self.assertTrue(all(c[5] == hw.config["kd"][joint] for c in joint_commands[1:]))
+            self.assertTrue(all(c[6] == 0 for c in joint_commands))
+        self.assertTrue(all(not m.enabled for m in hw.motors))
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
     def test_success_holds_and_stop_disables_every_motor(self):
