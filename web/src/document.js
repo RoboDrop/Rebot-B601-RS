@@ -15,6 +15,7 @@ export const defaultDocument = () => ({
   model: "B601-RS",
   name: "My first sequence",
   speed: 0.5,
+  ramp: 1,
   q: [...HOME],
   poses: [
     { id: uid(), name: "Ready", q: [...HOME] },
@@ -38,7 +39,8 @@ export function validateDocument(d) {
     !qOk(d.q) ||
     !Number.isFinite(d.speed) ||
     d.speed < 0.05 ||
-    d.speed > 1
+    d.speed > 3 ||
+    (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1))
   )
     throw Error("Invalid B601-RS project or version");
   if (
@@ -81,6 +83,7 @@ export function validateDocument(d) {
     throw Error("Invalid scene obstacles");
   return {
     ...d,
+    ramp: d.ramp ?? 1,
     poses: d.poses.map((p) => ({ ...p, id: uid() })),
     steps: d.steps.map((s) => ({ ...s, id: uid() })),
     obstacles: d.obstacles.map((b) => ({
@@ -99,7 +102,7 @@ export function loadDocument() {
   }
 }
 export function sample(plan, t) {
-  if (plan.interpolation === "quintic" && plan.pieces?.length) {
+  if (["quintic", "septic"].includes(plan.interpolation) && plan.pieces?.length) {
     const pieces = plan.pieces;
     let low = 0, high = pieces.length - 1;
     while (low < high) {
@@ -109,7 +112,10 @@ export function sample(plan, t) {
     }
     const p = pieces[low];
     const u = Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start)));
-    const blend = u * u * u * (10 + u * (-15 + 6 * u));
+    const x = Math.min(u, 1 - u);
+    const s = x ** 4 * (35 + x * (-84 + x * (70 - 20 * x)));
+    const blend = plan.interpolation === "septic" ? (u <= 0.5 ? s : 1 - s)
+      : u * u * u * (10 + u * (-15 + 6 * u));
     return p.q0.map((v, i) => v + (p.q1[i] - v) * blend);
   }
   const f = plan.frames;

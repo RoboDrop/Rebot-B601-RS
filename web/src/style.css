@@ -691,17 +691,6 @@ details code {
   padding: 22px 20px;
   flex: 1;
 }
-.sequence-name {
-  background: none;
-  border: 0;
-  border-bottom: 1px solid #3d4846;
-  padding: 0 0 10px;
-  font-size: 19px;
-  letter-spacing: -0.5px;
-  width: 100%;
-  border-radius: 0;
-  color: #eef0e8;
-}
 .intro {
   margin: 12px 0 20px;
   font-size: 11px;
@@ -1028,54 +1017,6 @@ footer > span {
 .notice.error,
 .notice.error > span {
   color: #f1b194;
-}
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: #07100bc9;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(5px);
-}
-.modal {
-  width: 480px;
-  max-width: calc(100vw - 30px);
-  padding: 30px;
-  border: 1px solid #64714c;
-  border-radius: 12px;
-  background: #222c25;
-  box-shadow: 0 30px 80px #0008;
-}
-.modal h2 {
-  font-size: 24px;
-  letter-spacing: -0.6px;
-  margin: 12px 0 20px;
-}
-.modal p {
-  font-size: 12px;
-  line-height: 1.7;
-  color: #a5b49c;
-  margin: 12px 0;
-}
-.confirm {
-  display: flex;
-  gap: 10px;
-  font-size: 12px;
-  line-height: 1.8;
-  color: #d7e2c6;
-  margin: 24px 0;
-}
-.confirm input {
-  flex: none;
-  align-self: flex-start;
-  margin-top: 5px;
-}
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
 }
 @media (min-width: 1600px) {
   main {

@@ -1,10 +1,11 @@
-"""Joint-space RRT with Tesseract collision checks and quintic timing."""
+"""Joint-space RRT with Tesseract collision checks and jerk-bounded timing."""
 
 import time
 import uuid
 from bisect import bisect_left
 import numpy as np
-from .model import RobotModel, vector, bounded, LOWER, UPPER, VELOCITY, ACCELERATION
+from .model import RobotModel, vector, bounded, LOWER, UPPER
+from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing
 
 RESOLUTION = np.array([0.025] * 6 + [0.0005])
 
@@ -99,15 +100,19 @@ def sample_plan(plan, seconds):
 
 
 def sample_plan_state(plan, seconds):
-    """Position and its analytic velocity on the collision-checked path.
+    return sample_plan_derivatives(plan, seconds)[:2]
+
+
+def sample_plan_derivatives(plan, seconds):
+    """Position, velocity, acceleration, and jerk on the checked path.
 
     Each piece is one straight joint-space edge, including constant dwells.
-    Evaluating its quintic directly avoids the velocity steps introduced by
+    Evaluating its polynomial directly avoids the velocity steps introduced by
     linear interpolation between preview frames. Lookup is logarithmic and
     never rebuilds a full trajectory-sized time array in the control loop.
     """
     pieces = plan.get("pieces")
-    if plan.get("interpolation") == "quintic" and pieces:
+    if plan.get("interpolation") in ("quintic", "septic") and pieces:
         i = min(
             len(pieces) - 1, bisect_left(pieces, seconds, key=lambda p: p["end"])
         )
@@ -116,23 +121,33 @@ def sample_plan_state(plan, seconds):
         u = float(np.clip((seconds - piece["start"]) / duration, 0, 1))
         a, b = np.array(piece["q0"]), np.array(piece["q1"])
         delta = b - a
-        q = a + delta * quintic(u)
-        velocity = delta * (30 * u**2 * (1 - u)**2 / duration)
-        return q, velocity
+        if plan["interpolation"] == "septic":
+            blend = float(septic(u))
+            v, acceleration, jerk = derivatives(u)
+        else:
+            blend = quintic(u)
+            v = 30 * u**2 * (1 - u)**2
+            acceleration = 60 * u * (1 - u) * (1 - 2 * u)
+            jerk = 60 * (1 - 6 * u + 6 * u**2)
+        q = a + delta * blend
+        if seconds < 0 or seconds > plan.get("duration", pieces[-1]["end"]):
+            v = acceleration = jerk = 0.0
+        return (q, delta * v / duration, delta * acceleration / duration**2,
+                delta * jerk / duration**3)
 
     # Legacy frame-only plans retain position-only behavior. Do not infer a
     # velocity target from sampled positions with discontinuous slopes.
     frames = plan["frames"]
     if len(frames) == 1:
         q = np.array(frames[0]["q"])
-        return q, np.zeros_like(q)
+        return q, np.zeros_like(q), np.zeros_like(q), np.zeros_like(q)
     i = max(0, min(
         len(frames) - 2, bisect_left(frames, seconds, key=lambda f: f["t"]) - 1
     ))
     a, b = frames[i], frames[i + 1]
     u = np.clip((seconds - a["t"]) / max(1e-9, b["t"] - a["t"]), 0, 1)
     q = np.array(a["q"]) + (np.array(b["q"]) - a["q"]) * u
-    return q, np.zeros_like(q)
+    return q, np.zeros_like(q), np.zeros_like(q), np.zeros_like(q)
 
 
 def plan_sequence(payload, model=None):
@@ -140,7 +155,9 @@ def plan_sequence(payload, model=None):
     steps = payload.get("steps", [])
     if not isinstance(steps, list) or not 1 <= len(steps) <= 60:
         raise ValueError("A sequence needs 1–60 steps")
-    speed = bounded(payload.get("speed", 0.5), 0.05, 1, "Speed")
+    speed = bounded(payload.get("speed", 0.5), 0.05, MAX_SPEED, "Speed")
+    ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
+    limits = motion_limits(speed, ramp)
     model = model or RobotModel(payload.get("obstacles", []))
     hit = model.collision(start)
     if hit:
@@ -194,26 +211,25 @@ def plan_sequence(payload, model=None):
                     method += " + gripper"
             for a, b in zip(path, path[1:]):
                 delta = np.abs(b - a)
-                duration = max(
-                    0.25,
-                    float(np.max(1.875 * delta / (VELOCITY * speed))),
-                    float(np.max(np.sqrt(5.774 * delta / (ACCELERATION * speed)))),
-                )
+                duration, limiting, peaks = edge_timing(delta, limits)
                 if clock + duration > 300:
                     raise ValueError(
                         "Sequence exceeds the five-minute limit; split it into smaller sequences"
                     )
                 count = max(
                     int(np.ceil(duration * 50)),
-                    int(np.ceil(np.max(delta / RESOLUTION) * 1.875)),
+                    int(np.ceil(np.max(delta / RESOLUTION) * PEAKS[0])),
                 )
                 pieces.append({
                     "start": clock, "end": clock + duration,
                     "q0": a.tolist(), "q1": b.tolist(),
+                    "limiting": limiting,
+                    "peaks": dict(zip(("velocity", "acceleration", "jerk"),
+                                      [p.tolist() for p in peaks])),
                 })
                 for n in range(1, count + 1):
                     u = n / count
-                    q = a + (b - a) * quintic(u)
+                    q = a + (b - a) * float(septic(u))
                     # Validate timed samples too, not just RRT path edges.
                     hit = model.collision(q)
                     if hit:
@@ -241,11 +257,17 @@ def plan_sequence(payload, model=None):
     return {
         "id": uuid.uuid4().hex,
         "frames": frames,
-        "interpolation": "quintic",
+        "interpolation": "septic",
         "pieces": pieces,
         "duration": clock,
         "segments": segments,
         "speed": speed,
+        "ramp": ramp,
+        "limits": dict(zip(("velocity", "acceleration", "jerk"),
+                           [limit.tolist() for limit in limits])),
+        "peaks": {name: np.max([p.get("peaks", {}).get(name, [0] * 7)
+                                for p in pieces], axis=0).tolist()
+                  for name in ("velocity", "acceleration", "jerk")},
         "start": start.tolist(),
         "obstacles": payload.get("obstacles", []),
         "validation": "Tesseract CAD collision checks · 2 mm default margin · discrete samples",

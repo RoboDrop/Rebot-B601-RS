@@ -76,6 +76,12 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(self.post("/api/stop", {})[0], 200)
         self.assertTrue(self.app.hardware.abort.is_set())
 
+    def test_trace_export_is_read_only_and_available_without_connection(self):
+        with urllib.request.urlopen(self.url + "/api/trace") as response:
+            result = json.load(response)
+        self.assertEqual(result["samples"], [])
+        self.assertIsNone(self.app.hardware.controller)
+
 
 if __name__ == "__main__":
     unittest.main()

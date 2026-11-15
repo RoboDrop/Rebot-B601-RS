@@ -59,10 +59,7 @@ function App() {
     [target, setTarget] = useState(["200", "0", "300"]);
   const [hardware, setHardware] = useState({ phase: "disconnected" }),
     [online, setOnline] = useState(false),
-    [cameraView, setCameraView] = useState({ view: "iso" }),
-    [runDialog, setRunDialog] = useState(false),
-    [confirmed, setConfirmed] = useState(false),
-    [runError, setRunError] = useState("");
+    [cameraView, setCameraView] = useState({ view: "iso" });
   const [preview, setPreview] = useState(false),
     [storageError, setStorageError] = useState("");
   const revision = useRef(0),
@@ -70,7 +67,8 @@ function App() {
     tcp = useRef([0, 0, 0]),
     tcpLabel = useRef(),
     clock = useRef(0),
-    executionLease = useRef(null);
+    executionLease = useRef(null),
+    executionPending = useRef(false);
   const active = ["preparing", "running", "holding", "stopping"].includes(hardware.phase),
     locked = busy || playing || active,
     startSource = planStartSource(hardware),
@@ -102,6 +100,24 @@ function App() {
       message(e.message, true);
     } finally {
       setBusy(false);
+    }
+  }
+  async function executePlan() {
+    if (executionPending.current || locked || !online || !plan || !startMatches ||
+      !hardware.allowed || !hardware.calibrated || hardware.phase !== "ready") return;
+    executionPending.current = true;
+    try {
+      await task(async () => {
+        const result = await api("execute", {
+          plan_id: plan.id,
+          confirm: "EXECUTE ON REBOT",
+        });
+        executionLease.current = result.lease;
+        setHardware(result);
+        message("Physical run started. Keep this page active.");
+      });
+    } finally {
+      executionPending.current = false;
     }
   }
   useEffect(() => {
@@ -165,7 +181,6 @@ function App() {
     function key(e) {
       if (e.key === "Escape") {
         setPlaying(false);
-        setRunDialog(false);
         if (active) api("stop", {}).catch(() => {});
       }
     }
@@ -236,6 +251,7 @@ function App() {
         start: doc.q,
         steps: doc.steps,
         speed: doc.speed,
+        ramp: doc.ramp,
         obstacles: doc.obstacles,
       });
       if (current !== revision.current) return;
@@ -738,20 +754,6 @@ function App() {
                 <div className="section-label">
                   SEQUENCE BUILDER <span>{doc.steps.length}/60</span>
                 </div>
-                <input
-                  className="sequence-name"
-                  aria-label="Sequence name"
-                  value={doc.name}
-                  maxLength="80"
-                  disabled={locked}
-                  onChange={(e) =>
-                    edit((d) => ({ ...d, name: e.target.value }))
-                  }
-                />
-                <p className="muted intro">
-                  Arrange poses and actions in the order you want the arm to
-                  follow.
-                </p>
                 <div className="add-actions">
                   <button
                     disabled={locked || doc.steps.length >= 60}
@@ -785,14 +787,6 @@ function App() {
                     }
                   >
                     ＋ Gripper
-                  </button>
-                  <button
-                    disabled={locked || doc.steps.length >= 60}
-                    onClick={() =>
-                      addMove({ name: poseName.trim() || "Current pose", q })
-                    }
-                  >
-                    ＋ Pose
                   </button>
                 </div>
                 {!doc.steps.length ? (
@@ -929,13 +923,6 @@ function App() {
                     ))}
                   </div>
                 )}
-                <div className="planning-note">
-                  <p><b>Plan start: {startSource === "live" ? "live robot position" : "editor pose"}</b><br />
-                    {startSource === "live"
-                      ? "Read when you plan. Editing and saving target poses does not change where the robot starts."
-                      : "Connect the robot to plan from its measured position."}
-                  </p>
-                </div>
                 <div className="sequence-options">
                   <div className="section-label">
                     MOTION SPEED <b>{Math.round(doc.speed * 100)}%</b>
@@ -944,7 +931,7 @@ function App() {
                     aria-label="Motion speed"
                     type="range"
                     min=".05"
-                    max="1"
+                    max="3"
                     step=".05"
                     value={doc.speed}
                     disabled={locked}
@@ -954,15 +941,18 @@ function App() {
                   />
                   <small className="muted">
                     {degrees(0.25 * doc.speed).toFixed(1)}°/s joint limit ·
-                    quintic easing
+                    continuous jerk
                   </small>
-                </div>
-                <div className="planning-note">
-                  <span>◈</span>
-                  <p>
-                    Routes checked against the arm, floor, and enabled
-                    obstacles. A detour is searched when needed.
-                  </p>
+                  <label className="section-label">
+                    MOTION RAMPS
+                    <select aria-label="Motion ramps" value={doc.ramp} disabled={locked}
+                      onChange={(e) => edit((d) => ({ ...d, ramp: Number(e.target.value) }))}>
+                      <option value="1">Standard</option>
+                      <option value="0.5">Gentle</option>
+                      <option value="0.25">Extra gentle</option>
+                      {![1, 0.5, 0.25].includes(doc.ramp) && <option value={doc.ramp}>Custom ({Math.round(doc.ramp * 100)}%)</option>}
+                    </select>
+                  </label>
                 </div>
                 <button
                   className="primary full"
@@ -1229,15 +1219,13 @@ function App() {
                     !plan ||
                     !startMatches ||
                     locked ||
+                    !online ||
                     !hardware.allowed ||
                     !hardware.calibrated ||
                     hardware.phase !== "ready"
                   }
-                  onClick={() => {
-                    setConfirmed(false);
-                    setRunError("");
-                    setRunDialog(true);
-                  }}
+                  title="Double-click to execute on Rebot"
+                  onDoubleClick={executePlan}
                 >
                   Execute on Rebot ↗
                 </button>
@@ -1255,6 +1243,14 @@ function App() {
                 {hardware.error && (
                   <p className="error-text">{hardware.error}</p>
                 )}
+                <button className="full" disabled={!online || active || busy || !hardware.trace_available}
+                  onClick={() => task(async () => {
+                    const trace = await api("trace");
+                    download(`rebot-motion-trace-${trace.plan_id || "run"}.json`, trace);
+                    message(`Exported ${trace.summary.samples} motion samples for speed and smoothness comparison.`);
+                  })}>
+                  Export last motion trace
+                </button>
                 <details>
                   <summary>Hardware setup</summary>
                   <p>
@@ -1265,7 +1261,7 @@ function App() {
                   <p>
                     <a href="https://wiki.seeedstudio.com/rebot_b601_rs_getting_started/" target="_blank" rel="noreferrer">Seeed setup guide ↗</a>
                   </p>
-                  <p>No physical motion is sent until you confirm Execute.</p>
+                  <p>Double-click Execute on Rebot to start physical motion.</p>
                 </details>
               </>
             )}
@@ -1295,70 +1291,6 @@ function App() {
         >
           ■ STOP ROBOT <small>DISABLE TORQUE · ESC</small>
         </button>
-      )}
-      {runDialog && (
-        <div className="modal-backdrop">
-          <section
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="run-title"
-          >
-            <span className="eyebrow">PHYSICAL EXECUTION</span>
-            <h2 id="run-title">Run this sequence on Rebot?</h2>
-            <p>
-              {doc.name} · {plan.duration.toFixed(1)} seconds ·{" "}
-              {doc.steps.length} steps
-            </p>
-            <p>
-              The arm will move from the measured start pose and hold at the
-              final pose. Stop disables torque.
-            </p>
-            {runError && <p className="error-text" role="alert">{runError}</p>}
-            <label className="confirm">
-              <input
-                type="checkbox"
-                checked={confirmed}
-                onChange={(e) => setConfirmed(e.target.checked)}
-              />
-              I previewed this path, verified the calibration, cleared the
-              workcell, and have the physical power cutoff ready.
-            </label>
-            <div className="modal-actions">
-              <button onClick={() => setRunDialog(false)}>Cancel</button>
-              {runError && <button disabled={busy} onClick={() => {
-                setRunDialog(false);
-                buildPlan();
-              }}>Replan sequence</button>}
-              <button
-                className="primary"
-                disabled={!confirmed || busy || !startMatches}
-                onClick={() =>
-                  task(async () => {
-                    setRunError("");
-                    let result;
-                    try {
-                      result = await api("execute", {
-                        plan_id: plan.id,
-                        confirm: "EXECUTE ON REBOT",
-                      });
-                    } catch (e) {
-                      setRunError(e.message);
-                      throw e;
-                    }
-                    executionLease.current = result.lease;
-                    setHardware(result);
-                    setRunDialog(false);
-                    setTab("hardware");
-                    message("Physical run started. Keep this page active.");
-                  })
-                }
-              >
-                Execute on Rebot
-              </button>
-            </div>
-          </section>
-        </div>
       )}
     </div>
   );

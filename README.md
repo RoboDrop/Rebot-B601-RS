@@ -39,7 +39,7 @@ To launch explicitly:
 ./start.sh --hardware config/hardware.local.json --allow-physical-execution
 ```
 
-In **Hardware**, connect and read positions. Connection and planning do not enable motors. Preview a newly generated plan, then use **Execute on Rebot** and its confirmation. Keep the executing page open. **Stop & disable torque** ends a hold; **Disconnect & release adapter** also releases USB ownership. Do not run a second CAN controller or MotorBridge gateway at the same time.
+In **Hardware**, connect and read positions. Connection and planning do not enable motors. Preview a newly generated plan, then double-click **Execute on Rebot** to start. A single click does not execute. Keep the executing page open. **Stop & disable torque** ends a hold; **Disconnect & release adapter** also releases USB ownership. Do not run a second CAN controller or MotorBridge gateway at the same time.
 
 | Connection | Value |
 | --- | --- |
@@ -66,7 +66,7 @@ Arm mapping is `model = motor_radians * model_sign + model_offset`. J7 also mult
 
 Projects autosave in browser local storage. Export a project to back up the library, sequence, and scene; import it to restore them. Earlier user project exports are retained in `projects/`. Reloaded or edited projects require replanning. The example sequence is for simulation. Position IK finds a collision-free XYZ endpoint with unconstrained orientation; plan a sequence to check the path.
 
-Execution requires the launch flag, verified profile, UI confirmation, a server-retained plan, and a live start within 0.035 rad / 1 mm of the plan. The driver checks feedback freshness, faults, run state, temperature, tracking error, and loop timing. Exact CAD checks run in a separate process with a 250 ms deadline. A client-specific heartbeat lease must stay alive every two seconds.
+Execution requires the launch flag, verified profile, a double-click on Execute, a server-retained plan, and a live start within 0.035 rad / 1 mm of the plan. The driver checks feedback freshness, faults, run state, temperature, tracking error, and loop timing. Exact CAD checks run in a separate process with a 250 ms deadline. A client-specific heartbeat lease must stay alive every two seconds.
 
 On completion, the robot **holds the final pose** while heartbeats continue. Stop, Escape, shutdown, faults, or loss of browser contact abort execution and attempt to disable all motors. Disabling torque can let an unsupported arm or payload fall; arrange support and a physical cutoff. This desktop controller is not safety-rated. There is no automatic return-to-zero, gravity feedforward, or force-controlled gripping. The app never writes encoder zero or stores motor parameters.
 
@@ -80,11 +80,25 @@ Collision assets enclose individual CAD shells for link2, link5, and the fingers
 
 Planning tries direct joint interpolation, then deterministic bidirectional RRT-Connect with shortcutting and revalidation. Arm motion holds the gripper fixed; any target finger change follows the arm move. Explicit gripper actions do not move the arm to avoid obstacles.
 
-Edges are checked at no more than 0.025 rad per joint / 0.5 mm finger travel. Quintic trajectories are checked at at least 50 Hz with additional spatial samples. Execution and preview evaluate those same quintic edges directly between samples. Default velocity limits are 0.25 rad/s and 0.01 m/s finger travel; acceleration limits are 0.5 rad/s² and 0.02 m/s². The speed control scales both, and detour corners stop smoothly.
+Edges are checked at no more than 0.025 rad per joint / 0.5 mm finger travel. Seventh-order trajectories are checked at at least 50 Hz with additional spatial samples. Execution and preview evaluate the same polynomial directly between samples. Velocity, acceleration, and jerk are continuous and zero at every stop, including detour corners, reversals, and waits. All joints share one progress function, preserving the collision-checked straight edges without overshoot or corner cutting.
+
+**Motion speed** now spans 5–300%, relative to the original 0.25 rad/s arm ceiling. The maximum is 0.75 rad/s (43°/s); gripper speed stays capped at 0.01 m/s. Acceleration is capped at 0.5 rad/s² / 0.02 m/s², and jerk at 2 rad/s³ / 0.08 m/s³. Below 100%, speed scales all three ceilings; above 100%, only the arm velocity ceiling increases. **Motion ramps** offers Standard, Gentle (50% acceleration/jerk), and Extra gentle (25%). Short moves may remain acceleration- or jerk-limited; exported trajectories include the actual planned peaks. These are application limits for commissioning, not validated payload ratings. A higher speed setting is a ceiling, not an exact duration multiplier.
 
 The MIT driver sends position and the matching analytic velocity, with zero velocity during the gain ramp, waits, and final hold. Velocity uses the calibrated joint signs and gripper scale, without position offsets. Sending zero velocity throughout a move makes the motor's damping oppose the desired motion; matching the reference velocity removes that contribution to tracking lag. This follows the motion-control diagrams in the [RS06 manual](https://files.seeedstudio.com/products/RobStride/Product%20Literature/RS06/RS06User%20Manual251112.pdf) and [RS00 manual](https://files.seeedstudio.com/products/RobStride/Product%20Literature/RS00/RS00User%20Manual251112.pdf). Missed 50 Hz command deadlines are skipped instead of being replayed in a burst; the 150 ms overrun cutoff still applies.
 
-The smoothing change has software validation only; improvement on this robot has not been measured. Gains, control rate, and calibration remain at the commissioned values. Restart the Motion Studio server and replan to use it; opening the launcher while an old server is running only opens that existing server. Legacy frame-only plans retain position-only behavior. If roughness persists, the next diagnostic is a supervised trace of desired/actual velocity, tracking error, and command intervals before changing gains or update rate.
+The smoothing change has software validation only; improvement on this robot has not been measured. Gains, control rate, and calibration remain at the commissioned values. Restart the Motion Studio server and replan to use it; opening the launcher while an old server is running only opens that existing server. Older quintic plans remain readable; legacy frame-only plans retain position-only behavior. Existing projects keep their speed setting and default to Standard ramps.
+
+**Hardware → Export last motion trace** saves the gain ramp, trajectory, and first second of final settling. It includes commanded/measured position and velocity, feedback ages, command spacing, send time, skipped deadlines, and per-joint tracking-error summaries. The bounded trace survives Stop/fault/disconnect until the next accepted execution or server restart; export before starting the next run. Feedback is asynchronous: tracking error compares feedback with the preceding command and is not delay-compensated. It is not a physical vibration or jerk measurement. Export after stopping to avoid adding large JSON serialization work during control.
+
+Run an offline CAD-checked speed sweep without connecting hardware:
+
+```sh
+./scripts/python.sh -m rebot_planner.benchmark --output docs/motion-benchmark.json
+# Or use an exported project, from its saved editor pose:
+./scripts/python.sh -m rebot_planner.benchmark --project /path/to/rebot-project.json --ramp 0.5
+```
+
+See [motion research and test procedure](docs/motion-smoothing.md) and the [recorded software sweep](docs/motion-benchmark.json). Smoother commanded derivatives cannot establish low vibration, good tracking, or safe payload behavior without attended measurements on the robot.
 
 These discrete checks do not guarantee continuous clearance. Model errors, payloads, cables, unmodeled fixtures, thin obstacles, and tracking error can invalidate a plan. Internal units are radians, meters, and seconds; TCP XYZ refers to the URDF `gripper_end` origin.
 
@@ -99,7 +113,7 @@ npm test
 npm run build
 ```
 
-Tests cover the real collision model, planning, bounds, timing, analytic position/velocity consistency, gripper velocity conversion, command scheduling, IK, project validation, and hardware interlocks with fake motors. They send no CAN traffic.
+Tests cover the real collision model, planning, bounds, timing, analytic derivatives through jerk, multi-speed limits, Python/browser trajectory agreement, gripper velocity conversion, high-speed commands with fake motors, trace summaries, command scheduling, IK, project validation, and hardware interlocks. They send no CAN traffic.
 
 - `web/src/`: interface, project data, and 3D viewer.
 - `rebot_planner/`: model, planner, HTTP server, and CAN driver.

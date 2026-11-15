@@ -114,6 +114,14 @@ class ClearMonitor:
         pass
 
 
+class ClearModel:
+    def collision(self, q):
+        return None
+
+    def tcp(self, q):
+        return [0, 0, 0]
+
+
 class HardwareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -179,7 +187,8 @@ class HardwareTests(unittest.TestCase):
         expected = (hw.to_motor(np.array(HOME) + velocity * h) - hw.to_motor(HOME)) / h
         np.testing.assert_allclose(hw.to_motor_velocity(velocity), expected, atol=1e-10)
         np.testing.assert_array_equal(hw.to_motor_velocity(np.zeros(7)), np.zeros(7))
-        for bad in ([0] * 6, [0] * 6 + [float("nan")], [0.3] + [0] * 6, [0] * 6 + [0.02]):
+        np.testing.assert_allclose(hw.to_motor_velocity([0.75] + [0] * 6), [-0.75] + [0] * 6)
+        for bad in ([0] * 6, [0] * 6 + [float("nan")], [0.751] + [0] * 6, [0] * 6 + [0.02]):
             with self.assertRaises(ValueError):
                 hw.to_motor_velocity(bad)
 
@@ -192,13 +201,6 @@ class HardwareTests(unittest.TestCase):
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
     def test_generated_plan_sends_velocity_and_stops_it_during_ramp_dwell_and_hold(self):
-        class ClearModel:
-            def collision(self, q):
-                return None
-
-            def tcp(self, q):
-                return [0, 0, 0]
-
         hw = self.make()
         hw.connect()
         hw.config["model_sign"] = [-1, 1, 1, 1, 1, 1, -1]
@@ -212,7 +214,7 @@ class HardwareTests(unittest.TestCase):
             {"q": target}, {"kind": "wait", "seconds": 0.1},
         ]}, ClearModel())
         hw.execute(plan)
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 6
         while hw.phase != "holding" and time.monotonic() < deadline:
             hw.heartbeat(hw.lease)
             time.sleep(0.02)
@@ -231,6 +233,56 @@ class HardwareTests(unittest.TestCase):
                 self.assertTrue(all(c[3] == 0 for c in joint_commands))
             self.assertTrue(all(c[5] == hw.config["kd"][joint] for c in joint_commands[1:]))
             self.assertTrue(all(c[6] == 0 for c in joint_commands))
+        self.assertTrue(all(not m.enabled for m in hw.motors))
+        trace = hw.motion_trace()
+        self.assertEqual(trace["plan_id"], plan["id"])
+        self.assertGreater(trace["summary"]["motion_samples"], 0)
+        self.assertTrue(any(r["desired_velocity"][0] > 0 for r in trace["samples"]))
+        self.assertTrue(any(r["phase"] == "ramp" for r in trace["samples"]))
+        self.assertTrue(any(r["phase"] == "settling" for r in trace["samples"]))
+        self.assertEqual(len(trace["summary"]["rms_tracking_error"]), 7)
+
+    def test_actual_velocity_mapping_has_sign_and_scale_but_no_offsets(self):
+        hw = self.make()
+        hw.connect()
+        hw.config["model_sign"] = [-1, 1, 1, 1, 1, 1, -1]
+        hw.config["model_offset"][0] = 0.5
+        for motor, raw in zip(hw.motors, hw.to_motor(HOME)):
+            motor.pos = float(raw)
+        for motor in hw.motors:
+            original = motor.get_state
+            def state(original=original):
+                result = original()
+                result.vel = 0.4
+                return result
+            motor.get_state = state
+        hw._feedback()
+        np.testing.assert_allclose(hw.actual_velocity,
+                                   [-0.4, 0.4, 0.4, 0.4, 0.4, 0.4, -0.4 * hw.config["gripper_m_per_rad"]])
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_high_speed_reference_reaches_motor_commands_and_trace(self):
+        hw = self.make()
+        hw.connect()
+        target = list(HOME)
+        target[0] += 0.4
+        plan = plan_sequence({"start": HOME, "speed": 3, "steps": [{"q": target}]}, ClearModel())
+        hw.execute(plan)
+        deadline = time.monotonic() + 6
+        while hw.phase != "holding" and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(0.02)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        hw.stop()
+        hw.worker.join(1)
+        velocities = [c[3] for c in hw.controller.calls if c[:2] == ("command", 0)]
+        self.assertGreater(max(velocities), 0.25)
+        self.assertLessEqual(max(velocities), 0.75)
+        self.assertEqual(velocities[-1], 0)
+        trace = hw.motion_trace()
+        self.assertEqual(trace["speed"], 3)
+        self.assertEqual(trace["hardware"]["kp"], hw.config["kp"])
+        self.assertAlmostEqual(max(r["desired_velocity"][0] for r in trace["samples"]), max(velocities))
         self.assertTrue(all(not m.enabled for m in hw.motors))
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)

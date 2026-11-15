@@ -7,6 +7,13 @@ test('project round trip preserves poses and sequence actions',()=>{
  const loaded=validateDocument(JSON.parse(JSON.stringify(d)));
  assert.deepEqual(loaded.steps.map(s=>s.kind),['move','wait','gripper']);assert.deepEqual(loaded.q,HOME);assert.equal(new Set(loaded.poses.map(p=>p.id)).size,3);
 });
+test('expanded speed and ramp settings round trip and old projects default ramps',()=>{
+ const d=defaultDocument();d.speed=3;d.ramp=.25;
+ assert.equal(validateDocument(d).speed,3);assert.equal(validateDocument(d).ramp,.25);
+ delete d.ramp;assert.equal(validateDocument(d).ramp,1);
+ for(const speed of [0,3.01,NaN]) assert.throws(()=>validateDocument({...d,speed}));
+ for(const ramp of [0,1.01,NaN,null]) assert.throws(()=>validateDocument({...d,ramp}));
+});
 test('invalid bounds, nonfinite joints, models, and scene geometry are rejected',()=>{
  for(const mutate of [d=>d.q[0]=8,d=>d.q[2]=NaN,d=>d.model='PF400',d=>d.steps=[{kind:'wait',name:'bad',seconds:-1}],d=>d.obstacles=[{name:'bad',size:[0,1,1],center:[0,0,0]}]]){
   const d=defaultDocument();mutate(d);assert.throws(()=>validateDocument(d));

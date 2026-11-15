@@ -9,6 +9,7 @@ from pathlib import Path
 from .hardware import Hardware
 from .model import HOME, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector
 from .planning import plan_sequence
+from .motion import MAX_SPEED, MAX_VELOCITY, JERK
 
 
 class Application:
@@ -103,6 +104,9 @@ def handler(application):
                         "lower": LOWER.tolist(),
                         "upper": UPPER.tolist(),
                         "velocity": VELOCITY.tolist(),
+                        "max_speed": MAX_SPEED,
+                        "max_velocity": MAX_VELOCITY.tolist(),
+                        "jerk": JERK.tolist(),
                         "hardware": application.hardware.status(),
                         "model": "B601-RS",
                         "units": "rad / m",
@@ -110,6 +114,8 @@ def handler(application):
                 )
             if self.path == "/api/status":
                 return self.json(200, application.hardware.refresh())
+            if self.path == "/api/trace":
+                return self.json(200, application.hardware.motion_trace())
             if not (ROOT / "dist/index.html").exists():
                 return self.json(
                     503,

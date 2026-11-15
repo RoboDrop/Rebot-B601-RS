@@ -58,7 +58,10 @@ class LiveStartTests(unittest.TestCase):
         self.assertEqual(
             [s["name"] for s in plan["segments"]], ["home", "basemove", "home"]
         )
-        self.assertLess(plan["duration"], 19)
+        # The first step is already at home; it must not add travel from the
+        # edited target. Total duration depends on the smoothing profile.
+        self.assertAlmostEqual(plan["segments"][0]["end"], 0.25)
+        self.assertEqual(plan["pieces"][0]["q0"], plan["pieces"][0]["q1"])
         self.assertEqual(self.payload, before)
         for actual, expected in zip(plan["frames"][-1]["q"], before["steps"][-1]["q"]):
             self.assertAlmostEqual(actual, expected, places=12)

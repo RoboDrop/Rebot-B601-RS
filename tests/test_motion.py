@@ -1,0 +1,140 @@
+import json
+import subprocess
+import unittest
+import numpy as np
+
+from rebot_planner.model import HOME, LOWER, UPPER, ROOT
+from rebot_planner.motion import PEAKS, motion_limits, edge_timing, septic, derivatives
+from rebot_planner.planning import plan_sequence, sample_plan_derivatives
+from rebot_planner.trace import MotionTrace
+
+
+class ClearModel:
+    def collision(self, q):
+        return None
+
+    def tcp(self, q):
+        return [0, 0, 0]
+
+
+class MotionTests(unittest.TestCase):
+    def test_extrema_and_derivatives_independently(self):
+        # Differentiate the polynomial coefficients, independent of the runtime formulas.
+        p = np.polynomial.Polynomial([0, 0, 0, 0, 35, -84, 70, -20])
+        u = np.linspace(0, 1, 10001)
+        np.testing.assert_allclose(septic(u), p(u), atol=1e-13)
+        for order, values in enumerate(derivatives(u), 1):
+            np.testing.assert_allclose(values, p.deriv(order)(u), atol=2e-11)
+            roots = p.deriv(order + 1).roots()
+            critical = [0, 1] + [r.real for r in roots if abs(r.imag) < 1e-8 and 0 < r.real < 1]
+            self.assertAlmostEqual(max(abs(p.deriv(order)(np.array(critical)))), PEAKS[order - 1], places=10)
+        self.assertTrue(np.all(np.diff(septic(u)) >= 0))
+
+    def test_random_edges_all_speeds_and_ramps_obey_continuous_limits(self):
+        rng = np.random.default_rng(40)
+        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3):
+            for ramp in (0.1, 0.25, 0.5, 1):
+                limits = motion_limits(speed, ramp)
+                for _ in range(12):
+                    delta = rng.uniform(-1, 1, 7) * (UPPER - LOWER)
+                    duration, _, peaks = edge_timing(delta, limits)
+                    for order, (values, limit) in enumerate(zip(derivatives(np.linspace(0, 1, 1001)), limits), 1):
+                        actual = delta[:, None] * values / duration**order
+                        self.assertTrue(np.all(np.abs(actual) <= limit[:, None] + 1e-11))
+                        self.assertTrue(np.all(peaks[order - 1] <= limit + 1e-11))
+
+    def test_stops_reversals_waits_and_gripper_are_jerk_continuous(self):
+        target = list(HOME)
+        target[0] += 0.5
+        target[6] = 0.03
+        plan = plan_sequence({"start": HOME, "speed": 3, "steps": [
+            {"q": target}, {"kind": "wait", "seconds": 0.2}, {"q": HOME},
+        ]}, ClearModel())
+        for piece in plan["pieces"]:
+            for t in (piece["start"], piece["end"]):
+                for derivative in sample_plan_derivatives(plan, t)[1:]:
+                    np.testing.assert_allclose(derivative, 0, atol=1e-12)
+                for side in (-1, 1):
+                    for derivative in sample_plan_derivatives(plan, t + side * 1e-8)[1:]:
+                        np.testing.assert_allclose(derivative, 0, atol=2e-6)
+        for frame in plan["frames"]:
+            np.testing.assert_allclose(sample_plan_derivatives(plan, frame["t"])[0], frame["q"], atol=1e-14)
+        for name in ("velocity", "acceleration", "jerk"):
+            self.assertTrue(np.all(np.array(plan["peaks"][name]) <= plan["limits"][name]))
+
+    def test_faster_moves_and_gentler_ramps_are_not_unbounded_time_scaling(self):
+        delta = np.array([1.1, 0, 0, 0, 0, 0, 0])
+        durations = [edge_timing(delta, motion_limits(s))[0] for s in (0.5, 1, 1.5, 2, 3)]
+        self.assertTrue(all(b <= a for a, b in zip(durations, durations[1:])))
+        self.assertLess(durations[-1], durations[1] * 0.5)
+        self.assertGreater(edge_timing(delta, motion_limits(3, 0.25))[0], durations[-1])
+        np.testing.assert_array_equal(motion_limits(3)[1], motion_limits(1)[1])
+        np.testing.assert_array_equal(motion_limits(3)[2], motion_limits(1)[2])
+        self.assertEqual(motion_limits(3)[0][6], 0.01)
+        for bad in (0, 3.01, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                motion_limits(bad)
+        for bad in (0, 1.01, float("nan")):
+            with self.assertRaises(ValueError):
+                motion_limits(1, bad)
+
+    def test_zero_length_and_tiny_moves_have_exact_endpoints(self):
+        for distance in (0, 1e-12, 1e-5):
+            target = list(HOME)
+            target[0] += distance
+            plan = plan_sequence({"start": HOME, "speed": 3, "steps": [{"q": target}]}, ClearModel())
+            self.assertGreaterEqual(plan["duration"], 0.25)
+            np.testing.assert_array_equal(sample_plan_derivatives(plan, plan["duration"])[0], target)
+
+    def test_python_and_browser_sample_the_same_generated_plan(self):
+        target = list(HOME)
+        target[0] = -0.7
+        target[6] = 0.04
+        plan = plan_sequence({"start": HOME, "speed": 3, "steps": [
+            {"q": target}, {"kind": "wait", "seconds": 0.3}, {"q": HOME},
+        ]}, ClearModel())
+        times = list(np.linspace(-1, plan["duration"] + 1, 101))
+        code = "import {sample} from './web/src/document.js'; let s=''; for await (const c of process.stdin) s+=c; const {plan,times}=JSON.parse(s); console.log(JSON.stringify(times.map(t=>sample(plan,t))));"
+        result = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT,
+                                input=json.dumps({"plan": plan, "times": times}), text=True,
+                                capture_output=True, check=True)
+        np.testing.assert_allclose(json.loads(result.stdout),
+                                   [sample_plan_derivatives(plan, t)[0] for t in times], atol=1e-14)
+
+    def test_trace_is_bounded_and_retains_motion_after_long_hold(self):
+        trace = MotionTrace({"duration": 1}, 50, capacity=2)
+        for t in (0, 0.5, 1, 100):
+            trace.append({"wall_time": t, "phase": "ramp"})
+        result = trace.snapshot()
+        self.assertEqual([r["wall_time"] for r in result["samples"]], [0.5, 1])
+        self.assertEqual(result["summary"]["dropped_samples"], 1)
+
+    def test_trace_reports_known_tracking_and_timing_errors(self):
+        trace = MotionTrace({"duration": 2}, 50)
+        for i, error in enumerate((0.01, -0.03)):
+            trace.append({"wall_time": 1 + i * 0.02, "phase": "motion",
+                          "tracking_error": [error] * 7, "command_interval": 0.02 + 0.02 * i,
+                          "skipped_ticks": i, "feedback_age": [0.01] * 7})
+        summary = trace.snapshot()["summary"]
+        np.testing.assert_allclose(summary["rms_tracking_error"], np.sqrt(0.0005))
+        np.testing.assert_allclose(summary["max_tracking_error"], 0.03)
+        self.assertEqual(summary["skipped_ticks"], 1)
+        self.assertEqual(summary["max_command_interval_ms"], 40)
+        self.assertEqual(summary["max_feedback_age_ms"], 10)
+
+    def test_legacy_quintic_plans_still_have_matching_analytic_commands(self):
+        target = np.array(HOME)
+        target[0] += 0.4
+        plan = {"interpolation": "quintic", "duration": 2, "pieces": [
+            {"start": 0, "end": 2, "q0": HOME, "q1": target.tolist()}]}
+        q, v, a, j = sample_plan_derivatives(plan, 0.5)
+        self.assertAlmostEqual(q[0], 0.4 * 0.103515625)
+        h = 1e-5
+        before = sample_plan_derivatives(plan, 0.5 - h)
+        after = sample_plan_derivatives(plan, 0.5 + h)
+        for order, actual in enumerate((v, a, j)):
+            np.testing.assert_allclose(actual, (after[order] - before[order]) / (2 * h), atol=1e-8)
+
+
+if __name__ == "__main__":
+    unittest.main()

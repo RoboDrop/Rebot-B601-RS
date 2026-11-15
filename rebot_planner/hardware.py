@@ -18,8 +18,10 @@ import time
 import numpy as np
 
 from .collision_monitor import CollisionMonitor
-from .model import LOWER, ROOT, UPPER, VELOCITY, bounded, vector
+from .model import LOWER, ROOT, UPPER, bounded, vector
+from .motion import MAX_VELOCITY
 from .planning import sample_plan_state
+from .trace import MotionTrace
 
 
 def next_control_tick(tick, finished, period):
@@ -53,6 +55,8 @@ class Hardware:
         self.feedback_ages = []
         self.motor_states = []
         self.parameters = []
+        self.actual_velocity = None
+        self.trace = None
         self.bus_lock = None
         if self.config:
             c = self.config
@@ -96,6 +100,8 @@ class Hardware:
             "feedback_ages_ms": [round(x * 1000, 1) for x in self.feedback_ages],
             "motor_states": self.motor_states,
             "parameters": self.parameters,
+            "actual_velocity": self.actual_velocity,
+            "trace_available": self.trace is not None,
             "adapter": self.config.get("adapter_label") if self.config else None,
             "profile": self.config.get("profile_name") if self.config else None,
         }
@@ -137,12 +143,16 @@ class Hardware:
         velocity = np.asarray(velocity, dtype=float)
         if velocity.shape != (7,) or not np.all(np.isfinite(velocity)):
             raise ValueError("Command velocity must contain seven finite values")
-        if np.any(np.abs(velocity) > VELOCITY + 1e-9):
+        if np.any(np.abs(velocity) > MAX_VELOCITY + 1e-9):
             raise ValueError("Command velocity exceeds motion limits")
         raw = velocity.copy()
         raw[6] /= self.config["gripper_m_per_rad"]
         # Offsets calibrate position only; signs and units also apply to speed.
         return raw * self.config["model_sign"]
+
+    def motion_trace(self):
+        trace = self.trace
+        return trace.snapshot() if trace else {"samples": [], "summary": {"samples": 0}}
 
     def _claim_adapter(self):
         identity = self.config.get("adapter_usb")
@@ -324,6 +334,11 @@ class Hardware:
             self.error = ""
             self.last_fault = None
             self.elapsed = 0.0
+            self.trace = MotionTrace(plan, self.config["control_hz"])
+            self.trace.metadata["hardware"] = {
+                key: self.config.get(key) for key in
+                ("profile_name", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad")
+            }
             self.phase = "preparing"
             self.worker = threading.Thread(
                 target=self._run, args=(plan,), daemon=True, name="rebot-execution"
@@ -339,6 +354,7 @@ class Hardware:
 
     def _feedback(self, target=None):
         raw = []
+        raw_velocity = []
         temperatures = []
         ages = []
         states = []
@@ -363,6 +379,7 @@ class Hardware:
             if max(s.t_mos, s.t_rotor) >= self.config["max_temperature_c"]:
                 raise RuntimeError(f"J{i + 1} temperature cutoff")
             raw.append(s.pos)
+            raw_velocity.append(s.vel)
             temperatures.append(max(s.t_mos, s.t_rotor))
             ages.append(snap.feedback_age_s)
             states.append(s.status_code)
@@ -373,6 +390,9 @@ class Hardware:
             raise RuntimeError("Tracking error exceeded 0.18 rad / 4 mm")
         self.raw = raw
         self.actual = q.tolist() if q is not None else None
+        velocity = np.array(raw_velocity) * self.config["model_sign"]
+        velocity[6] *= self.config["gripper_m_per_rad"]
+        self.actual_velocity = velocity.tolist() if q is not None else None
         self.temperatures = temperatures
         self.feedback_ages = ages
         self.motor_states = states
@@ -443,6 +463,7 @@ class Hardware:
             tick = began
             self.phase = "running"
             last_target = q
+            last_command_at = None
             while True:
                 self._check_abort()
                 now = time.monotonic()
@@ -460,6 +481,7 @@ class Hardware:
                 raw = self.to_motor(target)
                 raw_velocity = self.to_motor_velocity(velocity)
                 ramp = min(1.0, now - began)
+                command_at = time.monotonic()
                 for i, motor in enumerate(self.motors):
                     self._check_abort()
                     motor.send_mit(
@@ -469,11 +491,28 @@ class Hardware:
                         self.config["kd"][i],
                         0,
                     )
+                sent_at = time.monotonic()
+                row = {
+                    "wall_time": now - began, "trajectory_time": min(elapsed, plan["duration"]),
+                    "phase": "ramp" if now - began < 1 else "motion" if elapsed < plan["duration"] else "settling",
+                    "desired_position": target.tolist(), "desired_velocity": velocity.tolist(),
+                    "actual_position": actual.tolist(), "actual_velocity": list(self.actual_velocity),
+                    "tracking_error": (actual - last_target).tolist(),
+                    "feedback_age": list(self.feedback_ages),
+                    "command_interval": command_at - last_command_at if last_command_at is not None else None,
+                    "command_latency": command_at - now,
+                    "send_duration": sent_at - command_at,
+                    "deadline_lateness": max(0, now - tick),
+                }
+                last_command_at = command_at
                 last_target = target
                 self.elapsed = min(elapsed, plan["duration"])
                 if elapsed >= plan["duration"]:
                     self.phase = "holding"
-                tick = next_control_tick(tick, time.monotonic(), period)
+                next_tick = next_control_tick(tick, time.monotonic(), period)
+                row["skipped_ticks"] = max(0, round((next_tick - tick) / period) - 1)
+                self.trace.append(row)
+                tick = next_tick
                 self.abort.wait(max(0, tick - time.monotonic()))
         except InterruptedError as exc:
             self.error = str(exc) if str(exc) != "Stopped by operator" else ""
