@@ -39,7 +39,7 @@ export function validateDocument(d) {
     !qOk(d.q) ||
     !Number.isFinite(d.speed) ||
     d.speed < 0.05 ||
-    d.speed > 3 ||
+    d.speed > 10 ||
     (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1))
   )
     throw Error("Invalid B601-RS project or version");

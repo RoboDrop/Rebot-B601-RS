@@ -32,7 +32,7 @@ class MotionTests(unittest.TestCase):
 
     def test_random_edges_all_speeds_and_ramps_obey_continuous_limits(self):
         rng = np.random.default_rng(40)
-        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3):
+        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10):
             for ramp in (0.1, 0.25, 0.5, 1):
                 limits = motion_limits(speed, ramp)
                 for _ in range(12):
@@ -71,7 +71,8 @@ class MotionTests(unittest.TestCase):
         np.testing.assert_array_equal(motion_limits(3)[1], motion_limits(1)[1])
         np.testing.assert_array_equal(motion_limits(3)[2], motion_limits(1)[2])
         self.assertEqual(motion_limits(3)[0][6], 0.01)
-        for bad in (0, 3.01, float("nan"), float("inf")):
+        self.assertEqual(motion_limits(10)[0][0], 2.5)
+        for bad in (0, 10.01, float("nan"), float("inf")):
             with self.assertRaises(ValueError):
                 motion_limits(bad)
         for bad in (0, 1.01, float("nan")):
@@ -82,7 +83,7 @@ class MotionTests(unittest.TestCase):
         for distance in (0, 1e-12, 1e-5):
             target = list(HOME)
             target[0] += distance
-            plan = plan_sequence({"start": HOME, "speed": 3, "steps": [{"q": target}]}, ClearModel())
+            plan = plan_sequence({"start": HOME, "speed": 10, "steps": [{"q": target}]}, ClearModel())
             self.assertGreaterEqual(plan["duration"], 0.25)
             np.testing.assert_array_equal(sample_plan_derivatives(plan, plan["duration"])[0], target)
 

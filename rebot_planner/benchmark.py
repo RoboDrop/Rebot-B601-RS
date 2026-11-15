@@ -14,7 +14,7 @@ from .motion import motion_limits
 from .planning import plan_sequence, sample_plan_derivatives
 
 
-def sweep(payload, speeds=(0.25, 0.5, 1, 1.5, 2, 3), ramp=1):
+def sweep(payload, speeds=(0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10), ramp=1):
     model = RobotModel(payload.get("obstacles", []))
     results = []
     for speed in speeds:
@@ -56,7 +56,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--speeds", type=float, nargs="+", default=[0.25, 0.5, 1, 1.5, 2, 3])
+    parser.add_argument("--speeds", type=float, nargs="+", default=[0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10])
     parser.add_argument("--ramp", type=float, default=1)
     args = parser.parse_args()
     if args.project:

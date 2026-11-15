@@ -925,13 +925,13 @@ function App() {
                 )}
                 <div className="sequence-options">
                   <div className="section-label">
-                    MOTION SPEED <b>{Math.round(doc.speed * 100)}%</b>
+                    MOTION SPEED <b>{(doc.speed * 10).toFixed(1).replace(/\.0$/, "")}%</b>
                   </div>
                   <input
                     aria-label="Motion speed"
                     type="range"
                     min=".05"
-                    max="3"
+                    max="10"
                     step=".05"
                     value={doc.speed}
                     disabled={locked}

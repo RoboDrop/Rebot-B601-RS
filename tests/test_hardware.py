@@ -266,7 +266,7 @@ class HardwareTests(unittest.TestCase):
         hw.connect()
         target = list(HOME)
         target[0] += 0.4
-        plan = plan_sequence({"start": HOME, "speed": 3, "steps": [{"q": target}]}, ClearModel())
+        plan = plan_sequence({"start": HOME, "speed": 10, "steps": [{"q": target}]}, ClearModel())
         hw.execute(plan)
         deadline = time.monotonic() + 6
         while hw.phase != "holding" and time.monotonic() < deadline:
@@ -277,10 +277,10 @@ class HardwareTests(unittest.TestCase):
         hw.worker.join(1)
         velocities = [c[3] for c in hw.controller.calls if c[:2] == ("command", 0)]
         self.assertGreater(max(velocities), 0.25)
-        self.assertLessEqual(max(velocities), 0.75)
+        self.assertLessEqual(max(velocities), 2.5)
         self.assertEqual(velocities[-1], 0)
         trace = hw.motion_trace()
-        self.assertEqual(trace["speed"], 3)
+        self.assertEqual(trace["speed"], 10)
         self.assertEqual(trace["hardware"]["kp"], hw.config["kp"])
         self.assertAlmostEqual(max(r["desired_velocity"][0] for r in trace["samples"]), max(velocities))
         self.assertTrue(all(not m.enabled for m in hw.motors))

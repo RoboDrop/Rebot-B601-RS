@@ -8,7 +8,7 @@ import numpy as np
 
 from .model import VELOCITY, ACCELERATION, bounded
 
-MAX_SPEED = 3.0
+MAX_SPEED = 10.0
 MAX_VELOCITY = VELOCITY * np.array([MAX_SPEED] * 6 + [1.0])
 JERK = np.array([2.0] * 6 + [0.08])
 # Exact maxima of the first three derivatives of 35u^4-84u^5+70u^6-20u^7.
