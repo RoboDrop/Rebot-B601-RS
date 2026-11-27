@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultDocument,validateDocument,sample,HOME} from '../web/src/document.js';
+import {defaultDocument,validateDocument,sample,HOME,MAX_SPEED,speedPercent,linearXYStep,linearXYExample} from '../web/src/document.js';
 
 test('project round trip preserves poses and sequence actions',()=>{
  const d=defaultDocument();d.steps=[{name:'Move',kind:'move',q:HOME},{name:'Wait',kind:'wait',seconds:1},{name:'Grip',kind:'gripper',opening:.02}];
@@ -8,10 +8,10 @@ test('project round trip preserves poses and sequence actions',()=>{
  assert.deepEqual(loaded.steps.map(s=>s.kind),['move','wait','gripper']);assert.deepEqual(loaded.q,HOME);assert.equal(new Set(loaded.poses.map(p=>p.id)).size,3);
 });
 test('expanded speed and ramp settings round trip and old projects default ramps',()=>{
- const d=defaultDocument();d.speed=10;d.ramp=.25;
- assert.equal(validateDocument(d).speed,10);assert.equal(validateDocument(d).ramp,.25);
+ const d=defaultDocument();d.speed=20;d.ramp=.25;
+ assert.equal(validateDocument(d).speed,20);assert.equal(validateDocument(d).ramp,.25);
  delete d.ramp;assert.equal(validateDocument(d).ramp,1);
- for(const speed of [0,10.01,NaN]) assert.throws(()=>validateDocument({...d,speed}));
+ for(const speed of [0,20.01,NaN]) assert.throws(()=>validateDocument({...d,speed}));
  for(const ramp of [0,1.01,NaN,null]) assert.throws(()=>validateDocument({...d,ramp}));
 });
 test('invalid bounds, nonfinite joints, models, and scene geometry are rejected',()=>{
@@ -54,4 +54,40 @@ test('connected planning selects live start even while editing a distant target'
  assert.equal(matchesPlanStart(plan,[0,0,0,0,0,0,.002]),false);
  assert.equal(matchesPlanStart(plan,[.0005,0,0,0,0,0,0]),true);
  assert.equal(matchesPlanStart(plan,null),false);
+});
+
+ test('recorded ranges load while legacy libraries survive narrower J1 bounds', async()=>{
+ const {LOW,HIGH}=await import('../web/src/document.js');
+ const d=defaultDocument();d.q=[...HIGH];
+ assert.deepEqual(validateDocument(d).q,HIGH);
+ d.q=[...LOW];assert.deepEqual(validateDocument(d).q,LOW);
+ d.poses.push({name:'Legacy J1',q:[2.75,1.2,1.6,0,0,0,.025]});
+ assert.equal(validateDocument(d).poses.at(-1).q[0],2.75);
+ });
+
+test('new maximum is 100 percent and old speed settings keep their physical value',()=>{
+ assert.equal(MAX_SPEED,20);assert.equal(speedPercent(20),100);assert.equal(speedPercent(10),50);
+ const d=defaultDocument();d.speed=10;assert.equal(validateDocument(d).speed,10);
+});
+
+test('linear XY steps survive export/reload mixed with existing sequence actions',()=>{
+ const d=defaultDocument();
+ d.steps=[{name:'Start',kind:'move',q:HOME},...linearXYExample(),{name:'Wait',kind:'wait',seconds:1}];
+ const loaded=validateDocument(JSON.parse(JSON.stringify(d)));
+ assert.deepEqual(loaded.steps.map(s=>s.kind),['move','linear_xy','linear_xy','wait']);
+ assert.deepEqual(loaded.steps.slice(1,3).map(s=>s.delta_xy),[[.02,.01],[-.02,-.01]]);
+ assert.equal(new Set(loaded.steps.map(s=>s.id)).size,4);
+ assert.deepEqual(loaded.poses.map(p=>p.q),d.poses.map(p=>p.q));
+});
+
+test('linear XY import rejects invalid displacement data without discarding zero drafts',()=>{
+ const d=defaultDocument();
+ for(const delta_xy of [null,[.01],[.01,0,0],[NaN,0],[Infinity,0],[1.001,0],['.01',0],[true,0]]){
+  d.steps=[{...linearXYStep(),delta_xy}];assert.throws(()=>validateDocument(d));
+ }
+ d.steps=[linearXYStep([0,0])]; // Editable draft; planner rejects zero-length motion.
+ assert.deepEqual(validateDocument(d).steps[0].delta_xy,[0,0]);
+ const a=linearXYExample(), b=linearXYExample();
+ a[0].delta_xy[0]=.3;
+ assert.equal(b[0].delta_xy[0],.02);
 });

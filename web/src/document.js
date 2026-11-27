@@ -1,7 +1,22 @@
+import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
+export const MAX_SPEED = 20;
+export const speedPercent = speed => 100 * speed / MAX_SPEED;
 export const HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025];
-export const LOW = [-2.8, 0, 0, -1.57, -1.57, -3.14, 0],
-  HIGH = [2.8, 3.14, 3.14, 1.57, 1.57, 3.14, 0.05];
+export const LOW = jointProfile.lower, HIGH = jointProfile.upper;
+// Preserve existing projects authored against earlier bounds. Planning still
+// validates against the active measured profile; never silently discard a library.
+const LEGACY_LOW = [-2.8, 0, 0, -1.57, -1.57, -3.14, 0];
+const LEGACY_HIGH = [2.8, 3.14, 3.14, 1.57, 1.57, 3.14, .05];
 export const uid = () => crypto.randomUUID();
+export const linearXYStep = (delta = [0.02, 0], name = "Linear XY move") => ({
+  id: uid(), kind: "linear_xy", name, delta_xy: [...delta],
+});
+export const linearXYExample = () => [
+  linearXYStep([0.02, 0.01], "XY out · +20 X / +10 Y"),
+  linearXYStep([-0.02, -0.01], "XY back · −20 X / −10 Y"),
+];
+export const validXYDelta = delta => Array.isArray(delta) && delta.length === 2 &&
+  delta.every(n => Number.isFinite(n) && Math.abs(n) <= 1);
 export function planStartSource(hardware) {
   return hardware.calibrated && hardware.phase !== "disconnected" ? "live" : "editor";
 }
@@ -29,7 +44,7 @@ export function validateDocument(d) {
   const qOk = (q) =>
     Array.isArray(q) &&
     q.length === 7 &&
-    q.every((n, i) => Number.isFinite(n) && n >= LOW[i] && n <= HIGH[i]);
+    q.every((n, i) => Number.isFinite(n) && n >= Math.min(LOW[i], LEGACY_LOW[i]) && n <= Math.max(HIGH[i], LEGACY_HIGH[i]));
   const name = (n) => typeof n === "string" && n.length <= 80;
   if (
     !d ||
@@ -39,7 +54,7 @@ export function validateDocument(d) {
     !qOk(d.q) ||
     !Number.isFinite(d.speed) ||
     d.speed < 0.05 ||
-    d.speed > 10 ||
+    d.speed > MAX_SPEED ||
     (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1))
   )
     throw Error("Invalid B601-RS project or version");
@@ -55,8 +70,10 @@ export function validateDocument(d) {
     !d.steps.every(
       (s) =>
         name(s.name) &&
-        ["move", "wait", "gripper"].includes(s.kind) &&
-        (s.kind === "move"
+        ["move", "wait", "gripper", "linear_xy"].includes(s.kind) &&
+        (s.kind === "linear_xy"
+          ? validXYDelta(s.delta_xy)
+          : s.kind === "move"
           ? qOk(s.q)
           : s.kind === "wait"
             ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30
@@ -102,7 +119,7 @@ export function loadDocument() {
   }
 }
 export function sample(plan, t) {
-  if (["quintic", "septic"].includes(plan.interpolation) && plan.pieces?.length) {
+  if (["quintic", "septic", "septic-spline"].includes(plan.interpolation) && plan.pieces?.length) {
     const pieces = plan.pieces;
     let low = 0, high = pieces.length - 1;
     while (low < high) {
@@ -114,8 +131,21 @@ export function sample(plan, t) {
     const u = Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start)));
     const x = Math.min(u, 1 - u);
     const s = x ** 4 * (35 + x * (-84 + x * (70 - 20 * x)));
-    const blend = plan.interpolation === "septic" ? (u <= 0.5 ? s : 1 - s)
+    const blend = plan.interpolation !== "quintic" ? (u <= 0.5 ? s : 1 - s)
       : u * u * u * (10 + u * (-15 + 6 * u));
+    if (p.cartesian_spline) {
+      if (u <= 0) return [...p.q0];
+      if (u >= 1) return [...p.q1];
+      let left = 0, right = p.cartesian_spline.length - 1;
+      while (left < right) {
+        const mid = Math.floor((left + right) / 2);
+        if (p.cartesian_spline[mid].end < blend) left = mid + 1;
+        else right = mid;
+      }
+      const section = p.cartesian_spline[left];
+      const x = Math.max(0, Math.min(1, (blend - section.start) / (section.end - section.start)));
+      return p.q0.map((_, joint) => section.coefficients.reduce((q, c) => q * x + c[joint], 0));
+    }
     return p.q0.map((v, i) => v + (p.q1[i] - v) * blend);
   }
   const f = plan.frames;

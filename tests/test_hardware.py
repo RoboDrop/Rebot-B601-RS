@@ -11,8 +11,9 @@ import numpy as np
 
 from rebot_planner.hardware import Hardware, next_control_tick
 from rebot_planner.collision_monitor import CollisionMonitorError
-from rebot_planner.model import HOME, ROOT
+from rebot_planner.model import HOME, ROOT, LOWER
 from rebot_planner.planning import plan_sequence
+from rebot_planner.motion import MAX_VELOCITY
 
 
 class FakeMotor:
@@ -23,6 +24,10 @@ class FakeMotor:
         self.watchdog = 0
         self.mode = 0
         self.enabled = False
+        self.reporting = False
+
+    def robstride_set_active_report(self, enabled):
+        self.reporting = enabled
 
     def robstride_get_param_f32(self, *args, **kwargs):
         return self.pos
@@ -48,6 +53,8 @@ class FakeMotor:
         )
 
     def get_state_snapshot(self):
+        if not self.reporting:
+            return None
         return SimpleNamespace(
             feedback_age_s=self.owner.age,
             state=SimpleNamespace(
@@ -101,8 +108,8 @@ class FakeController:
 
 
 class ClearMonitor:
-    def __init__(self, *args):
-        pass
+    def __init__(self, *args, **kwargs):
+        self.warning = ""
 
     def initial(self, q, check_abort):
         check_abort()
@@ -155,6 +162,94 @@ class HardwareTests(unittest.TestCase):
         hw.connect()
         self.assertEqual(hw.controller.calls, [])
         self.assertEqual(hw.phase, "ready")
+        self.assertTrue(all(m.reporting for m in hw.motors))
+
+    def test_diagnostics_read_only_and_unavailable_fields(self):
+        hw = self.make()
+        hw.connect()
+        before = list(hw.controller.calls)
+        report = hw.diagnostics()
+        self.assertTrue(report["read_only"])
+        self.assertIsNone(report["firmware_version"])
+        self.assertEqual(len(report["motors"]), 7)
+        self.assertIn("unavailable", report["motors"][0]["parameters"]["cogging_compensation_enabled"])
+        self.assertEqual(hw.controller.calls, before)
+        hw.motors[0].enabled = True
+        with self.assertRaisesRegex(ValueError, "disabled"):
+            hw.diagnostics()
+        hw.motors[0].enabled = False
+        hw.phase = "running"
+        with self.assertRaisesRegex(ValueError, "idle"):
+            hw.diagnostics()
+
+    def test_joint3_zero_disarms_persistently_and_does_not_enable(self):
+        hw = self.make()
+        hw.connect()
+        hw.motors[2].pos = -.00997
+        motor = hw.motors[2]
+        motor.robstride_get_param_u8 = lambda *a, **k: 1
+        def zero():
+            hw.controller.calls.append(("zero", 2))
+            motor.pos = 0
+        motor.set_zero_position = zero
+        with patch("rebot_planner.hardware.ROOT", Path(self.temp.name)), patch("rebot_planner.hardware.time.sleep"):
+            result = hw.zero_joint3_reference(-.00997)
+        self.assertTrue(result["zero_verified"])
+        self.assertAlmostEqual(result["coordinate_shift_rad"], -.00997)
+        self.assertEqual(hw.controller.calls, [("zero", 2)])
+        self.assertFalse(hw.config["calibration_verified"])
+        self.assertFalse(json.loads(self.path.read_text())["calibration_verified"])
+        self.assertTrue((Path(result["backup_directory"])/"before.json").exists())
+
+    def test_joint3_zero_rejects_unexpected_pose_without_writes(self):
+        hw = self.make()
+        hw.connect()
+        with patch("rebot_planner.hardware.time.sleep"):
+            with self.assertRaisesRegex(ValueError, "differs"):
+                hw.zero_joint3_reference(-.00997)
+        self.assertEqual(hw.controller.calls, [])
+        self.assertTrue(hw.config["calibration_verified"])
+
+    def test_connect_restores_reporting_after_motor_power_cycle(self):
+        hw = self.make()
+        hw.connect()
+        for motor in hw.motors:
+            motor.reporting = False
+        hw.refresh()
+        self.assertEqual(hw.phase, "fault")
+        hw.connect()
+        self.assertEqual(hw.phase, "ready")
+        self.assertTrue(all(m.reporting for m in hw.motors))
+        self.assertEqual(hw.controller.calls, [])
+
+    def test_out_of_range_pose_connects_but_cannot_execute(self):
+        class RestingController(FakeController):
+            def add_robstride_motor(self, motor_id, host, model):
+                motor = super().add_robstride_motor(motor_id, host, model)
+                if motor_id == 2:
+                    motor.pos = LOWER[1] - 0.01
+                return motor
+
+        hw = self.make()
+        hw.factory = RestingController
+        state = hw.connect()
+        self.assertEqual(state["phase"], "ready")
+        self.assertEqual(state["actual"][1], LOWER[1] - 0.01)
+        self.assertIn("J2", state["pose_warning"])
+        self.assertEqual(hw.refresh()["phase"], "ready")
+        with self.assertRaisesRegex(ValueError, "J2"):
+            hw.execute(self.plan())
+        self.assertEqual(hw.controller.calls, [])
+        hw.motors[1].pos = HOME[1]
+        self.assertEqual(hw.refresh()["pose_warning"], "")
+
+    def test_connection_still_rejects_missing_reports(self):
+        hw = self.make()
+        with patch.object(FakeMotor, "robstride_set_active_report", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "Missing RobStride active-report"):
+                hw.connect()
+        self.assertEqual(hw.phase, "disconnected")
+        self.assertIsNone(hw.controller)
 
     def test_execution_requires_launch_flag_and_calibration(self):
         for verified, allowed in [(False, True), (True, False)]:
@@ -188,7 +283,8 @@ class HardwareTests(unittest.TestCase):
         np.testing.assert_allclose(hw.to_motor_velocity(velocity), expected, atol=1e-10)
         np.testing.assert_array_equal(hw.to_motor_velocity(np.zeros(7)), np.zeros(7))
         np.testing.assert_allclose(hw.to_motor_velocity([0.75] + [0] * 6), [-0.75] + [0] * 6)
-        for bad in ([0] * 6, [0] * 6 + [float("nan")], [0.751] + [0] * 6, [0] * 6 + [0.02]):
+        self.assertAlmostEqual(hw.to_motor_velocity([0] * 6 + [0.02])[6], -0.02 / hw.config["gripper_m_per_rad"])
+        for bad in ([0] * 6, [0] * 6 + [float("nan")], [MAX_VELOCITY[0] + 0.001] + [0] * 6, [0] * 6 + [MAX_VELOCITY[6] + 0.001]):
             with self.assertRaises(ValueError):
                 hw.to_motor_velocity(bad)
 
@@ -241,6 +337,18 @@ class HardwareTests(unittest.TestCase):
         self.assertTrue(any(r["phase"] == "ramp" for r in trace["samples"]))
         self.assertTrue(any(r["phase"] == "settling" for r in trace["samples"]))
         self.assertEqual(len(trace["summary"]["rms_tracking_error"]), 7)
+        self.assertEqual(trace["plan"]["pieces"], plan["pieces"])
+        for row in trace["samples"]:
+            self.assertEqual(len(row["motor_commands"]), 7)
+            self.assertEqual(len(row["motor_send_times"]), 7)
+            self.assertEqual(len(row["feedback_received_time"]), 7)
+            prior = row["command_time"]
+            for joint, (began, ended) in enumerate(row["motor_send_times"]):
+                self.assertGreaterEqual(began, prior)
+                self.assertGreaterEqual(ended, began)
+                prior = ended
+                # Instrumentation describes the actual call, including ramp gains.
+                self.assertIn(("command", joint, *row["motor_commands"][joint]), commands)
 
     def test_actual_velocity_mapping_has_sign_and_scale_but_no_offsets(self):
         hw = self.make()
@@ -372,11 +480,95 @@ class HardwareTests(unittest.TestCase):
 
     def test_small_encoder_noise_is_clamped_but_real_limit_errors_rejected(self):
         hw = self.make()
-        q = [0, -0.0005, -0.0001, 0, 0, 0, 0]
-        self.assertEqual(hw.to_model(q)[1], 0)
-        q[1] = -0.01
+        q = [0, LOWER[1] - 0.0005, LOWER[2] - 0.0001, 0, 0, 0, 0]
+        self.assertEqual(hw.to_model(q)[1], LOWER[1])
+        q[1] = LOWER[1] - 0.01
         with self.assertRaises(ValueError):
             hw.to_model(q)
+
+    def test_j2_power_on_boundary_reading_is_usable_without_changing_commands(self):
+        hw = self.make()
+        hw.connect()
+        for delta in (-0.0023, -0.00268, -0.003):
+            measured = LOWER[1] + delta
+            hw.motors[1].pos = measured
+            state = hw.read()
+            self.assertEqual(state["raw"][1], measured)
+            self.assertEqual(state["measured"][1], measured)
+            self.assertEqual(state["actual"][1], LOWER[1])
+            self.assertEqual(state["pose_warning"], "")
+            self.assertEqual(hw.to_model(state["raw"])[1], LOWER[1])
+            # Targets do not inherit the feedback allowance.
+            target = np.array(HOME)
+            target[1] = measured
+            with self.assertRaises(ValueError):
+                hw.to_motor(target)
+        hw.motors[1].pos = LOWER[1] - 0.0031
+        self.assertIn("J2", hw.read()["pose_warning"])
+        with self.assertRaisesRegex(ValueError, "J2"):
+            hw.execute(self.plan())
+        self.assertEqual(hw.controller.calls, [])
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_tolerated_boundary_pose_can_plan_and_pass_execution_preflight(self):
+        from rebot_planner.server import Application
+
+        hw = self.make()
+        hw.connect()
+        measured = LOWER[1] - 0.0023009711876511574
+        hw.motors[1].pos = measured
+        app = Application(hw)
+        checked = []
+
+        class Model:
+            def tcp(self, q):
+                return [0, 0, 0]
+
+            def collision(self, q):
+                checked.append(list(q))
+                return None
+
+        app.model = lambda _: Model()
+        target = list(HOME)
+        target[1] = 0
+        plan = app.post("/api/plan", {
+            "start_source": "live", "speed": 0.45, "obstacles": [],
+            "steps": [{"kind": "move", "name": "home", "q": target}],
+        })
+        self.assertEqual(checked[0][1], measured)
+        self.assertEqual(plan["start"][1], LOWER[1])
+        # Capture the worker dispatch without enabling or commanding motors.
+        with patch("rebot_planner.hardware.threading.Thread") as worker:
+            hw.execute(plan)
+            worker.return_value.start.assert_called_once()
+        hw.worker = None
+        self.assertEqual(hw.controller.calls, [])
+
+    def test_tracking_uses_unclipped_feedback_at_boundary(self):
+        hw = self.make()
+        hw.connect()
+        hw.motors[1].pos = -0.0023
+        target = np.array(HOME)
+        target[1] = 0.178
+        with self.assertRaisesRegex(RuntimeError, "Tracking error"):
+            hw._feedback(target)
+
+    def test_boundary_allowance_is_symmetric_and_does_not_expand_other_limits(self):
+        from rebot_planner.model import LOWER, UPPER
+
+        hw = self.make()
+        for boundary, direction in ((LOWER, -1), (UPPER, 1)):
+            q = np.array(HOME)
+            q[1] = boundary[1] + direction * 0.0029
+            self.assertEqual(hw.to_model(q)[1], boundary[1])
+            q[1] = boundary[1] + direction * 0.0031
+            with self.assertRaisesRegex(ValueError, "J2"):
+                hw.to_model(q)
+        for i in (0, 2, 3, 4, 5):
+            q = np.array(HOME)
+            q[i] = LOWER[i] - 0.0021
+            with self.assertRaises(ValueError):
+                hw.to_model(q)
 
     def test_limit_error_identifies_gripper_reference_instead_of_clamping_it(self):
         hw = self.make()
@@ -384,8 +576,8 @@ class HardwareTests(unittest.TestCase):
         raw[6] = -0.15945731103420258
         with self.assertRaisesRegex(ValueError, r"Gripper J7 maps to -1\.693 mm.*closed-position reference"):
             hw.to_model(raw)
-        raw[1] = -0.01
-        with self.assertRaisesRegex(ValueError, r"J2 is -0\.01000 rad.*Gripper J7"):
+        raw[1] = -0.03
+        with self.assertRaisesRegex(ValueError, r"J2 is -0\.03000 rad.*Gripper J7"):
             hw.to_model(raw)
 
     def test_verified_gripper_reference_round_trips_without_changing_arm_mapping(self):

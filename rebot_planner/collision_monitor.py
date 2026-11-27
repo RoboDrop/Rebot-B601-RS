@@ -22,7 +22,9 @@ def _serve(pipe, obstacles):
             q = pipe.recv()
             if q is None:
                 break
-            pipe.send({"collision": model.collision(q), "q": list(q)})
+            report = model.collision_report(q)
+            pipe.send({"collision": report["detail"] if report else None,
+                       "q": list(q)})
     except EOFError:
         pass
     except Exception as exc:

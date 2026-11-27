@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Scene from "./Scene.jsx";
+import { createHistory } from "./history.js";
 import {
   HOME,
   LOW,
@@ -11,36 +12,16 @@ import {
   sample,
   planStartSource,
   matchesPlanStart,
+  linearXYStep,
+  linearXYExample,
 } from "./document.js";
+import { api, download } from "./utils.js";
+import PosePanel from "./panels/PosePanel.jsx";
+import SequencePanel from "./panels/SequencePanel.jsx";
+import ScenePanel from "./panels/ScenePanel.jsx";
+import HardwarePanel from "./panels/HardwarePanel.jsx";
 import "./style.css";
 
-const degrees = (n) => (n * 180) / Math.PI,
-  radians = (n) => (n * Math.PI) / 180;
-async function api(path, data) {
-  const r = await fetch(
-    "/api/" + path,
-    data === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        },
-  );
-  const body = await r.json();
-  if (!r.ok) throw Error(body.error || "Request failed");
-  return body;
-}
-function download(name, value) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 function App() {
   const [doc, setDoc] = useState(loadDocument),
     [plan, setPlan] = useState(null),
@@ -49,49 +30,88 @@ function App() {
     [speed, setSpeed] = useState(1);
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(
-      "Save a pose, add it to a sequence, then plan your motion.",
+      "Ready.",
     ),
     [error, setError] = useState(false);
   const [tab, setTab] = useState("sequence"),
-    [poseName, setPoseName] = useState("New pose"),
     [ready, setReady] = useState(false),
     [check, setCheck] = useState(null),
-    [target, setTarget] = useState(["200", "0", "300"]);
+    [showPoseEditor, setShowPoseEditor] = useState(true);
   const [hardware, setHardware] = useState({ phase: "disconnected" }),
     [online, setOnline] = useState(false),
     [cameraView, setCameraView] = useState({ view: "iso" });
+  const [cameraLocked, setCameraLocked] = useState(false),
+    [showHotkeys, setShowHotkeys] = useState(false);
+  const history = useRef(createHistory()), docRef = useRef(doc), hotkeyDialog = useRef(null);
   const [preview, setPreview] = useState(false),
     [storageError, setStorageError] = useState("");
-  const revision = useRef(0),
+  const poseEditor = useRef(null),
+    revision = useRef(0),
     file = useRef(),
-    tcp = useRef([0, 0, 0]),
     tcpLabel = useRef(),
     clock = useRef(0),
     executionLease = useRef(null),
     executionPending = useRef(false);
   const active = ["preparing", "running", "holding", "stopping"].includes(hardware.phase),
-    locked = busy || playing || active,
+    recording = hardware.phase === "recording",
+    locked = busy || playing || active || recording,
     startSource = planStartSource(hardware),
     startMatches = matchesPlanStart(plan, hardware.actual);
   const q =
-    active && hardware.actual
-      ? hardware.actual
+    (active || recording) && hardware.actual
+      ? (hardware.measured || hardware.actual)
       : preview && plan
         ? sample(plan, time)
         : doc.q;
+  useEffect(() => {
+    if (preview) poseEditor.current?.clearLocks();
+  }, [preview, time]);
   function message(text, bad = false) {
     setNotice(text);
     setError(bad);
   }
-  function edit(fn) {
+  function invalidatePlan() {
     revision.current++;
-    setDoc((d) => fn(d));
     setPlan(null);
     setPreview(false);
     setTime(0);
     setPlaying(false);
     setCheck(null);
   }
+  function edit(fn) {
+    const previous = docRef.current;
+    const next = fn(previous);
+    if (JSON.stringify(next) === JSON.stringify(previous)) return;
+    history.current.record(previous);
+    docRef.current = next;
+    setDoc(next);
+    invalidatePlan();
+  }
+  function restoreHistory(direction) {
+    if (locked) return;
+    const next = history.current[direction](docRef.current);
+    if (!next) return;
+    poseEditor.current?.clearLocks();
+    docRef.current = next;
+    setDoc(next);
+    invalidatePlan();
+    message(direction === "undo" ? "Undone." : "Redone.");
+  }
+  useEffect(() => {
+    const end = () => history.current.end();
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
+    };
+  }, []);
+  useEffect(() => {
+    if (showHotkeys) hotkeyDialog.current?.showModal();
+    else hotkeyDialog.current?.close();
+  }, [showHotkeys]);
   async function task(fn) {
     setBusy(true);
     try {
@@ -132,15 +152,20 @@ function App() {
   }, [doc]);
   useEffect(() => {
     let alive = true;
+    let pending = false;
     async function tick() {
+      if (pending) return;
+      pending = true;
       try {
-        const h = await api("status");
+        const h = await api("status", undefined, { signal: AbortSignal.timeout?.(10000) });
         if (alive) {
           setHardware(h);
           setOnline(true);
         }
       } catch {
         if (alive) setOnline(false);
+      } finally {
+        pending = false;
       }
     }
     tick();
@@ -152,14 +177,25 @@ function App() {
   }, []);
   useEffect(() => {
     if (!active || !executionLease.current) return;
-    const id = setInterval(
-      () =>
-        api("heartbeat", { lease: executionLease.current })
-          .then(setHardware)
-          .catch((e) => message(e.message, true)),
-      400,
-    );
-    return () => clearInterval(id);
+    const controller = new AbortController();
+    let pending = false;
+    async function heartbeat() {
+      if (pending) return;
+      pending = true;
+      try {
+        const state = await api("heartbeat", { lease: executionLease.current }, { signal: controller.signal });
+        if (!controller.signal.aborted) setHardware(state);
+      } catch (e) {
+        if (!controller.signal.aborted) message(e.message, true);
+      } finally {
+        pending = false;
+      }
+    }
+    const id = setInterval(heartbeat, 400);
+    return () => {
+      controller.abort();
+      clearInterval(id);
+    };
   }, [active]);
   useEffect(() => {
     if (active) {
@@ -180,13 +216,30 @@ function App() {
   useEffect(() => {
     function key(e) {
       if (e.key === "Escape") {
+        setShowHotkeys(false);
         setPlaying(false);
         if (active) api("stop", {}).catch(() => {});
+        return;
       }
+      if (e.target.closest?.("input, textarea, select, [contenteditable=true]") || e.repeat) return;
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && key === "z") {
+        e.preventDefault();
+        restoreHistory(e.shiftKey ? "redo" : "undo");
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || showHotkeys) return;
+      if (key === "c") { e.preventDefault(); setCameraLocked(v => !v); }
+      if (key === "e") { e.preventDefault(); setShowPoseEditor(v => !v); }
+      if (key === "l" && !locked) { e.preventDefault(); poseEditor.current?.toggleLock(); }
+      if (["1", "2", "3"].includes(key) && !cameraLocked) {
+        e.preventDefault(); setCameraView({ view: ["iso", "front", "top"][Number(key) - 1] });
+      }
+      if (key === "?") { e.preventDefault(); setShowHotkeys(true); }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [active]);
+  }, [active, locked, cameraLocked, showHotkeys]);
   useEffect(() => {
     if (!playing || !plan) return;
     let id;
@@ -205,7 +258,7 @@ function App() {
     return () => cancelAnimationFrame(id);
   }, [playing, plan, speed]);
   useEffect(() => {
-    if (!online || busy || playing || active) return;
+    if (!online || busy || playing || active || recording) return;
     let cancelled = false;
     const id = setTimeout(
       () =>
@@ -220,12 +273,17 @@ function App() {
       cancelled = true;
       clearTimeout(id);
     };
-  }, [doc.q, doc.obstacles, online, busy, playing, active]);
+  }, [doc.q, doc.obstacles, online, busy, playing, active, recording]);
+  function replacePose(values) {
+    poseEditor.current?.clearLocks();
+    edit(d => ({ ...d, q: [...values] }));
+  }
   function updateJoint(i, value) {
-    if (!Number.isFinite(value)) return;
+    if (locked || !Number.isFinite(value)) return;
     const values = [...q];
     values[i] = Math.max(LOW[i], Math.min(HIGH[i], value));
-    edit((d) => ({ ...d, q: values }));
+    const constrained = poseEditor.current?.constrain(values, i) ?? values;
+    edit((d) => ({ ...d, q: constrained }));
   }
   function addMove(p) {
     edit((d) => ({
@@ -236,6 +294,14 @@ function App() {
       ],
     }));
     message(`Added “${p.name}” to the sequence.`);
+  }
+  function addLinearXY(example = false) {
+    const steps = example ? linearXYExample() : [linearXYStep()];
+    if (locked || doc.steps.length + steps.length > 60) return;
+    edit(d => ({ ...d, steps: [...d.steps, ...steps] }));
+    message(example
+      ? "Added XY out-and-back: +20 mm X / +10 mm Y, then return along the same line. Reorder after your starting pose."
+      : "Added a straight XY move. X/Y are relative to this step’s start; height and full orientation stay fixed.");
   }
   async function buildPlan() {
     const current = revision.current;
@@ -274,6 +340,7 @@ function App() {
     });
   }
   function demo() {
+    poseEditor.current?.clearLocks();
     edit((d) => ({
       ...d,
       q: [...HOME],
@@ -300,7 +367,9 @@ function App() {
     ? plan.segments.findIndex((s) => time >= s.start && time < s.end)
     : -1;
   return (
-    <div className="app">
+    <div className="app" onPointerDownCapture={e => {
+      if (e.target.matches?.('input[type="range"]')) history.current.begin();
+    }}>
       <header className="header">
         <div className="brand">
           <span className="brand-icon">
@@ -311,11 +380,15 @@ function App() {
             <small>B601-RS / WORKCELL 01</small>
           </div>
         </div>
-        <div className="header-center">
-          <span className="dot" />{" "}
-          {active ? "PHYSICAL CONTROL" : "SIMULATION WORKSPACE"}
-        </div>
+        {active && <div className="header-center"><span className="dot" /> PHYSICAL CONTROL</div>}
         <div className="header-actions">
+          <button title="Undo (⌘Z / Ctrl+Z)" disabled={locked || !history.current.canUndo} onClick={() => restoreHistory("undo")} aria-label="Undo">↶</button>
+          <button title="Redo (⇧⌘Z / Ctrl+Shift+Z)" disabled={locked || !history.current.canRedo} onClick={() => restoreHistory("redo")} aria-label="Redo">↷</button>
+          <button aria-pressed={cameraLocked} className={cameraLocked ? "camera-lock engaged" : "camera-lock"}
+            title="Lock camera orbit, pan and zoom (C)" onClick={() => setCameraLocked(v => !v)}>
+            {cameraLocked ? "Camera locked" : "Lock camera"}
+          </button>
+          <button title="Keyboard shortcuts (?)" onClick={() => setShowHotkeys(v => !v)}>Hotkeys</button>
           <button disabled={locked} onClick={() => file.current.click()}>
             ↥ Import
           </button>
@@ -342,6 +415,7 @@ function App() {
           f.text()
             .then((t) => {
               const parsed = validateDocument(JSON.parse(t));
+              poseEditor.current?.clearLocks();
               edit(() => parsed);
               message("Project imported.");
             })
@@ -350,225 +424,18 @@ function App() {
         }}
       />
       <main>
-        <aside className="left panel">
-          <div className="panel-title">
-            <h2>Pose editor</h2>
-            <span className="eyebrow">6 AXES + GRIPPER</span>
-          </div>
-          <div className="scroll">
-            <div className="section-label">
-              JOINT POSITION{" "}
-              <button
-                className="text-button"
-                disabled={locked}
-                onClick={() => edit((d) => ({ ...d, q: [...HOME] }))}
-              >
-                Reset ready ↺
-              </button>
-            </div>
-            <div className="joint-controls">
-              {q.slice(0, 6).map((v, i) => (
-                <div className="joint" key={i}>
-                  <div className="joint-heading">
-                    <span className="joint-name">J{i + 1}</span>
-                    <span className="muted">
-                      {
-                        [
-                          "Base",
-                          "Shoulder",
-                          "Elbow",
-                          "Wrist pitch",
-                          "Wrist roll",
-                          "Tool rotation",
-                        ][i]
-                      }
-                    </span>
-                    <label>
-                      <input
-                        aria-label={`Joint ${i + 1} degrees`}
-                        type="number"
-                        step="1"
-                        min={degrees(LOW[i])}
-                        max={degrees(HIGH[i])}
-                        disabled={locked}
-                        value={Number(degrees(v).toFixed(1))}
-                        onChange={(e) =>
-                          updateJoint(i, radians(Number(e.target.value)))
-                        }
-                      />
-                      <span>°</span>
-                    </label>
-                  </div>
-                  <input
-                    aria-label={`Joint ${i + 1} slider`}
-                    type="range"
-                    min={LOW[i]}
-                    max={HIGH[i]}
-                    step="0.001"
-                    value={v}
-                    disabled={locked}
-                    onChange={(e) => updateJoint(i, Number(e.target.value))}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="gripper joint">
-              <div className="joint-heading">
-                <span className="joint-name">⇔</span>
-                <span>Finger travel</span>
-                <label>
-                  <input
-                    aria-label="Finger travel millimeters"
-                    type="number"
-                    min="0"
-                    max="50"
-                    step=".5"
-                    disabled={locked}
-                    value={Number((q[6] * 1000).toFixed(1))}
-                    onChange={(e) =>
-                      updateJoint(6, Number(e.target.value) / 1000)
-                    }
-                  />
-                  <span>mm</span>
-                </label>
-              </div>
-              <input
-                aria-label="Gripper slider"
-                type="range"
-                min="0"
-                max=".05"
-                step=".0005"
-                value={q[6]}
-                disabled={locked}
-                onChange={(e) => updateJoint(6, Number(e.target.value))}
-              />
-              <small className="muted">
-                Equal travel per finger · not jaw gap
-              </small>
-            </div>
-            <div className="tcp">
-              <span className="section-label">TOOL FRAME · XYZ / MM</span>
-              <strong ref={tcpLabel}>— / — / —</strong>
-              <small className="muted">URDF gripper_end origin</small>
-            </div>
-            <details>
-              <summary>Position target / inverse kinematics</summary>
-              <div className="xyz">
-                {["X", "Y", "Z"].map((a, i) => (
-                  <label key={a}>
-                    {a}
-                    <input
-                      aria-label={`Target ${a} millimeters`}
-                      type="number"
-                      value={target[i]}
-                      onChange={(e) =>
-                        setTarget((v) =>
-                          v.map((n, j) => (j === i ? e.target.value : n)),
-                        )
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-              <button
-                className="full"
-                disabled={locked || !online}
-                onClick={() =>
-                  task(async () => {
-                    const res = await api("ik", {
-                      target: target.map((n) => Number(n) / 1000),
-                      seed: q,
-                      obstacles: doc.obstacles,
-                    });
-                    edit((d) => ({ ...d, q: res.q }));
-                    message("Position IK found. Orientation is unconstrained.");
-                  })
-                }
-              >
-                Solve position
-              </button>
-              <small className="muted">
-                Orientation is free. Plan a sequence to validate the path.
-              </small>
-            </details>
-            <div className="save-pose">
-              <input
-                aria-label="Pose name"
-                placeholder="Name this pose"
-                maxLength="80"
-                value={poseName}
-                onChange={(e) => setPoseName(e.target.value)}
-              />
-              <button
-                className="accent"
-                disabled={locked || !poseName.trim() || doc.poses.length >= 200}
-                onClick={() => {
-                  edit((d) => ({
-                    ...d,
-                    poses: [
-                      ...d.poses,
-                      { id: uid(), name: poseName.trim(), q: [...q] },
-                    ],
-                  }));
-                  message(`Saved “${poseName.trim()}”.`);
-                }}
-              >
-                ＋ Save pose
-              </button>
-            </div>
-            <div className="section-label">
-              POSE LIBRARY <span>{doc.poses.length} POSES</span>
-            </div>
-            <div className="pose-list">
-              {doc.poses.map((p, i) => (
-                <div className="pose-card" key={p.id}>
-                  <button
-                    className="pose-load"
-                    disabled={locked}
-                    onClick={() => edit((d) => ({ ...d, q: [...p.q] }))}
-                  >
-                    <span className="pose-icon">⌖</span>
-                    <span>
-                      {p.name}
-                      <small>
-                        {p.q
-                          .slice(0, 3)
-                          .map((n) => `${degrees(n).toFixed(0)}°`)
-                          .join(" · ")}
-                      </small>
-                    </span>
-                  </button>
-                  <button
-                    title={`Add ${p.name} to sequence`}
-                    aria-label={`Add ${p.name} to sequence`}
-                    disabled={locked || doc.steps.length >= 60}
-                    onClick={() => addMove(p)}
-                  >
-                    ＋
-                  </button>
-                  <button
-                    className="icon subtle"
-                    title={`Delete ${p.name}`}
-                    aria-label={`Delete ${p.name}`}
-                    disabled={locked}
-                    onClick={() =>
-                      edit((d) => ({
-                        ...d,
-                        poses: d.poses.filter((x) => x.id !== p.id),
-                      }))
-                    }
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </aside>
+        <PosePanel {...{ doc, q, locked, online, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, task, message, edit, addMove }} />
         <section className="workspace">
           <div className="viewport">
             <Scene
               q={q}
+              measuredPose={active || recording}
+              editorRef={poseEditor}
+              cameraLocked={cameraLocked}
+              onEditStart={() => history.current.begin()}
+              onEditEnd={() => history.current.end()}
+              editable={!locked}
+              onPoseChange={(values) => { if (!locked) edit(d => ({ ...d, q: values })); }}
               plan={plan}
               obstacles={doc.obstacles}
               cameraView={cameraView}
@@ -577,7 +444,6 @@ function App() {
                 if (err) message("Robot model could not load: " + err, true);
               }}
               onTcp={(xyz) => {
-                tcp.current = xyz;
                 if (tcpLabel.current)
                   tcpLabel.current.textContent = xyz
                     .map((n) => (n * 1000).toFixed(1))
@@ -608,6 +474,7 @@ function App() {
               {["iso", "front", "top"].map((v) => (
                 <button
                   key={v}
+                  disabled={cameraLocked}
                   aria-label={`${v} camera view`}
                   onClick={() => setCameraView({ view: v })}
                 >
@@ -619,12 +486,13 @@ function App() {
                 </button>
               ))}
             </div>
-            <div className="view-legend">
+            <div className="view-legend" title="Drag a joint to pose the arm; drag a wrist joint to rotate. Drag empty space to orbit; scroll to zoom.">
               <span>
                 <i /> Planned TCP path
+                {plan?.segments.some(s => s.method === "Linear XY") && <span className="linear-xy-legend">━ Linear XY</span>}
               </span>
               <span>Grid 50 mm</span>
-              <span>Drag to orbit · scroll to zoom</span>
+              <span>Controls ⓘ</span>
             </div>
           </div>
           <section className="timeline panel">
@@ -632,7 +500,7 @@ function App() {
               <div>
                 <span className="eyebrow">MOTION PREVIEW</span>
                 <h2>
-                  {plan ? "Trajectory ready" : "Your motion, before it moves"}
+                  {plan ? "Trajectory ready" : "Motion preview"}
                 </h2>
               </div>
               <div className="metrics">
@@ -672,7 +540,7 @@ function App() {
                 ))
               ) : (
                 <div className="empty-track">
-                  Build a sequence to see its timed trajectory here.
+                  No trajectory
                 </div>
               )}
             </div>
@@ -749,525 +617,26 @@ function App() {
             ))}
           </nav>
           <div className="scroll right-body">
-            {tab === "sequence" && (
-              <>
-                <div className="section-label">
-                  SEQUENCE BUILDER <span>{doc.steps.length}/60</span>
-                </div>
-                <div className="add-actions">
-                  <button
-                    disabled={locked || doc.steps.length >= 60}
-                    onClick={() =>
-                      edit((d) => ({
-                        ...d,
-                        steps: [
-                          ...d.steps,
-                          { id: uid(), kind: "wait", name: "Wait", seconds: 1 },
-                        ],
-                      }))
-                    }
-                  >
-                    ＋ Wait
-                  </button>
-                  <button
-                    disabled={locked || doc.steps.length >= 60}
-                    onClick={() =>
-                      edit((d) => ({
-                        ...d,
-                        steps: [
-                          ...d.steps,
-                          {
-                            id: uid(),
-                            kind: "gripper",
-                            name: "Gripper",
-                            opening: q[6],
-                          },
-                        ],
-                      }))
-                    }
-                  >
-                    ＋ Gripper
-                  </button>
-                </div>
-                {!doc.steps.length ? (
-                  <div className="empty-sequence">
-                    <span>⌁</span>
-                    <h3>A little choreography.</h3>
-                    <p>
-                      Add a saved pose with ＋ to start building your sequence.
-                    </p>
-                    <button disabled={locked} onClick={demo}>
-                      Load example sequence ↗
-                    </button>
-                  </div>
-                ) : (
-                  <div className="steps">
-                    {doc.steps.map((s, i) => (
-                      <div
-                        className={
-                          "step " +
-                          (currentStep === i && preview ? "highlight" : "")
-                        }
-                        key={s.id}
-                      >
-                        <div className="step-header">
-                          <span className="step-index">
-                            {String(i + 1).padStart(2, "0")}
-                          </span>
-                          <div>
-                            <input
-                              aria-label={`Step ${i + 1} name`}
-                              value={s.name}
-                              maxLength="80"
-                              disabled={locked}
-                              onChange={(e) =>
-                                edit((d) => ({
-                                  ...d,
-                                  steps: d.steps.map((x) =>
-                                    x.id === s.id
-                                      ? { ...x, name: e.target.value }
-                                      : x,
-                                  ),
-                                }))
-                              }
-                            />
-                            <small>
-                              {s.kind === "move"
-                                ? "JOINT MOVE"
-                                : s.kind === "wait"
-                                  ? "DWELL"
-                                  : "GRIPPER"}
-                            </small>
-                          </div>
-                          <button
-                            className="icon subtle"
-                            title="Remove step"
-                            aria-label={`Remove step ${i + 1}`}
-                            disabled={locked}
-                            onClick={() =>
-                              edit((d) => ({
-                                ...d,
-                                steps: d.steps.filter((x) => x.id !== s.id),
-                              }))
-                            }
-                          >
-                            ×
-                          </button>
-                        </div>
-                        <div className="step-detail">
-                          {s.kind === "move" ? (
-                            <span>
-                              {s.q
-                                .slice(0, 3)
-                                .map((n) => `${degrees(n).toFixed(0)}°`)
-                                .join(" / ")}
-                            </span>
-                          ) : (
-                            <label>
-                              {s.kind === "wait" ? "Duration" : "Finger travel"}{" "}
-                              <input
-                                aria-label={`Step ${i + 1} ${s.kind === "wait" ? "seconds" : "millimeters"}`}
-                                type="number"
-                                min={s.kind === "wait" ? 0.05 : 0}
-                                max={s.kind === "wait" ? 30 : 50}
-                                step={s.kind === "wait" ? 0.1 : 0.5}
-                                disabled={locked}
-                                value={
-                                  s.kind === "wait"
-                                    ? s.seconds
-                                    : s.opening * 1000
-                                }
-                                onChange={(e) => {
-                                  const n = Number(e.target.value);
-                                  if (
-                                    n < (s.kind === "wait" ? 0.05 : 0) ||
-                                    n > (s.kind === "wait" ? 30 : 50)
-                                  )
-                                    return;
-                                  edit((d) => ({
-                                    ...d,
-                                    steps: d.steps.map((x) =>
-                                      x.id === s.id
-                                        ? {
-                                            ...x,
-                                            ...(s.kind === "wait"
-                                              ? { seconds: n }
-                                              : { opening: n / 1000 }),
-                                          }
-                                        : x,
-                                    ),
-                                  }));
-                                }}
-                              />{" "}
-                              {s.kind === "wait" ? "s" : "mm"}
-                            </label>
-                          )}
-                          <div>
-                            <button
-                              aria-label={`Move step ${i + 1} up`}
-                              disabled={locked || i === 0}
-                              onClick={() => reorder(i, -1)}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              aria-label={`Move step ${i + 1} down`}
-                              disabled={locked || i === doc.steps.length - 1}
-                              onClick={() => reorder(i, 1)}
-                            >
-                              ↓
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="sequence-options">
-                  <div className="section-label">
-                    MOTION SPEED <b>{(doc.speed * 10).toFixed(1).replace(/\.0$/, "")}%</b>
-                  </div>
-                  <input
-                    aria-label="Motion speed"
-                    type="range"
-                    min=".05"
-                    max="10"
-                    step=".05"
-                    value={doc.speed}
-                    disabled={locked}
-                    onChange={(e) =>
-                      edit((d) => ({ ...d, speed: Number(e.target.value) }))
-                    }
-                  />
-                  <small className="muted">
-                    {degrees(0.25 * doc.speed).toFixed(1)}°/s joint limit ·
-                    continuous jerk
-                  </small>
-                  <label className="section-label">
-                    MOTION RAMPS
-                    <select aria-label="Motion ramps" value={doc.ramp} disabled={locked}
-                      onChange={(e) => edit((d) => ({ ...d, ramp: Number(e.target.value) }))}>
-                      <option value="1">Standard</option>
-                      <option value="0.5">Gentle</option>
-                      <option value="0.25">Extra gentle</option>
-                      {![1, 0.5, 0.25].includes(doc.ramp) && <option value={doc.ramp}>Custom ({Math.round(doc.ramp * 100)}%)</option>}
-                    </select>
-                  </label>
-                </div>
-                <button
-                  className="primary full"
-                  disabled={locked || !doc.steps.length || !online || !ready}
-                  onClick={buildPlan}
-                >
-                  {busy ? "Planning…" : "◇ Plan sequence"}
-                  <span>↗</span>
-                </button>
-                {plan && (
-                  <>
-                    <p className="validation">✓ {plan.validation}</p>
-                    <button
-                      className="full"
-                      onClick={() =>
-                        download("rebot-trajectory.json", {
-                          ...plan,
-                          model: "B601-RS",
-                          units: "joint radians / finger meters / seconds",
-                        })
-                      }
-                    >
-                      Export trajectory
-                    </button>
-                  </>
-                )}
-                <button
-                  className="text-button clear"
-                  disabled={locked || !doc.steps.length}
-                  onClick={() => edit((d) => ({ ...d, steps: [] }))}
-                >
-                  Clear sequence
-                </button>
-              </>
-            )}
-            {tab === "scene" && (
-              <>
-                <div className="section-label">WORKCELL OBSTACLES</div>
-                <h2>Make space for motion.</h2>
-                <p className="muted intro">
-                  Add boxes for equipment or keep-out areas. Dimensions and
-                  positions are in millimeters.
-                </p>
-                <button
-                  className="full"
-                  disabled={locked || doc.obstacles.length >= 20}
-                  onClick={() =>
-                    edit((d) => ({
-                      ...d,
-                      obstacles: [
-                        ...d.obstacles,
-                        {
-                          id: uid(),
-                          name: `Box ${d.obstacles.length + 1}`,
-                          enabled: true,
-                          center: [0.35, 0, 0.12],
-                          size: [0.12, 0.18, 0.24],
-                        },
-                      ],
-                    }))
-                  }
-                >
-                  ＋ Add box obstacle
-                </button>
-                {doc.obstacles.map((b) => (
-                  <div className="obstacle" key={b.id}>
-                    <div className="obstacle-header">
-                      <label>
-                        <input
-                          aria-label={`Enable ${b.name}`}
-                          type="checkbox"
-                          checked={b.enabled}
-                          disabled={locked}
-                          onChange={(e) =>
-                            edit((d) => ({
-                              ...d,
-                              obstacles: d.obstacles.map((x) =>
-                                x.id === b.id
-                                  ? { ...x, enabled: e.target.checked }
-                                  : x,
-                              ),
-                            }))
-                          }
-                        />
-                        {b.name}
-                      </label>
-                      <button
-                        aria-label={`Remove ${b.name}`}
-                        disabled={locked}
-                        onClick={() =>
-                          edit((d) => ({
-                            ...d,
-                            obstacles: d.obstacles.filter((x) => x.id !== b.id),
-                          }))
-                        }
-                      >
-                        ×
-                      </button>
-                    </div>
-                    {["center", "size"].map((key) => (
-                      <div key={key}>
-                        <small className="section-label">
-                          {key === "center" ? "CENTER XYZ" : "SIZE XYZ"}
-                        </small>
-                        <div className="xyz">
-                          {b[key].map((n, i) => (
-                            <input
-                              key={i}
-                              aria-label={`${b.name} ${key} ${"XYZ"[i]}`}
-                              type="number"
-                              value={Math.round(n * 1000)}
-                              disabled={locked}
-                              min={key === "size" ? 5 : -3000}
-                              max="3000"
-                              onChange={(e) => {
-                                const v = Number(e.target.value) / 1000;
-                                if (
-                                  !Number.isFinite(v) ||
-                                  Math.abs(v) > 3 ||
-                                  (key === "size" && v < 0.005)
-                                )
-                                  return;
-                                edit((d) => ({
-                                  ...d,
-                                  obstacles: d.obstacles.map((x) =>
-                                    x.id === b.id
-                                      ? {
-                                          ...x,
-                                          [key]: x[key].map((k, j) =>
-                                            i === j ? v : k,
-                                          ),
-                                        }
-                                      : x,
-                                  ),
-                                }));
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-                <div className="planning-note">
-                  <p>
-                    Official CAD collision geometry, a 2 mm default
-                    margin, and discrete path checks. Small features and the
-                    physical workcell still need review.
-                  </p>
-                </div>
-              </>
-            )}
-            {tab === "hardware" && (
-              <>
-                <div className="section-label">
-                  PHYSICAL REBOT{" "}
-                  <span className="hardware-phase">{hardware.phase}</span>
-                </div>
-                <h2>From preview to robot.</h2>
-                <p className="muted intro">
-                  Dedicated MotorBridge CAN connection. Connecting reads
-                  positions without enabling motors.
-                </p>
-                <dl className="hardware-facts">
-                  <dt>Execution</dt>
-                  <dd>
-                    {hardware.allowed
-                      ? "Enabled at launch"
-                      : "Locked at launch"}
-                  </dd>
-                  <dt>Calibration & profile</dt>
-                  <dd>
-                    {hardware.calibrated
-                      ? "Ready · Seeed baseline"
-                      : "Needs verification"}
-                  </dd>
-                  <dt>Interface</dt>
-                  <dd>RobStride · CAN IDs 1–7</dd>
-                  <dt>Adapter</dt>
-                  <dd>{hardware.adapter || "Not configured"}</dd>
-                  <dt>CAN watchdog</dt>
-                  <dd>{hardware.parameters?.length === 7 && hardware.parameters.every(p => p.run_mode === 0 && p.watchdog_ms === 300)
-                    ? "300 ms · readback verified"
-                    : "Verified before each run"}</dd>
-                </dl>
-                <button
-                  className="full"
-                  disabled={locked || !online}
-                  onClick={() =>
-                    task(async () => {
-                      try {
-                        setHardware(await api("connect", {}));
-                      } catch (e) {
-                        throw Error(`Robot connection failed: ${e.message}`);
-                      }
-                      message("CAN connected; motors have not been enabled.");
-                    })
-                  }
-                >
-                  Connect / read positions
-                </button>
-                <button
-                  className="full"
-                  disabled={locked || !hardware.actual}
-                  onClick={() =>
-                    task(async () => {
-                      const h = await api("read", {});
-                      setHardware(h);
-                      if (!h.actual)
-                        throw Error(
-                          "Verify the motor-to-model calibration first",
-                        );
-                      edit((d) => ({ ...d, q: [...h.actual] }));
-                      message(
-                        "Live pose captured. Plan the sequence from this start.",
-                      );
-                    })
-                  }
-                >
-                  Capture live pose as start
-                </button>
-                <button
-                  className="full"
-                  disabled={locked || hardware.phase === "disconnected"}
-                  onClick={() => task(async () => {
-                    setHardware(await api("disconnect", {}));
-                    message("Motors disabled and CAN adapter released.");
-                  })}
-                >Disconnect & release adapter</button>
-                {hardware.raw && (
-                  <div className="telemetry">
-                    {hardware.raw.map((n, i) => (
-                      <div key={i}>
-                        <span>J{i + 1}</span>
-                        <b>{degrees(n).toFixed(1)}°</b>
-                        <small>
-                          {hardware.temperatures?.[i]?.toFixed(0) || "—"} °C
-                          {" · "}{hardware.motor_states?.[i] === 2 ? "on" : "off"}
-                        </small>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="planning-note">
-                  <p>
-                    Plan from the captured pose, preview it, then execute. The
-                    arm holds its final pose until stopped. Stop or loss of
-                    contact disables torque; support the arm if it may fall.
-                  </p>
-                </div>
-                {plan && !active && (
-                  <div className="planning-note">
-                    <p>{startMatches
-                      ? "Robot position matches this plan’s start."
-                      : "Robot position differs from this plan’s start. Replan from the live robot before executing."}</p>
-                    {!startMatches && <button disabled={locked || startSource !== "live"} onClick={buildPlan}>
-                      Replan from live pose
-                    </button>}
-                  </div>
-                )}
-                <button
-                  className="primary full"
-                  disabled={
-                    !plan ||
-                    !startMatches ||
-                    locked ||
-                    !online ||
-                    !hardware.allowed ||
-                    !hardware.calibrated ||
-                    hardware.phase !== "ready"
-                  }
-                  title="Double-click to execute on Rebot"
-                  onDoubleClick={executePlan}
-                >
-                  Execute on Rebot ↗
-                </button>
-                <button
-                  className="danger full"
-                  disabled={hardware.phase === "disconnected"}
-                  onClick={() =>
-                    api("stop", {})
-                      .then(setHardware)
-                      .catch((e) => message(e.message, true))
-                  }
-                >
-                  ■ Stop & disable torque
-                </button>
-                {hardware.error && (
-                  <p className="error-text">{hardware.error}</p>
-                )}
-                <button className="full" disabled={!online || active || busy || !hardware.trace_available}
-                  onClick={() => task(async () => {
-                    const trace = await api("trace");
-                    download(`rebot-motion-trace-${trace.plan_id || "run"}.json`, trace);
-                    message(`Exported ${trace.summary.samples} motion samples for speed and smoothness comparison.`);
-                  })}>
-                  Export last motion trace
-                </button>
-                <details>
-                  <summary>Hardware setup</summary>
-                  <p>
-                    {hardware.configured
-                      ? "This Mac has a Rebot hardware profile. Connect, capture the live pose, and plan a sequence. Only one application can own the USB CAN adapter."
-                      : "Launch with start-motion-studio.command after configuring the dedicated Rebot adapter and calibrated motor profile."}
-                  </p>
-                  <p>
-                    <a href="https://wiki.seeedstudio.com/rebot_b601_rs_getting_started/" target="_blank" rel="noreferrer">Seeed setup guide ↗</a>
-                  </p>
-                  <p>Double-click Execute on Rebot to start physical motion.</p>
-                </details>
-              </>
-            )}
+            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan }} />}
+            {tab === "scene" && <ScenePanel {...{ doc, edit, locked }} />}
+            {tab === "hardware" && <HardwarePanel {...{ hardware, setHardware, locked, online, busy, active, recording, plan, startMatches, startSource, buildPlan, executePlan, task, message, replacePose, invalidatePlan }} />}
           </div>
         </aside>
       </main>
+      <dialog ref={hotkeyDialog} className="hotkey-dialog" aria-labelledby="hotkey-title"
+        onCancel={() => setShowHotkeys(false)} onClose={() => setShowHotkeys(false)}
+        onClick={e => { if (e.target === hotkeyDialog.current) setShowHotkeys(false); }}>
+        <div className="hotkey-heading"><h2 id="hotkey-title">Keyboard shortcuts</h2>
+          <button aria-label="Close keyboard shortcuts" onClick={() => setShowHotkeys(false)}>×</button></div>
+        <dl>
+          {[["⌘Z / Ctrl+Z", "Undo edit"], ["⇧⌘Z / Ctrl+Shift+Z", "Redo edit"],
+            ["C", "Lock / unlock camera"], ["L", "Lock / unlock selected joint"],
+            ["E", "Show / hide pose editor"], ["1 / 2 / 3", "Isometric / front / top view"],
+            ["?", "Show shortcuts"], ["Esc", "Deselect · pause preview · stop robot"]].map(([keys, description]) =>
+            <div key={keys}><dt>{description}</dt><dd><kbd>{keys}</kbd></dd></div>)}
+        </dl>
+        <p>Text fields keep their normal editing shortcuts. Undo changes the project, never the physical robot.</p>
+      </dialog>
       <footer>
         <div className={error ? "notice error" : "notice"} role="status">
           <span>{error ? "!" : "●"}</span>

@@ -1,0 +1,95 @@
+"""Real spawned-process checks; fake geometry and no hardware I/O."""
+import ctypes
+import os
+import threading
+import time
+import unittest
+
+from rebot_planner.planning_worker import PlanningWorker
+
+
+def clear_planner_process(pipe):
+    from rebot_planner.planning import plan_sequence
+    from tests.test_hardware import ClearModel
+
+    pipe.send({"ready": True})
+    try:
+        while True:
+            job = pipe.recv()
+            mode = job["payload"].get("test_mode")
+            if mode == "crash":
+                os._exit(17)
+            if mode in ("native_delay", "timeout"):
+                # PyDLL intentionally retains this process's GIL. A thread in
+                # the CAN process would starve; an isolated process must not.
+                ctypes.PyDLL(None).usleep(400_000 if mode == "native_delay" else 2_000_000)
+            plan = plan_sequence(job["payload"], ClearModel())
+            plan["worker_pid"] = os.getpid()
+            plan["checked_measured"] = job["measured"]
+            pipe.send({"id": job["id"], "plan": plan})
+    except (EOFError, BrokenPipeError):
+        pass
+    finally:
+        pipe.close()
+
+
+class PlanningWorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.worker = PlanningWorker(worker_target=clear_planner_process)
+        self.addCleanup(self.worker.close)
+        self.payload = {"start": [0, 1.2, 1.6, 0, 0, 0, .025],
+                        "steps": [{"kind": "wait", "seconds": .05}], "obstacles": []}
+
+    def test_native_gil_delay_runs_in_reused_child_while_parent_observer_progresses(self):
+        first = self.worker.plan(self.payload, self.payload["start"], timeout=5)
+        self.assertNotEqual(first["worker_pid"], os.getpid())
+        samples = []
+        done = threading.Event()
+
+        def observer():
+            while not done.wait(.01):
+                samples.append(time.monotonic())
+
+        thread = threading.Thread(target=observer)
+        thread.start()
+        try:
+            second = self.worker.plan({**self.payload, "test_mode": "native_delay"},
+                                      self.payload["start"], timeout=5)
+        finally:
+            done.set()
+            thread.join(1)
+        self.assertEqual(first["worker_pid"], second["worker_pid"])
+        self.assertGreater(len(samples), 15)
+        self.assertLess(max(b-a for a,b in zip(samples, samples[1:])), .15)
+
+    def test_deadline_terminates_job_and_next_request_gets_clean_worker(self):
+        first = self.worker.plan(self.payload, self.payload["start"], timeout=5)
+        began = time.monotonic()
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            self.worker.plan({**self.payload, "test_mode": "timeout"}, self.payload["start"], timeout=.15)
+        self.assertLess(time.monotonic()-began, 1.2)
+        self.assertIsNone(self.worker.process)
+        following = self.worker.plan(self.payload, self.payload["start"], timeout=5)
+        self.assertNotEqual(first["worker_pid"], following["worker_pid"])
+
+    def test_crash_and_cancel_are_bounded_and_do_not_retain_a_job(self):
+        self.worker.plan(self.payload, self.payload["start"], timeout=5)
+        with self.assertRaisesRegex(RuntimeError, "disconnected|exited"):
+            self.worker.plan({**self.payload, "test_mode": "crash"}, self.payload["start"], timeout=2)
+        self.assertIsNone(self.worker.process)
+        self.worker.plan(self.payload, self.payload["start"], timeout=5)
+        checks = [0]
+
+        def cancelled():
+            checks[0] += 1
+            if checks[0] >= 3:
+                raise ValueError("held generation changed")
+
+        with self.assertRaisesRegex(ValueError, "generation changed"):
+            self.worker.plan({**self.payload, "test_mode": "native_delay"}, self.payload["start"],
+                             timeout=2, check_state=cancelled)
+        self.assertIsNone(self.worker.process)
+
+
+if __name__ == "__main__":
+    unittest.main()

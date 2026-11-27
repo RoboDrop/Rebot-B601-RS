@@ -43,7 +43,7 @@ def split_triangles(triangles, depth):
     ]
 
 
-for name in ("link2", "link5", "gripper_left", "gripper_right"):
+for name in ("link2", "link3", "link4", "link5", "link6", "gripper_end", "gripper_left", "gripper_right"):
     source = next((ROOT / "public/robot").rglob(name + ".STL"))
     content = source.read_bytes()
     data = np.frombuffer(

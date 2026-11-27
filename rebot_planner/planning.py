@@ -1,13 +1,24 @@
-"""Joint-space RRT with Tesseract collision checks and jerk-bounded timing."""
+"""Joint-space and Cartesian planning with collision checks and jerk-bounded timing."""
 
 import time
 import uuid
 from bisect import bisect_left
 import numpy as np
-from .model import RobotModel, vector, bounded, LOWER, UPPER
-from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing
+from scipy.spatial.transform import Rotation
+from .model import (
+    LOWER, UPPER, RobotModel, bounded, cartesian_target, tool_offset_vector, vector,
+)
+from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale
+from .cartesian_motion import build_cartesian_motion, sample_cartesian_piece
 
 RESOLUTION = np.array([0.025] * 6 + [0.0005])
+CARTESIAN_POSITION_TOLERANCE_M = 0.001
+CARTESIAN_ANGULAR_TOLERANCE_RAD = 0.01
+CARTESIAN_MAX_WAYPOINTS = 200
+CARTESIAN_VALIDATION_SPACING_M = 0.00025
+# Share bounded active computation time across Cartesian steps. Collision
+# queries are optimized in RobotModel; every timed sample is still checked.
+CARTESIAN_TIMEOUT_S = 45
 
 
 def edge_valid(model, a, b):
@@ -106,22 +117,24 @@ def sample_plan_state(plan, seconds):
 def sample_plan_derivatives(plan, seconds):
     """Position, velocity, acceleration, and jerk on the checked path.
 
-    Each piece is one straight joint-space edge, including constant dwells.
+    Pieces are joint-space edges, constant dwells, or whole Cartesian strokes.
     Evaluating its polynomial directly avoids the velocity steps introduced by
     linear interpolation between preview frames. Lookup is logarithmic and
     never rebuilds a full trajectory-sized time array in the control loop.
     """
     pieces = plan.get("pieces")
-    if plan.get("interpolation") in ("quintic", "septic") and pieces:
+    if plan.get("interpolation") in ("quintic", "septic", "septic-spline") and pieces:
         i = min(
             len(pieces) - 1, bisect_left(pieces, seconds, key=lambda p: p["end"])
         )
         piece = pieces[i]
         duration = piece["end"] - piece["start"]
         u = float(np.clip((seconds - piece["start"]) / duration, 0, 1))
+        if "cartesian_spline" in piece:
+            return sample_cartesian_piece(piece, u)
         a, b = np.array(piece["q0"]), np.array(piece["q1"])
         delta = b - a
-        if plan["interpolation"] == "septic":
+        if plan["interpolation"] != "quintic":
             blend = float(septic(u))
             v, acceleration, jerk = derivatives(u)
         else:
@@ -150,7 +163,79 @@ def sample_plan_derivatives(plan, seconds):
     return q, np.zeros_like(q), np.zeros_like(q), np.zeros_like(q)
 
 
-def plan_sequence(payload, model=None):
+def cartesian_route(model, start, target, offset, remaining_waypoints, deadline):
+    start_xyz, start_rotation = cartesian_target(model.tcp_pose(start, offset))
+    end_xyz, end_rotation = cartesian_target(target)
+    displacement = end_xyz - start_xyz
+    rotation_delta = (start_rotation.inv() * end_rotation).as_rotvec()
+    count = max(1, int(np.ceil(max(
+        np.linalg.norm(displacement) / 0.005,
+        np.linalg.norm(rotation_delta) / 0.04,
+    ))))
+    if count > remaining_waypoints:
+        raise ValueError("Cartesian sequence exceeds the 200 waypoint budget")
+
+    def desired(progress):
+        return (
+            start_xyz + displacement * progress,
+            start_rotation * Rotation.from_rotvec(rotation_delta * progress),
+        )
+
+    path = [start]
+    for i in range(1, count + 1):
+        if time.monotonic() > deadline:
+            raise ValueError("Cartesian planning exceeded its time budget")
+        xyz, rotation = desired(i / count)
+        try:
+            q = model.ik_pose(
+                {"xyz": xyz, "quaternion": rotation.as_quat()}, path[-1], offset,
+                position_tolerance=CARTESIAN_POSITION_TOLERANCE_M / 5,
+                angular_tolerance=CARTESIAN_ANGULAR_TOLERANCE_RAD / 5,
+                max_joint_delta=0.15, deadline=deadline,
+            )
+        except ValueError as exc:
+            raise ValueError(f"Cartesian waypoint {i}/{count}: {exc}") from exc
+        path.append(np.asarray(q))
+    return path, desired
+
+
+def validate_cartesian_sample(model, q, offset, expected, metrics):
+    pose = model.tcp_pose(q, offset)
+    expected_xyz, expected_rotation = expected
+    position_error = float(np.linalg.norm(np.asarray(pose["xyz"]) - expected_xyz))
+    actual_rotation = Rotation.from_quat(pose["quaternion"])
+    angular_error = float((expected_rotation.inv() * actual_rotation).magnitude())
+    if (
+        position_error > CARTESIAN_POSITION_TOLERANCE_M
+        or angular_error > CARTESIAN_ANGULAR_TOLERANCE_RAD
+    ):
+        raise ValueError(
+            "Timed Cartesian path exceeds pose tolerances "
+            f"({position_error * 1000:.2f} mm, {angular_error:.4f} rad)"
+        )
+    metrics["max_position_error_m"] = max(metrics["max_position_error_m"], position_error)
+    metrics["max_angular_error_rad"] = max(metrics["max_angular_error_rad"], angular_error)
+    return pose["xyz"]
+
+
+def linear_xy_target(model, start, offset, raw_delta):
+    """Translate in robot-base XY, holding this step's starting Z and rotation."""
+    if (not isinstance(raw_delta, (list, tuple)) or len(raw_delta) != 2
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw_delta)):
+        raise ValueError("Linear XY needs two finite displacements in meters, within ±1 m")
+    delta = np.asarray(raw_delta, dtype=float)
+    if not np.all(np.isfinite(delta)) or np.any(np.abs(delta) > 1):
+        raise ValueError("Linear XY needs two finite displacements in meters, within ±1 m")
+    if np.linalg.norm(delta) < 1e-6:
+        raise ValueError("Linear XY needs a nonzero X or Y displacement")
+    pose = model.tcp_pose(start, offset)
+    target = {"xyz": list(pose["xyz"]), "quaternion": list(pose["quaternion"])}
+    target["xyz"][0] += float(delta[0])
+    target["xyz"][1] += float(delta[1])
+    return target
+
+
+def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S):
     start = vector(payload.get("start"))
     steps = payload.get("steps", [])
     if not isinstance(steps, list) or not 1 <= len(steps) <= 60:
@@ -159,21 +244,30 @@ def plan_sequence(payload, model=None):
     ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
     limits = motion_limits(speed, ramp)
     model = model or RobotModel(payload.get("obstacles", []))
+    offset = tool_offset_vector(payload.get("tool_offset"))
+
+    def frame_tcp(q):
+        return model.tcp_pose(q, offset)["xyz"] if offset.any() else model.tcp(q)
+
     hit = model.collision(start)
     if hit:
         raise ValueError(f"Start collides: {hit}")
-    frames = [{"t": 0.0, "q": start.tolist(), "tcp": model.tcp(start), "step": 0}]
+    frames = [{"t": 0.0, "q": start.tolist(), "tcp": frame_tcp(start), "step": 0}]
     segments = []
     pieces = []
     current = start
     clock = 0.0
+    cartesian_waypoints = 0
+    cartesian_remaining = None
     for index, step in enumerate(steps):
         if not isinstance(step, dict):
             raise ValueError("Invalid sequence step")
         kind = step.get("kind", "move")
-        if kind not in ("move", "wait", "gripper"):
+        if kind not in ("move", "wait", "gripper", "cartesian", "linear_xy"):
             raise ValueError("Unknown step type")
+        is_cartesian = kind in ("cartesian", "linear_xy")
         began = clock
+        cartesian_metrics = {}
         if kind == "wait":
             clock += bounded(step.get("seconds", 1), 0.05, 30, "Wait")
             pieces.append({
@@ -184,14 +278,41 @@ def plan_sequence(payload, model=None):
                 {
                     "t": clock,
                     "q": current.tolist(),
-                    "tcp": model.tcp(current),
+                    "tcp": frame_tcp(current),
                     "step": index,
                 }
             )
             method = "Dwell"
         else:
             goal = vector(step.get("q")) if kind == "move" else current.copy()
-            if kind == "gripper":
+            if is_cartesian:
+                if cartesian_remaining is None:
+                    cartesian_budget = bounded(cartesian_budget_seconds, 1, 60, "Cartesian time budget")
+                    cartesian_remaining = cartesian_budget
+                cartesian_started = time.monotonic()
+                cartesian_deadline = cartesian_started + cartesian_remaining
+                target = (linear_xy_target(model, current, offset, step.get("delta_xy"))
+                          if kind == "linear_xy" else step.get("target"))
+                try:
+                    path, desired = cartesian_route(
+                        model, current, target, offset,
+                        CARTESIAN_MAX_WAYPOINTS - cartesian_waypoints, cartesian_deadline,
+                    )
+                except ValueError as exc:
+                    raise ValueError(f"Step {index + 1} ({step.get('name', kind)}): {exc}") from exc
+                goal, method = path[-1], "Linear XY" if kind == "linear_xy" else "Cartesian"
+                cartesian_waypoints += len(path) - 1
+                cartesian_metrics = {
+                    "waypoints": len(path) - 1,
+                    "max_position_error_m": 0.0,
+                    "max_angular_error_rad": 0.0,
+                }
+                if kind == "linear_xy":
+                    cartesian_metrics.update(
+                        start_pose=model.tcp_pose(current, offset), target_pose=target,
+                        delta_xy=list(step["delta_xy"]),
+                    )
+            elif kind == "gripper":
                 goal[6] = bounded(step.get("opening"), 0, 0.05, "Finger travel")
                 if not edge_valid(model, current, goal):
                     raise ValueError(
@@ -209,55 +330,96 @@ def plan_sequence(payload, model=None):
                         )
                     path.append(goal)
                     method += " + gripper"
-            for a, b in zip(path, path[1:]):
-                delta = np.abs(b - a)
-                duration, limiting, peaks = edge_timing(delta, limits)
+            timed_pieces = []
+            minimum_duration = 0.25 / motion_time_scale(speed)
+            if is_cartesian:
+                piece, duration, path_derivative = build_cartesian_motion(path, limits, minimum_duration)
+                start_xyz, start_rotation = desired(0)
+                end_xyz, end_rotation = desired(1)
+                # Bound progress between timed samples as well as joint travel.
+                # All new curves are checked at >=50 Hz and <=0.25 mm of
+                # requested Cartesian progress; no old edge checks are reused.
+                count = max(
+                    int(np.ceil(duration * 50)),
+                    int(np.ceil(np.max(path_derivative / RESOLUTION) * PEAKS[0])),
+                    int(np.ceil(PEAKS[0] * max(
+                        np.linalg.norm(end_xyz - start_xyz) / CARTESIAN_VALIDATION_SPACING_M,
+                        (start_rotation.inv() * end_rotation).magnitude() / .002,
+                        12 * (len(path) - 1),
+                    ))),
+                )
+                timed_pieces.append((piece, duration, count))
+            else:
+                for a, b in zip(path, path[1:]):
+                    delta = np.abs(b - a)
+                    duration, limiting, peaks = edge_timing(delta, limits, minimum_duration=minimum_duration)
+                    count = max(int(np.ceil(duration * 50)),
+                                int(np.ceil(np.max(delta / RESOLUTION) * PEAKS[0])))
+                    timed_pieces.append(({
+                        "q0": a.tolist(), "q1": b.tolist(), "limiting": limiting,
+                        "peaks": dict(zip(("velocity", "acceleration", "jerk"), [p.tolist() for p in peaks])),
+                    }, duration, count))
+            for piece, duration, count in timed_pieces:
                 if clock + duration > 300:
                     raise ValueError(
                         "Sequence exceeds the five-minute limit; split it into smaller sequences"
                     )
-                count = max(
-                    int(np.ceil(duration * 50)),
-                    int(np.ceil(np.max(delta / RESOLUTION) * PEAKS[0])),
-                )
-                pieces.append({
-                    "start": clock, "end": clock + duration,
-                    "q0": a.tolist(), "q1": b.tolist(),
-                    "limiting": limiting,
-                    "peaks": dict(zip(("velocity", "acceleration", "jerk"),
-                                      [p.tolist() for p in peaks])),
-                })
+                piece.update(start=clock, end=clock + duration)
+                pieces.append(piece)
+                a, b = np.array(piece["q0"]), np.array(piece["q1"])
                 for n in range(1, count + 1):
                     u = n / count
-                    q = a + (b - a) * float(septic(u))
+                    progress = float(septic(u))
+                    q = (sample_cartesian_piece(piece, u)[0] if is_cartesian
+                         else a + (b - a) * progress)
                     # Validate timed samples too, not just RRT path edges.
                     hit = model.collision(q)
                     if hit:
                         raise ValueError(f"Trajectory collision: {hit}")
+                    if is_cartesian:
+                        if time.monotonic() > cartesian_deadline:
+                            raise ValueError(
+                                f"Step {index + 1} ({step.get('name', kind)}): Cartesian collision validation "
+                                f"exceeded the {cartesian_budget:g} s planning budget "
+                                f"at smooth-stroke sample {n}/{count}. "
+                                "Split the sequence into shorter plans; no unchecked trajectory was accepted."
+                            )
+                        tcp = validate_cartesian_sample(
+                            model, q, offset, desired(progress),
+                            cartesian_metrics,
+                        )
+                    else:
+                        tcp = frame_tcp(q)
                     frames.append(
                         {
                             "t": clock + duration * u,
                             "q": q.tolist(),
-                            "tcp": model.tcp(q),
+                            "tcp": tcp,
                             "step": index,
                         }
                     )
                 clock += duration
             current = goal
+            if is_cartesian:
+                # Joint/gripper planning between constrained moves must not
+                # consume the Cartesian allowance. It is shared across all
+                # Cartesian steps, not reset independently for each step.
+                cartesian_remaining -= time.monotonic() - cartesian_started
         if clock > 300:
             raise ValueError("Sequence exceeds the five-minute limit")
-        segments.append(
-            {
-                "name": str(step.get("name", f"Step {index + 1}"))[:80],
-                "start": began,
-                "end": clock,
-                "method": method,
-            }
-        )
-    return {
+        segment = {
+            "name": str(step.get("name", f"Step {index + 1}"))[:80],
+            "start": began,
+            "end": clock,
+            "method": method,
+        }
+        if cartesian_metrics:
+            segment["cartesian"] = cartesian_metrics
+        segments.append(segment)
+    plan = {
         "id": uuid.uuid4().hex,
         "frames": frames,
-        "interpolation": "septic",
+        "interpolation": "septic-spline" if cartesian_waypoints else "septic",
         "pieces": pieces,
         "duration": clock,
         "segments": segments,
@@ -270,5 +432,12 @@ def plan_sequence(payload, model=None):
                   for name in ("velocity", "acceleration", "jerk")},
         "start": start.tolist(),
         "obstacles": payload.get("obstacles", []),
+        "tool_offset": offset.tolist(),
         "validation": "Tesseract CAD collision checks · 2 mm default margin · discrete samples",
     }
+    if cartesian_waypoints:
+        plan["cartesian"] = {
+            "position_tolerance_m": CARTESIAN_POSITION_TOLERANCE_M,
+            "angular_tolerance_rad": CARTESIAN_ANGULAR_TOLERANCE_RAD,
+        }
+    return plan

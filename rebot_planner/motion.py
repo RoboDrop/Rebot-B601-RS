@@ -8,8 +8,10 @@ import numpy as np
 
 from .model import VELOCITY, ACCELERATION, bounded
 
-MAX_SPEED = 10.0
-MAX_VELOCITY = VELOCITY * np.array([MAX_SPEED] * 6 + [1.0])
+MAX_SPEED = 20.0
+LEGACY_MAX_SPEED = 10.0
+LEGACY_MAX_VELOCITY = VELOCITY * np.array([LEGACY_MAX_SPEED] * 6 + [1.0])
+MAX_VELOCITY = LEGACY_MAX_VELOCITY * (MAX_SPEED / LEGACY_MAX_SPEED)
 JERK = np.array([2.0] * 6 + [0.08])
 # Exact maxima of the first three derivatives of 35u^4-84u^5+70u^6-20u^7.
 PEAKS = np.array([35 / 16, 84 / (5 * np.sqrt(5)), 52.5])
@@ -18,10 +20,17 @@ PEAKS = np.array([35 / 16, 84 / (5 * np.sqrt(5)), 52.5])
 def motion_limits(speed, ramp=1.0):
     speed = bounded(speed, 0.05, MAX_SPEED, "Speed")
     ramp = bounded(ramp, 0.1, 1, "Ramp")
-    # Higher arm speed does not increase acceleration, jerk, or gripper speed.
-    return (np.minimum(VELOCITY * speed, MAX_VELOCITY),
-            ACCELERATION * min(speed, 1) * ramp,
-            JERK * min(speed, 1) * ramp)
+    # Preserve existing settings through the previous maximum. Above that,
+    # uniformly retime every moving segment, including gripper and ramps.
+    scale = motion_time_scale(speed)
+    legacy_speed = min(speed, LEGACY_MAX_SPEED)
+    return (np.minimum(VELOCITY * legacy_speed, LEGACY_MAX_VELOCITY) * scale,
+            ACCELERATION * min(legacy_speed, 1) * ramp * scale**2,
+            JERK * min(legacy_speed, 1) * ramp * scale**3)
+
+
+def motion_time_scale(speed):
+    return max(1.0, speed / LEGACY_MAX_SPEED)
 
 
 def septic(u):
@@ -38,9 +47,9 @@ def derivatives(u):
             840 * u * (1 - u) * (1 - 5 * u + 5 * u**2))
 
 
-def edge_timing(delta, limits):
+def edge_timing(delta, limits, minimum_duration=0.25):
     distance = np.abs(delta)
-    constraints = [0.25, *[
+    constraints = [minimum_duration, *[
         float(np.max((peak * distance / limit) ** (1 / order)))
         for order, (peak, limit) in enumerate(zip(PEAKS, limits), 1)
     ]]

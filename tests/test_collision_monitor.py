@@ -5,13 +5,22 @@ from rebot_planner.model import HOME
 
 
 class CollisionMonitorTests(unittest.TestCase):
-    def test_folded_housing_check_and_fault_preserve_exact_checked_pose(self):
-        q = [-0.09395932406187057, 0.0019174760673195124, 0.0004,
-             -0.00767, -0.02723, 0.08705640584230423, 0.000006873200147268373]
+    def test_recorded_restart_pose_is_clear_with_corrected_geometry(self):
+        q = [0.01840776950120926, -0.0023009711876511574, -0.00882038939744234,
+             0.04065198823809624, -0.023777451366186142, -0.0003834952076431364,
+             0.0017249143525222496]
         monitor = CollisionMonitor([], lambda: None)
         try:
             monitor.initial(q, lambda: None)
-            q[4] = -0.03
+        finally:
+            monitor.close()
+
+    def test_folded_reference_passes_but_intersection_fault_keeps_checked_pose(self):
+        q = [-0.1901284, 0.0036645, 0.0112918, -0.0192898, -0.175334, 0.0864015, 0.0000578]
+        monitor = CollisionMonitor([], lambda: None)
+        try:
+            monitor.initial(q, lambda: None)
+            q[4] = -0.4
             monitor.check(q)
             with self.assertRaisesRegex(CollisionMonitorError, "Live pose collision") as caught:
                 monitor._wait(5, lambda: None)

@@ -1,0 +1,89 @@
+{
+  "recording_id": "37a97f1c241d41be8939ace32606347a",
+  "alignment": {
+    "joint3": {
+      "rpy": [
+        0.0,
+        0.0,
+        -0.00920388475060463
+      ],
+      "encoder_reference_rad": -0.00920388475060463,
+      "cad_reference_rad": 0.0,
+      "basis": "Register operator-recorded minimum elbow travel to the CAD folded elbow datum. Inferred endpoint registration; not an independently surveyed kinematic calibration."
+    }
+  },
+  "method": "Register recorded minimum elbow travel to nominal folded CAD datum. Inferred endpoint alignment; does not uniquely identify all kinematic calibration parameters.",
+  "exact_surface_diagnostic": {
+    "recording_worst_overlap_m": 0.0002146715356244008,
+    "sources": "Both complete shared collision STLs and separate visual CAD parts reproduce this overlap without convexification."
+  },
+  "validation_poses": {
+    "recording_worst": {
+      "q": [
+        -0.18254895508289337,
+        -0.006902913562953472,
+        0.030297620221972466,
+        -0.06327895820140839,
+        -0.12579017877578735,
+        0.0011504855938255787,
+        0.0002364489635243645
+      ],
+      "before": {
+        "detail": "link2 / link5 (0.297 mm overlap)",
+        "distance_m": -0.00029746828084404204
+      },
+      "after": null
+    },
+    "reported_live_failure": {
+      "q": [
+        0.017257284373044968,
+        0.0023009711876511574,
+        -0.008436894975602627,
+        0.00920388475060463,
+        -0.008436894975602627,
+        -0.0015339808305725455,
+        0.0017780651694771787
+      ],
+      "before": {
+        "detail": "link2 / link5 (0.121 mm overlap)",
+        "distance_m": -0.00012132051149617973
+      },
+      "after": null
+    },
+    "historical_measured_home": {
+      "q": [
+        -0.1901284009218216,
+        0.003664506832137704,
+        0.011291795410215855,
+        -0.019289780408143997,
+        -0.17533400654792786,
+        0.08640146255493164,
+        5.780916459336403e-05
+      ],
+      "before": {
+        "detail": "link2 / link5 (0.607 mm overlap)",
+        "distance_m": -0.0006072204471454224
+      },
+      "after": null
+    }
+  },
+  "retained_collision_probe": {
+    "q": [
+      -0.1901284009218216,
+      0.003664506832137704,
+      0.011291795410215855,
+      -0.019289780408143997,
+      -0.5,
+      0.08640146255493164,
+      5.780916459336403e-05
+    ],
+    "report": {
+      "detail": "link2 / link5 (0.045 mm overlap)",
+      "distance_m": -4.549240993449933e-05
+    }
+  },
+  "changed_motor_calibration": false,
+  "changed_joint_limits": false,
+  "changed_collision_margins": false,
+  "disabled_collision_pairs": []
+}

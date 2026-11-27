@@ -1,0 +1,46 @@
+{
+  "date": "2026-11-15",
+  "status": "Physical J2 endpoints not established; tolerance-only proposal withdrawn",
+  "user_confirmed_zero_reference": "Illustrated folded calibration pose",
+  "local_j2_model_range_rad": [
+    0,
+    3.14
+  ],
+  "local_j2_motor_to_model": {
+    "sign": 1,
+    "offset_rad": 0
+  },
+  "reported_resting_j2_rad": -0.0038349521346390247,
+  "sources": [
+    {
+      "url": "https://github.com/Seeed-Projects/reBot-DevArm/blob/main/Rebot_Arm_description/RS/urdf/ReBot_Arm_RS.urdf",
+      "j2_range_rad": [
+        0,
+        3.14
+      ],
+      "kind": "URDF model constraint"
+    },
+    {
+      "url": "https://wiki.seeedstudio.com/rebot_arm_b601_rs_mit_control/",
+      "j2_range_text": "220 degrees to 0 degrees",
+      "kind": "Manufacturer specification; no verified mapping to this unit encoder endpoints"
+    },
+    {
+      "url": "https://github.com/motorbridge/motorbridge-studio/blob/main/src/lib/robotArm.js",
+      "j2_range_rad": [
+        0,
+        2.96
+      ],
+      "kind": "RS application profile, comment says 0 to 170 degrees"
+    }
+  ],
+  "findings": [
+    "Studio applies model bounds to hardware feedback using an unverified identity mapping for arm joint angles.",
+    "Commissioning records do not contain J2 physical endpoint measurements.",
+    "The observed negative pose is collision-free in the current CAD model; this does not measure mechanical stops, including adjacent-link stops excluded by collision filtering.",
+    "220 degrees of documented travel does not establish a negative lower bound relative to the saved folded-pose zero.",
+    "Do not infer a physical endpoint from a noise allowance, motor encoding range, or maximum observed pose."
+  ],
+  "required_evidence": "Manufacturer endpoint drawing relative to the calibration pose, or supervised mechanical inspection and encoder measurement of this unit; no automatic powered stop probing.",
+  "hardware_actions": "None; network configuration unchanged"
+}

@@ -1,6 +1,6 @@
 """Offline speed sweep. Never constructs a Hardware object or sends CAN traffic.
 
-./scripts/python.sh -m rebot_planner.benchmark --output docs/motion-benchmark.json
+./scripts/python.sh -m rebot_planner.benchmark --output .runtime/analysis/speed-sweep.json
 Optional --project accepts an exported Motion Studio project (editor start).
 """
 

@@ -1,0 +1,94 @@
+{
+  "name": "This Rebot \u2014 operator-confirmed full joint sweep 2026-11-15",
+  "recording_id": "37a97f1c241d41be8939ace32606347a",
+  "recording_sha256": "b4d0b20f445f426fce04874b21dd9a9a4c0babd76494ed59cf727992c0fcd9ec",
+  "samples": 7812,
+  "gap_samples": 0,
+  "raw_lower_rad": [
+    -2.5894391536712646,
+    -0.012272595427930355,
+    -0.00920388475060463,
+    -1.845051646232605,
+    -1.9136995077133179,
+    -4.062105655670166,
+    -0.03720053285360336
+  ],
+  "raw_upper_rad": [
+    2.6542513370513916,
+    3.587707042694092,
+    4.238901138305664,
+    1.6360399723052979,
+    1.7936625480651855,
+    4.452132225036621,
+    6.045219421386719
+  ],
+  "lower": [
+    -2.5894391536712646,
+    -0.012272595427930355,
+    -0.0100560849532485,
+    -1.845051646232605,
+    -1.9136995077133179,
+    -4.062105655670166,
+    0.0
+  ],
+  "upper": [
+    2.6542513370513916,
+    3.587707042694092,
+    4.238901138305664,
+    1.6360399723052979,
+    1.7936625480651855,
+    4.452132225036621,
+    0.05
+  ],
+  "gripper": {
+    "closed_motor_rad": -0.03720053285360336,
+    "open_motor_rad": 6.045219421386719,
+    "model_offset_rad": 0.03720053285360336,
+    "meters_per_motor_rad": 0.008220412331960539,
+    "modeled_finger_stroke_m": 0.05,
+    "metric_status": "Nominal URDF stroke; motor endpoints measured, physical jaw spacing not measured"
+  },
+  "confirmation": "Operator reports moving every joint through its physical limits, and gripper fully open then closed.",
+  "scope": "Unit-specific axis travel; does not imply every combination of angles is collision-free.",
+  "cad_joint_origins": {
+    "joint3": {
+      "rpy": [
+        0.0,
+        0.0,
+        -0.0100560849532485
+      ],
+      "encoder_reference_rad": -0.0100560849532485,
+      "cad_reference_rad": 0.0,
+      "basis": "Operator removed worn J3 bumper pad and authorized mechanical zero on 2026-11-26. New folded stop registered in preserved legacy model coordinates; inferred CAD alignment, not external metrology."
+    }
+  },
+  "joint3_reference_update": {
+    "date": "2026-11-26",
+    "operator_confirmation": "Worn bumper pad removed; re-zero J3 and continue",
+    "old_model_lower_rad": -0.00920388475060463,
+    "new_model_lower_rad": -0.0100560849532485,
+    "raw_coordinate_shift_rad": -0.0100560849532485,
+    "raw_upper_translation_only": true,
+    "model_coordinates_preserved": true,
+    "saved_poses_modified": false,
+    "receipt": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/.runtime/joint3-zero/1795742765466678000/receipt.json"
+  },
+  "current_raw_lower_rad": [
+    -2.5894391536712646,
+    -0.012272595427930355,
+    0.0,
+    -1.845051646232605,
+    -1.9136995077133179,
+    -4.062105655670166,
+    -0.03720053285360336
+  ],
+  "current_raw_upper_rad": [
+    2.6542513370513916,
+    3.587707042694092,
+    4.248957223258913,
+    1.6360399723052979,
+    1.7936625480651855,
+    4.452132225036621,
+    6.045219421386719
+  ]
+}

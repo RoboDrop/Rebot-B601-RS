@@ -1,0 +1,4 @@
+# Optional offline calculations; installed separately from Motion Studio.
+mujoco==3.3.7
+numpy==2.4.6
+scipy==1.17.1

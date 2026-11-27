@@ -1,0 +1,164 @@
+import React from "react";
+import { api, degrees, download } from "../utils.js";
+import { JointRecordingPanel } from "../JointRecordingPanel.jsx";
+const motorState = (state) => state === 0 ? "off" : state === 2 ? "on" :
+  Number.isFinite(state) ? `state ${state}` : "unknown";
+
+export default function HardwarePanel({
+  hardware, setHardware, locked, online, busy, active, recording, plan, startMatches, startSource, buildPlan, executePlan, task, message, replacePose, invalidatePlan,
+}) {
+  return (
+    <>
+      <div className="section-label">
+        PHYSICAL REBOT{" "}
+        <span className="hardware-phase">{hardware.phase}</span>
+      </div>
+      <h2 title="Dedicated MotorBridge CAN connection. Connecting reads positions without enabling motors.">Robot control <span className="help-icon">ⓘ</span></h2>
+      <dl className="hardware-facts">
+        <dt>Execution</dt>
+        <dd>
+          {hardware.allowed
+            ? "Enabled at launch"
+            : "Locked at launch"}
+        </dd>
+        <dt>Calibration & profile</dt>
+        <dd>
+          {hardware.calibrated
+            ? "Ready · Seeed baseline"
+            : "Needs verification"}
+        </dd>
+        <dt>Interface</dt>
+        <dd>RobStride · CAN IDs 1–7</dd>
+        <dt>Adapter</dt>
+        <dd>{hardware.adapter || "Not configured"}</dd>
+        <dt>CAN watchdog</dt>
+        <dd>{hardware.parameters?.length === 7 && hardware.parameters.every(p => p.run_mode === 0 && p.watchdog_ms === 300)
+          ? "300 ms · readback verified"
+          : "Verified before each run"}</dd>
+      </dl>
+      <button
+        className="full"
+        disabled={locked || !online}
+        onClick={() =>
+          task(async () => {
+            try {
+              setHardware(await api("connect", {}));
+            } catch (e) {
+              throw Error(`Robot connection failed: ${e.message}`);
+            }
+            message("CAN connected; motors have not been enabled.");
+          })
+        }
+      >
+        Connect / read positions
+      </button>
+      <button
+        className="full"
+        disabled={locked || !hardware.actual}
+        onClick={() =>
+          task(async () => {
+            const h = await api("read", {});
+            setHardware(h);
+            if (!h.actual)
+              throw Error(
+                "Verify the motor-to-model calibration first",
+              );
+            if (h.pose_warning) throw Error(h.pose_warning);
+            replacePose(h.actual);
+            message(
+              "Live pose captured. Plan the sequence from this start.",
+            );
+          })
+        }
+      >
+        Capture live pose as start
+      </button>
+      <button
+        className="full"
+        disabled={locked || hardware.phase === "disconnected"}
+        onClick={() => task(async () => {
+          setHardware(await api("disconnect", {}));
+          message("Motors disabled and CAN adapter released.");
+        })}
+      >Disconnect & release adapter</button>
+      <JointRecordingPanel hardware={hardware} locked={locked} online={online}
+        api={api} task={task} setHardware={setHardware}
+        invalidatePlan={invalidatePlan} download={download} message={message} />
+      {hardware.raw && (
+        <>
+        {hardware.feedback_valid === false && <p className="telemetry-stale">Last sampled positions · feedback is stale</p>}
+        <div className="telemetry">
+          {hardware.raw.map((n, i) => (
+            <div key={i}>
+              <span>J{i + 1}</span>
+              <b>{degrees(n).toFixed(1)}°</b>
+              <small>
+                {hardware.temperatures?.[i]?.toFixed(0) || "—"} °C
+                {" · "}{motorState(hardware.motor_states?.[i])}
+              </small>
+            </div>
+          ))}
+        </div>
+        </>
+      )}
+      {!recording && <div className="planning-note">
+        <p title="Plan from the captured pose, preview it, then execute. The arm holds its final pose until stopped.">
+          Stop or loss of contact disables torque; support the arm if it may fall.
+        </p>
+      </div>}
+      {plan && !active && (
+        <div className="planning-note">
+          <p>{startMatches
+            ? "Robot position matches this plan’s start."
+            : "Robot position differs from this plan’s start. Replan from the live robot before executing."}</p>
+          {!startMatches && <button disabled={locked || startSource !== "live"} onClick={buildPlan}>
+            Replan from live pose
+          </button>}
+        </div>
+      )}
+      <button
+        className="primary full"
+        disabled={
+          !plan ||
+          !startMatches ||
+          locked ||
+          !online ||
+          !hardware.allowed ||
+          !hardware.calibrated ||
+          hardware.phase !== "ready"
+        }
+        title="Double-click to execute on Rebot"
+        onDoubleClick={executePlan}
+      >
+        Execute on Rebot ↗
+      </button>
+      <button
+        className="danger full"
+        disabled={hardware.phase === "disconnected" || recording}
+        onClick={() =>
+          api("stop", {})
+            .then(setHardware)
+            .catch((e) => message(e.message, true))
+        }
+      >
+        ■ Stop & disable torque
+      </button>
+      {hardware.error && (
+        <p className="error-text">{hardware.error}</p>
+      )}
+      {hardware.pose_warning && !recording && (
+        <p>Connected; measured pose is outside the planning limits.
+          Planned motion is blocked; joint surveying remains available. {hardware.pose_warning}</p>
+      )}
+      <button className="full" disabled={!online || active || busy || !hardware.trace_available}
+        onClick={() => task(async () => {
+          const trace = await api("trace");
+          download(`rebot-motion-trace-${trace.plan_id || "run"}.json`, trace);
+          message(`Exported ${trace.summary.samples} motion samples for speed and smoothness comparison.`);
+        })}>
+        Export last motion trace
+      </button>
+
+    </>
+  );
+}

@@ -32,7 +32,7 @@ class MotionTests(unittest.TestCase):
 
     def test_random_edges_all_speeds_and_ramps_obey_continuous_limits(self):
         rng = np.random.default_rng(40)
-        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10):
+        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20):
             for ramp in (0.1, 0.25, 0.5, 1):
                 limits = motion_limits(speed, ramp)
                 for _ in range(12):
@@ -72,12 +72,39 @@ class MotionTests(unittest.TestCase):
         np.testing.assert_array_equal(motion_limits(3)[2], motion_limits(1)[2])
         self.assertEqual(motion_limits(3)[0][6], 0.01)
         self.assertEqual(motion_limits(10)[0][0], 2.5)
-        for bad in (0, 10.01, float("nan"), float("inf")):
+        self.assertEqual(motion_limits(20)[0][0], 5.0)
+        np.testing.assert_array_equal(motion_limits(20)[1], motion_limits(10)[1] * 4)
+        np.testing.assert_array_equal(motion_limits(20)[2], motion_limits(10)[2] * 8)
+        self.assertEqual(motion_limits(20)[0][6], 0.02)
+        for bad in (0, 20.01, float("nan"), float("inf")):
             with self.assertRaises(ValueError):
                 motion_limits(bad)
         for bad in (0, 1.01, float("nan")):
             with self.assertRaises(ValueError):
                 motion_limits(1, bad)
+
+    def test_new_maximum_halves_all_moves_but_preserves_waits(self):
+        for ramp in (1, .5, .25):
+            target = list(HOME)
+            target[0] += .5
+            target[6] = .04
+            tiny = target.copy()
+            tiny[0] += 1e-7
+            steps = [{"kind": "move", "q": target},
+                     {"kind": "gripper", "opening": .01},
+                     {"kind": "wait", "seconds": 2},
+                     {"kind": "move", "q": tiny}]
+            old, new = [plan_sequence({"start": HOME, "speed": speed,
+                        "ramp": ramp, "steps": steps}, ClearModel()) for speed in (10, 20)]
+            self.assertEqual(len(old['pieces']), len(new['pieces']))
+            for before, after in zip(old['pieces'], new['pieces']):
+                stationary = before['q0'] == before['q1']
+                factor = 1 if stationary else .5
+                self.assertAlmostEqual(after['end'] - after['start'],
+                                       (before['end'] - before['start']) * factor)
+                np.testing.assert_array_equal(before['q0'], after['q0'])
+                np.testing.assert_array_equal(before['q1'], after['q1'])
+            self.assertAlmostEqual(new['duration'] - 2, (old['duration'] - 2) / 2)
 
     def test_zero_length_and_tiny_moves_have_exact_endpoints(self):
         for distance in (0, 1e-12, 1e-5):

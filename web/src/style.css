@@ -698,6 +698,7 @@ details code {
 }
 .add-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   margin-bottom: 20px;
 }
@@ -707,6 +708,27 @@ details code {
   flex: 1;
   white-space: nowrap;
 }
+.add-actions .linear-xy-add {
+  flex-basis: 100%;
+  color: var(--accent);
+  border-color: #60774c;
+}
+.linear-xy-example {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: -8px 0 16px;
+}
+.linear-xy-fields { flex: 1; min-width: 0; }
+.linear-xy-inputs { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.linear-xy-inputs label { display: flex; align-items: center; gap: 4px; }
+.linear-xy-inputs input { width: 65px; margin: 0; }
+.linear-xy-inputs input[aria-invalid="true"] { border-color: #d98b74; }
+.linear-xy-fields p { margin: 10px 0 4px; color: var(--accent); font-size: 11px; }
+.linear-xy-fields small { display: block; color: #a6b4aa; font-size: 10px; line-height: 1.5; }
+.linear-xy-fields + div { display: flex; flex-shrink: 0; align-self: flex-start; }
+.cartesian-validation { line-height: 1.6; }
+.linear-xy-legend { color: #88dbf4; margin-left: 8px; }
 .steps {
   display: flex;
   flex-direction: column;
@@ -1113,7 +1135,7 @@ footer > span {
     font-size: 7px;
   }
   main {
-    grid-template-columns: 240px minmax(300px, 1fr);
+    grid-template-columns: 280px minmax(300px, 1fr);
     min-height: 1000px;
   }
   .workspace {
@@ -1199,3 +1221,62 @@ footer > span {
     gap: 16px;
   }
 }
+
+/* Larger control surfaces leave the model as a focused editing canvas. */
+@media (min-width: 1151px) {
+  main { grid-template-columns: minmax(330px, 25vw) minmax(300px, 1fr) minmax(370px, 27vw); }
+}
+.panel { font-size: 15px; }
+.panel button, .panel input, .panel select, .panel .pose-load,
+.panel .joint-heading, .panel .joint-heading .muted { font-size: 14px; }
+.panel h2 { font-size: 18px; }
+.panel small, .panel .muted, .panel .section-label, .panel .section-label span,
+.panel .joint-name, .panel .step-detail > span, .panel .step-detail label,
+.panel .hardware-facts, .panel .telemetry > div { font-size: 12px; }
+.panel .step-header small, .panel .pose-load small { font-size: 11px; }
+.panel .joint-heading label input { width: 66px; font-size: 14px; }
+.panel .editor-toggle { font-size: 12px; padding: 6px 9px; }
+.panel .section-label { letter-spacing: 0.5px; }
+.panel input[type="range"] { height: 5px; }
+.panel input[type="range"]::-webkit-slider-thumb { width: 14px; height: 14px; }
+.panel .hardware-facts { grid-template-columns: 1fr minmax(0, 1fr); }
+.hardware-facts dd { overflow-wrap: anywhere; }
+.joint-toolbar {
+  position: absolute; top: 60%; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 0;
+  border: 0; border-radius: 8px; background: none;
+  font-size: 14px; white-space: nowrap;
+}
+.joint-toolbar button { font-size: 17px; padding: 5px 8px; }
+.help-icon { color: var(--muted); font-size: 13px; cursor: help; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (min-width: 851px) and (max-width: 1150px) {
+  main { grid-template-columns: 280px minmax(260px, 1fr) 310px; }
+  .panel .scroll { padding: 16px; }
+}
+.joint-toolbar .joint-lock { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 10px; background: #20282df2; border: 1px solid #889791; box-shadow: 0 3px 12px #0005; }
+.joint-toolbar .joint-lock.engaged, .header-actions .camera-lock.engaged { background: #efb66c; border-color: #ffd59e; color: #2a2116; font-weight: 700; }
+.hotkey-dialog { background: #20282d; color: #edf0ed; border: 1px solid #56645e; border-radius: 12px; padding: 24px; width: min(540px, calc(100vw - 32px)); box-shadow: 0 20px 80px #0008; }
+.hotkey-dialog::backdrop { background: #070e14a6; }
+.hotkey-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.hotkey-heading h2 { font-size: 20px; }
+.hotkey-dialog dl > div { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.hotkey-dialog dd { margin: 0; text-align: right; }
+.hotkey-dialog kbd { font: 12px var(--mono); color: var(--accent); white-space: nowrap; }
+.hotkey-dialog p { font-size: 12px; color: #a7b4ad; line-height: 1.6; }
+@media (max-width: 1000px) {
+  .header { height: auto; min-height: 76px; flex-wrap: wrap; padding: 12px 16px; gap: 12px; }
+  .header-actions { flex-wrap: wrap; }
+}
+
+.gripper-drag-control { display: flex; align-items: center; gap: 10px; width: 160px; padding: 12px; background: #20282df2; border: 1px solid #889791; border-radius: 6px; box-shadow: 0 3px 12px #0005; color: var(--accent); }
+.gripper-drag-control input { flex: 1; }
+
+.hand-guiding { border-top: 1px solid var(--border, #ddd); margin-top: 18px; padding-top: 10px; }
+.hand-guiding p { font-size: 12px; line-height: 1.5; }
+.guide-ranges { width: 100%; font-size: 11px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+
+.telemetry-stale { color: #edc195; font-size: 12px; line-height: 1.5; margin-block: 8px; }
+
+.guide-ranges th, .guide-ranges td { text-align: right; padding: 5px 2px; }
+.guide-ranges button { padding: 4px; min-height: 28px; font-size: 10px; }

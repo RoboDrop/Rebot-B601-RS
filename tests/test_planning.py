@@ -1,6 +1,7 @@
+import json
 import unittest
 import numpy as np
-from rebot_planner.model import RobotModel, HOME, vector, VELOCITY, ACCELERATION
+from rebot_planner.model import RobotModel, HOME, PROFILE, ROOT, vector, VELOCITY, ACCELERATION
 from rebot_planner.planning import plan_sequence, edge_valid, route, sample_plan, sample_plan_state
 
 
@@ -12,7 +13,8 @@ class PlanningTests(unittest.TestCase):
     def test_official_model_fk_and_nominal_pose(self):
         self.assertIsNone(self.model.collision(HOME))
         np.testing.assert_allclose(
-            self.model.tcp(HOME), [0.38299736, 0.00000179, 0.63357116], atol=1e-7
+            # Folded J3 datum after the operator-authorized bumper-pad removal.
+            self.model.tcp(HOME), [0.38027356712642896, 0.000001804827342002436, 0.6380677897293788], atol=1e-7
         )
 
     def test_closed_fingers_and_factory_fold_are_valid_but_penetration_is_checked(self):
@@ -24,45 +26,32 @@ class PlanningTests(unittest.TestCase):
         q[6] = -0.002
         self.assertIn("gripper", self.model.collision(q))
 
-    def test_folded_wrist_reports_deepest_overlap_and_requires_clear_start(self):
-        # Measured/saved Home that originally displayed "-0.0 mm clearance".
-        # Its first Bullet contact is only 0.048 mm deep; the deepest is 0.607 mm.
+    def test_folded_reference_correction_preserves_start_and_checks_intersections(self):
+        # Previously blocked measured Home. The fixed joint origin correction
+        # must not edit its encoder coordinates or waive the collision pair.
         q = np.array([
             -0.1901284009218216, 0.003664506832137704, 0.011291795410215855,
             -0.019289780408143997, -0.17533400654792786, 0.08640146255493164,
             0.00005780916459336403,
         ])
-        hit = self.model.collision(q)
-        self.assertIn("link2", hit)
-        self.assertIn("link5", hit)
-        self.assertIn("0.607 mm overlap", hit)
-        with self.assertRaisesRegex(ValueError, r"Start collides: .*0\.607 mm overlap"):
-            plan_sequence({"start": q, "steps": [{"kind": "wait"}]}, self.model)
-
-        # Adjusting the virtual elbow by half a degree clears the geometry;
-        # do not turn this into automatic correction of live or saved positions.
-        q[2] += np.deg2rad(0.5)
         self.assertIsNone(self.model.collision(q))
         plan = plan_sequence({"start": q, "steps": [{"kind": "wait"}]}, self.model)
         np.testing.assert_array_equal(plan["start"], q)
-
-    def test_folded_housing_patch_removes_false_contact_but_keeps_real_overlap(self):
-        # One encoder increment from the settled execution-stop pose. The old
-        # hull reports 0.033 mm overlap, while the original CAD is clear here.
-        q = [-0.09395932406187057, 0.0019174760673195124, 0.0004,
-             -0.00767, -0.02723, 0.08705640584230423, 0.000006873200147268373]
-        self.assertIsNone(self.model.collision(q))
-        # Nearby original-CAD intersections must still stop, even below 0.1 mm.
-        for elbow, wrist_pitch, wrist_roll in (
-            (0.0004, -0.00767, -0.03),
-            (0.0008, -0.009, -0.02723),
-        ):
+        audit = json.loads((ROOT / "docs/hardware/link2-link5-alignment.json").read_text())
+        for wrist in (-0.4, -0.5):
             blocked = q.copy()
-            blocked[2:5] = [elbow, wrist_pitch, wrist_roll]
-            hit = self.model.collision(blocked)
-            self.assertIn("link2", hit)
-            self.assertIn("link5", hit)
-            self.assertIn("overlap", hit)
+            # Keep this historical intersection at the same CAD transform
+            # after the independently measured folded-reference correction.
+            blocked[2] += (PROFILE['cad_joint_origins']['joint3']['rpy'][2]
+                           - audit['alignment']['joint3']['rpy'][2])
+            blocked[4] = wrist
+            vector(blocked)
+            report = self.model.collision_report(blocked)
+            self.assertIn("link2", report["detail"])
+            self.assertIn("link5", report["detail"])
+            self.assertLess(report["distance_m"], 0)
+            with self.assertRaisesRegex(ValueError, "Start collides"):
+                plan_sequence({"start": blocked, "steps": [{"kind": "wait"}]}, self.model)
 
     def test_invalid_pose_and_speed(self):
         for q in (

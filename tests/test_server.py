@@ -83,5 +83,31 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(self.app.hardware.controller)
 
 
+    def test_removed_services_return_errors_without_hardware_access(self):
+        for route in ("mission", "vision", "cameras", "grasp/start", "gripper/probe-plan"):
+            self.assertEqual(self.post("/api/" + route, {})[0], 400)
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(self.url + "/api/" + route)
+            self.assertEqual(error.exception.code, 404)
+        self.assertIsNone(self.app.hardware.controller)
+
+    def test_obsolete_control_options_cannot_silently_execute_a_normal_plan(self):
+        self.app.plans["old-client"] = {"id": "old-client"}
+        status, result = self.post("/api/execute", {
+            "plan_id": "old-client", "confirm": "EXECUTE ON REBOT",
+            "coordinated_control": {"profile": "removed"}})
+        self.assertEqual(status, 400)
+        self.assertIn("Unsupported", result["error"])
+        self.assertIsNone(self.app.hardware.controller)
+
+    def test_retained_ordinary_plan_reaches_driver_guard(self):
+        self.app.plans['guard-test'] = {'id': 'guard-test', 'start': [0]*7}
+        status, result = self.post('/api/execute', {
+            'plan_id': 'guard-test', 'confirm': 'EXECUTE ON REBOT'})
+        self.assertEqual(status, 400)
+        self.assertIn('Physical execution is disabled', result['error'])
+        self.assertIsNone(self.app.hardware.controller)
+
+
 if __name__ == "__main__":
     unittest.main()

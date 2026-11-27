@@ -1,14 +1,17 @@
 from pathlib import Path
 import copy
 import json
+import time
 import xml.etree.ElementTree as ET
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 URDF = ROOT / "public/robot/urdf/ReBot_Arm_RS.urdf"
 NAMES = [f"joint{i}" for i in range(1, 7)] + ["gripper_joint1", "gripper_joint2"]
-LOWER = np.array([-2.8, 0, 0, -1.57, -1.57, -3.14, 0.0])
-UPPER = np.array([2.8, 3.14, 3.14, 1.57, 1.57, 3.14, 0.05])
+PROFILE = json.loads((ROOT / "public/robot/joint_profile.json").read_text())
+LOWER = np.array(PROFILE["lower"], dtype=float)
+UPPER = np.array(PROFILE["upper"], dtype=float)
 VELOCITY = np.array([0.25] * 6 + [0.01])
 ACCELERATION = np.array([0.5] * 6 + [0.02])
 HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025]
@@ -24,7 +27,7 @@ def vector(raw):
             "Pose must contain seven finite values: J1–J6 radians and finger travel meters"
         )
     if np.any(q < LOWER - 1e-9) or np.any(q > UPPER + 1e-9):
-        raise ValueError("Pose exceeds the B601-RS URDF joint limits")
+        raise ValueError("Pose exceeds this Rebot's measured joint limits")
     return q
 
 
@@ -38,9 +41,58 @@ def bounded(value, low, high, label):
     return n
 
 
+def tool_offset_vector(raw):
+    """Offset in meters along gripper_end's local axes."""
+    if raw is None:
+        return np.zeros(3)
+    try:
+        offset = np.asarray(raw, dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Tool offset needs three finite meter values within 0.5 m") from None
+    if (
+        offset.shape != (3,) or not np.all(np.isfinite(offset))
+        or np.any(np.abs(offset) > 0.5) or np.linalg.norm(offset) > 0.5
+    ):
+        raise ValueError("Tool offset needs three finite meter values within 0.5 m")
+    return offset
+
+
+def cartesian_target(target):
+    """Parse a robot-base pose with a unit XYZW quaternion."""
+    if not isinstance(target, dict):
+        raise ValueError("Cartesian target requires xyz and quaternion")
+    try:
+        xyz = np.asarray(target.get("xyz"), dtype=float)
+        quaternion = np.asarray(target.get("quaternion"), dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Cartesian target requires numeric xyz and quaternion") from None
+    if (
+        xyz.shape != (3,) or not np.all(np.isfinite(xyz))
+        or np.any(np.abs(xyz) > 2) or np.linalg.norm(xyz) > 2
+    ):
+        raise ValueError("Cartesian target xyz needs three finite meter values within 2 m")
+    if (
+        quaternion.shape != (4,) or not np.all(np.isfinite(quaternion))
+        or np.any(np.abs(quaternion) > 1.001)
+        or not np.isclose(np.linalg.norm(quaternion), 1, rtol=0, atol=0.001)
+    ):
+        raise ValueError("Cartesian target quaternion must be unit length in xyzw order")
+    return xyz, Rotation.from_quat(quaternion)
+
+
 def model_xml(obstacles):
     tree = ET.parse(URDF)
     root = tree.getroot()
+    # Keep motor/encoder coordinates unchanged. Register the CAD elbow datum
+    # to the recorded folded endpoint in the joint's fixed parent transform.
+    for name, alignment in PROFILE.get("cad_joint_origins", {}).items():
+        origin = root.find(f"joint[@name='{name}']/origin")
+        origin.set("rpy", " ".join(map(str, alignment["rpy"])))
+    for i, name in enumerate(NAMES):
+        limit = root.find(f"joint[@name='{name}']/limit")
+        index = min(i, 6)
+        limit.set("lower", str(LOWER[index]))
+        limit.set("upper", str(UPPER[index]))
     for link in root.findall("link"):
         for visual in link.findall("visual"):
             link.remove(visual)
@@ -71,7 +123,6 @@ def model_xml(obstacles):
     pairs += [
         ("link6", "gripper_left"),
         ("link6", "gripper_right"),
-        ("base_link", "floor"),
     ]
     root.set("name", "rebot_rs")
     root.set("xmlns:tesseract", "http://wiki.ros.org/tesseract")
@@ -86,7 +137,8 @@ def model_xml(obstacles):
         ET.SubElement(
             srdf, "disable_collisions", link1=a, link2=b, reason="Connected assembly"
         )
-    items = [{"name": "floor", "center": [0, 0, -0.055], "size": [4, 4, 0.1]}]
+    # The reference grid is not a measured table/ground obstacle.
+    items = []
     if not isinstance(obstacles, list) or len(obstacles) > 20:
         raise ValueError("Use at most 20 box obstacles")
     for i, obstacle in enumerate(obstacles):
@@ -136,6 +188,7 @@ class RobotModel:
         from tesseract_robotics.tesseract_collision import (
             ContactRequest,
             ContactTestType_ALL,
+            ContactTestType_FIRST,
         )
 
         ensure_configured()
@@ -155,15 +208,28 @@ class RobotModel:
             + ["gripper_end", "gripper_left", "gripper_right"]
         )
         margins = CollisionMarginData(0.002)
-        # The factory folded pose and fully closed fingers have sub-mm CAD
-        # clearances. Use zero extra margin only for these assembly pairs;
-        # actual intersections remain checked. Other pairs keep 2 mm.
-        margins.setPairCollisionMargin("link2", "link5", 0.0)
-        margins.setPairCollisionMargin("gripper_left", "gripper_right", 0.0)
+        # Assembly clearances below 2 mm are real and present in the recorded
+        # travel sweep. Self-collision tests use contact, not an extra inflated
+        # shell. Explicit workcell obstacles retain their 2 mm margin.
+        robot_links = ["base_link", *[f"link{i}" for i in range(1, 7)],
+                       "gripper_end", "gripper_left", "gripper_right"]
+        for i, first in enumerate(robot_links):
+            for second in robot_links[i + 1:]:
+                margins.setPairCollisionMargin(first, second, 0.0)
         self.manager.setCollisionMarginData(margins)
         self.request = ContactRequest(ContactTestType_ALL)
         self.request.calculate_distance = True
         self.request.calculate_penetration = True
+        self.collision_request = ContactRequest(ContactTestType_FIRST)
+        # Every robot/robot pair has zero margin. With no workcell objects,
+        # computing distances between separated CAD shells cannot affect the
+        # collision decision and dominates dense Cartesian validation time.
+        # Positive workcell margins DO require distance queries, even when the
+        # objects do not touch. Keep the full signed query for diagnostics.
+        self.collision_request.calculate_distance = any(
+            name not in robot_links for name in self.manager.getCollisionObjects()
+        )
+        self.collision_request.calculate_penetration = True
 
     def state(self, q):
         return self.env.getStateByNamesAndValues(
@@ -173,7 +239,70 @@ class RobotModel:
     def tcp(self, q):
         return self.state(q).link_transforms["gripper_end"].translation().tolist()
 
+    def _tcp_transform(self, q, offset):
+        frame = self.state(q).link_transforms["gripper_end"]
+        rotation = frame.rotation()
+        return frame.translation() + rotation @ offset, Rotation.from_matrix(rotation)
+
+    def tcp_pose(self, q, tool_offset=None):
+        """Return position and orientation in the robot base frame."""
+        xyz, rotation = self._tcp_transform(q, tool_offset_vector(tool_offset))
+        return {"xyz": xyz.tolist(), "quaternion": rotation.as_quat().tolist()}
+
+    def ik_pose(
+        self, target, seed, tool_offset=None, *, position_tolerance=0.001,
+        angular_tolerance=0.01, max_joint_delta=0.5, deadline=None,
+    ):
+        """Solve a local, collision-free full pose with the gripper held fixed."""
+        from scipy.optimize import least_squares
+
+        target_xyz, target_rotation = cartesian_target(target)
+        inverse_target_rotation = target_rotation.inv()
+        offset = tool_offset_vector(tool_offset)
+        seed = vector(seed)
+        position_tolerance = bounded(position_tolerance, 1e-7, 0.005, "Position tolerance")
+        angular_tolerance = bounded(angular_tolerance, 1e-6, 0.05, "Angular tolerance")
+        max_joint_delta = bounded(max_joint_delta, 1e-5, 0.5, "Maximum joint step")
+        lower = np.maximum(LOWER[:6], seed[:6] - max_joint_delta)
+        upper = np.minimum(UPPER[:6], seed[:6] + max_joint_delta)
+
+        def residual(arm):
+            if deadline is not None and time.monotonic() > deadline:
+                raise ValueError("Cartesian planning exceeded its time budget")
+            xyz, rotation = self._tcp_transform([*arm, seed[6]], offset)
+            return np.concatenate((
+                (xyz - target_xyz) / position_tolerance,
+                (inverse_target_rotation * rotation).as_rotvec() / angular_tolerance,
+            ))
+
+        fit = least_squares(
+            residual, np.clip(seed[:6], lower, upper), bounds=(lower, upper), max_nfev=60,
+        )
+        if np.linalg.norm(fit.fun[:3]) > 1 or np.linalg.norm(fit.fun[3:]) > 1:
+            raise ValueError("Cartesian pose is unreachable near the seed within pose tolerances")
+        q = [*fit.x.tolist(), float(seed[6])]
+        hit = self.collision(q)
+        if hit:
+            raise ValueError("Cartesian pose collides: " + hit)
+        return q
+
     def collision(self, q):
+        from tesseract_robotics.tesseract_collision import ContactResultMap
+
+        self.manager.setCollisionObjectsTransform(self.state(q).link_transforms)
+        result = ContactResultMap()
+        self.manager.contactTest(result, self.collision_request)
+        if result.empty():
+            return None
+        # Re-query only blocked states to preserve the deepest signed contact
+        # and existing diagnostic text. Never accept a hit if reports disagree.
+        report = self.collision_report(q)
+        if report is None:
+            raise RuntimeError("Collision detected but signed contact report is unavailable")
+        return report["detail"]
+
+    def collision_report(self, q):
+        """Structured signed clearance: positive margin is not penetration."""
         from tesseract_robotics.tesseract_collision import (
             ContactResultMap,
             ContactResultVector,
@@ -196,7 +325,8 @@ class RobotModel:
                 detail = "touching"
             else:
                 detail = f"{amount} mm clearance, inside collision margin"
-            return f"{c.link_names[0]} / {c.link_names[1]} ({detail})"
+            return {"detail": f"{c.link_names[0]} / {c.link_names[1]} ({detail})",
+                    "distance_m": float(c.distance)}
         return None
 
     def ik(self, target, seed):

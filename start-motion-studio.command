@@ -10,8 +10,17 @@ if [ ! -f config/hardware.local.json ]; then
   exit 1
 fi
 mkdir -p .runtime
-nohup ./start.sh --hardware config/hardware.local.json --allow-physical-execution >.runtime/server.log 2>&1 &
-printf '%s\n' "$!" >.runtime/server.pid
+.venv/bin/python - <<'PY'
+from pathlib import Path
+import subprocess
+
+with Path('.runtime/server.log').open('ab') as log:
+    server = subprocess.Popen(
+        ['./start.sh', '--hardware', 'config/hardware.local.json', '--allow-physical-execution'],
+        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+    )
+Path('.runtime/server.pid').write_text(str(server.pid) + '\n')
+PY
 # The server is local; this loop never changes or restarts network services.
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if curl -fsS --max-time 1 http://127.0.0.1:8776/api/status >/dev/null 2>&1; then
