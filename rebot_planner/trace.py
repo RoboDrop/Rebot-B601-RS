@@ -14,6 +14,7 @@ class MotionTrace:
         self.lock = threading.Lock()
         self.rows = deque(maxlen=capacity)
         self.total = 0
+        self.legacy_ramp_seconds = 0.
         self.metadata = {
             "schema": 2,
             "storage_note": "Bounded trusted in-memory binary rows; decoded only for export. Avoids retaining nested GC-tracked containers in the control loop. Automatic garbage collection remains enabled.",
@@ -22,6 +23,7 @@ class MotionTrace:
             "ramp": plan.get("ramp", 1), "duration": plan["duration"],
             "interpolation": plan.get("interpolation", "legacy"),
             "control_hz": control_hz, "limits": plan.get("limits"),
+            "settling_seconds": 5.0,
             "units": "J1–J6 rad, J7 m, time s; derivatives per second",
             "feedback_note": "Asynchronous feedback; ages retained. Errors compare feedback to the previous command, without delay compensation.",
             "timing_note": "Motor send times bracket host API calls, not CAN wire arrival. Feedback timestamps estimate host cache receipt, not encoder capture.",
@@ -35,9 +37,14 @@ class MotionTrace:
         }
 
     def append(self, row, *, timing_origin=None, clock=None):
-        # Preserve the gain ramp, move, and first second of settling. A long
+        # Preserve startup alignment, move, and five seconds of settling. A long
         # final hold must not evict the motion that the operator wants to inspect.
-        if row["wall_time"] > self.metadata["duration"] + 2:
+        # Older controllers record a one-second initial gain ramp; held
+        # continuations have no ramp. Explicit alignment metadata takes priority.
+        if row.get("phase") == "ramp":
+            self.legacy_ramp_seconds = 1.
+        startup = self.metadata.get("startup_alignment", {}).get("duration", self.legacy_ramp_seconds)
+        if row["wall_time"] > self.metadata["duration"] + startup + self.metadata["settling_seconds"]:
             return
         # The payload comes only from our own control worker. Never load
         # external pickle data. Keeping bytes instead of nested live lists

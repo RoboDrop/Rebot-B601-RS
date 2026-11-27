@@ -96,6 +96,19 @@ class CommandPathTests(unittest.TestCase):
         first['feedback']['sequence'][1] = 99
         self.assertEqual(trace.snapshot()['samples'][0]['feedback']['sequence'], [1, 2, 3])
 
+    def test_settling_window_covers_five_seconds_for_initial_and_held_runs(self):
+        for alignment, legacy in ((0., False), (1.4, False), (1., True)):
+            trace = MotionTrace({'duration': 2.}, 50)
+            if legacy:
+                trace.append({'wall_time': .1, 'phase': 'ramp'})
+            elif alignment:
+                trace.metadata['startup_alignment'] = {'duration': alignment}
+            end = 2. + alignment + 5.
+            for t in (end - .02, end, end + .02):
+                trace.append({'wall_time': t, 'phase': 'settling'})
+            rows = [r for r in trace.snapshot()['samples'] if r['phase'] == 'settling']
+            self.assertEqual([r['wall_time'] for r in rows], [end - .02, end])
+
 
 @unittest.skipUnless(sys.platform == 'darwin' and shutil.which('clang'), 'native PCBUSB sink requires macOS/clang')
 class NativeEncodingTests(unittest.TestCase):

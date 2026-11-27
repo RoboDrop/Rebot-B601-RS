@@ -339,6 +339,11 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(len(trace["summary"]["rms_tracking_error"]), 7)
         self.assertEqual(trace["plan"]["pieces"], plan["pieces"])
         for row in trace["samples"]:
+            np.testing.assert_allclose(hw.to_model(row["raw_position"], check_limits=False),
+                                       row["actual_position"])
+            self.assertEqual(len(row["temperatures_c"]), 7)
+            self.assertEqual(len(row["motor_states"]), 7)
+            self.assertEqual(row["fault_codes"], [0] * 7)
             self.assertEqual(len(row["motor_commands"]), 7)
             self.assertEqual(len(row["motor_send_times"]), 7)
             self.assertEqual(len(row["feedback_received_time"]), 7)

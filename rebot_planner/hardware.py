@@ -1040,6 +1040,11 @@ class Hardware:
                               if elapsed < plan["duration"] and not self.deadline_expired else "settling"),
                     "desired_position": target.tolist(), "desired_velocity": velocity.tolist(),
                     "actual_position": measured.tolist(), "actual_velocity": list(self.actual_velocity),
+                    "raw_position": list(self.raw),
+                    "temperatures_c": list(self.temperatures),
+                    "motor_states": list(self.motor_states),
+                    # _feedback rejects any nonzero fault before commanding.
+                    "fault_codes": [0] * 7,
                     "tracking_error": (measured - last_target).tolist(),
                     "feedback_age": list(self.feedback_ages),
                     "torque_nm": list(self.torque_nm),
@@ -1099,6 +1104,8 @@ class Hardware:
                 "latest_feedback_q": list(self.actual) if self.actual is not None else None,
                 "last_commanded_q": last_target.tolist() if last_target is not None else None,
             }
+            if self.trace is not None:
+                self.trace.metadata["fault"] = deepcopy(self.last_fault)
         finally:
             # Always attempt every motor, even if an earlier disable fails.
             self._disable_all()

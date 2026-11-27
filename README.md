@@ -134,8 +134,10 @@ validated load ratings. Smooth commanded motion does not establish smooth
 physical motion.
 
 **Export last motion trace** retains commanded/measured positions and velocities,
-tracking error, feedback ages, and command timing for the gain ramp, trajectory,
-and initial settling. Export after stopping, before another run replaces it.
+tracking error, raw encoder positions, temperatures, motor states, feedback ages,
+and command timing for startup, trajectory, and five seconds of settling.
+Fault diagnostics are retained with the trace. Export after stopping, before
+another run replaces it.
 Feedback is asynchronous; encoder tracking is not a direct vibration measurement.
 
 The optional physics environment is separate from the live controller:
