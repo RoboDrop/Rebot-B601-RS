@@ -1,5 +1,5 @@
 import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
-export const MAX_SPEED = 20;
+export const MAX_SPEED = 60;
 export const speedPercent = speed => 100 * speed / MAX_SPEED;
 export const HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025];
 export const LOW = jointProfile.lower, HIGH = jointProfile.upper;
@@ -71,6 +71,8 @@ export function validateDocument(d) {
       (s) =>
         name(s.name) &&
         ["move", "wait", "gripper", "linear_xy"].includes(s.kind) &&
+        (s.speed === undefined || (["move", "linear_xy"].includes(s.kind) &&
+          Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
         (s.kind === "linear_xy"
           ? validXYDelta(s.delta_xy)
           : s.kind === "move"

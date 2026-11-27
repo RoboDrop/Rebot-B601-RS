@@ -114,6 +114,27 @@ export default function SequencePanel({
                   ×
                 </button>
               </div>
+              {["move", "linear_xy"].includes(s.kind) && <div className="step-timing">
+                <label>
+                  <input type="checkbox" aria-label={`Step ${i + 1} custom speed`}
+                    checked={s.speed !== undefined} disabled={locked}
+                    onChange={e => edit(d => ({ ...d, steps: d.steps.map(x => {
+                      if (x.id !== s.id) return x;
+                      const { speed, ...inherited } = x;
+                      return e.target.checked ? { ...x, speed: d.speed } : inherited;
+                    }) }))} /> Step speed
+                </label>
+                {s.speed === undefined ? <small>Use global</small> : <label>
+                  <input type="number" aria-label={`Step ${i + 1} speed percent`}
+                    min={speedPercent(0.05)} max="100" step="0.1" disabled={locked}
+                    value={Number(speedPercent(s.speed).toFixed(3))}
+                    onChange={e => {
+                      const speed = Number(e.target.value) * MAX_SPEED / 100;
+                      if (!Number.isFinite(speed) || speed < 0.05 || speed > MAX_SPEED) return;
+                      edit(d => ({ ...d, steps: d.steps.map(x => x.id === s.id ? { ...x, speed } : x) }));
+                    }} /> %
+                </label>}
+              </div>}
               <div className="step-detail">
                 {s.kind === "linear_xy" ? (
                   <LinearXYFields step={s} index={i} disabled={locked}

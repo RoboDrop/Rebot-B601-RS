@@ -39,6 +39,10 @@ class Application:
             return self.hardware.connect()
         if path == "/api/read":
             return self.hardware.read()
+        if path == "/api/control-rate":
+            if set(data) != {"control_hz"}:
+                raise ValueError("Specify only control_hz")
+            return self.hardware.set_control_rate(data["control_hz"])
         if path == "/api/maintenance/zero-j3":
             if data.get("confirm") != "ZERO J3 MECHANICAL REFERENCE":
                 raise ValueError("Explicit J3 mechanical-reference confirmation required")

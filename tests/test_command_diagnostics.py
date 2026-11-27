@@ -82,19 +82,19 @@ class CommandPathTests(unittest.TestCase):
         import gc
         from unittest.mock import patch
         row = {'wall_time': .1, 'phase': 'ramp', 'motor_commands': [(1., 2., 3., 4., 0.)]*7,
-               'feedback': {'sequence': [1, 2, 3]},
+               'feedback_sequence': [2**54 + 1, 2, 3, 4, 5, 6, None],
                'control_stages': [('cycle_done', .1, .2)]}
         trace = MotionTrace({'duration': 1}, 50)
         with patch('rebot_planner.trace.monotonic', return_value=10.125), \
              patch('rebot_planner.trace.thread_time', return_value=.22):
             trace.append(row, timing_origin=10)
-        self.assertFalse(gc.is_tracked(trace.rows[0]))
+        self.assertFalse(gc.is_tracked(trace.columns["motor_commands"]))
         first = trace.snapshot()['samples'][0]
-        self.assertEqual(first['motor_commands'], row['motor_commands'])
+        np.testing.assert_array_equal(first['motor_commands'], row['motor_commands'])
         self.assertEqual(first['control_stages'], row['control_stages'] + [('trace_done', .125, .22)])
-        row['feedback']['sequence'][0] = 99
-        first['feedback']['sequence'][1] = 99
-        self.assertEqual(trace.snapshot()['samples'][0]['feedback']['sequence'], [1, 2, 3])
+        row['feedback_sequence'][0] = 99
+        first['feedback_sequence'][1] = 99
+        self.assertEqual(trace.snapshot()['samples'][0]['feedback_sequence'], [2**54 + 1, 2, 3, 4, 5, 6, None])
 
     def test_settling_window_covers_five_seconds_for_initial_and_held_runs(self):
         for alignment, legacy in ((0., False), (1.4, False), (1., True)):

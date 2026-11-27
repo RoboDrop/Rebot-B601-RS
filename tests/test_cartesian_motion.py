@@ -69,7 +69,7 @@ class CartesianMotionTests(unittest.TestCase):
                     np.testing.assert_allclose(derivative, 0, atol=1e-7)
 
     def test_analytic_derivatives_and_conservative_limits_cover_the_entire_curve(self):
-        for speed, ramp in ((.5, .25), (10, .5), (20, 1)):
+        for speed, ramp in ((.5, .25), (10, .5), (60, 1)):
             with self.subTest(speed=speed, ramp=ramp):
                 plan = plan_sequence({**self.payload, "speed": speed, "ramp": ramp}, self.model)
                 for t in np.linspace(0, plan["duration"], 501):
@@ -79,19 +79,38 @@ class CartesianMotionTests(unittest.TestCase):
                         self.assertTrue(np.all(np.array(plan["peaks"][name]) <= np.array(plan["limits"][name]) + 1e-12))
                 for t in np.linspace(.1, plan["pieces"][0]["end"] - .1, 17):
                     actual = sample_plan_derivatives(plan, t)
-                    before, after = [sample_plan_derivatives(plan, t + side*1e-5) for side in (-1, 1)]
+                    # Keep the finite-difference interval proportional to motion time.
+                    dt = 1e-5 / max(1, speed / 20)
+                    before, after = [sample_plan_derivatives(plan, t + side*dt) for side in (-1, 1)]
                     for order in range(1, 4):
-                        np.testing.assert_allclose(actual[order], (after[order-1] - before[order-1]) / 2e-5, atol=1e-8)
+                        np.testing.assert_allclose(actual[order], (after[order-1] - before[order-1]) / (2 * dt), atol=1e-8)
 
     def test_short_strokes_and_speed_scaling(self):
         for length in (.001, .008, .014, .019, .024, .1):
             steps = [{"kind": "linear_xy", "delta_xy": [length, 0]}]
-            slow, fast = [plan_sequence({**self.payload, "steps": steps, "speed": speed}, self.model) for speed in (10, 20)]
-            self.assertAlmostEqual(fast["duration"], slow["duration"] / 2)
+            slow, fast = [plan_sequence({**self.payload, "steps": steps, "speed": speed}, self.model) for speed in (20, 60)]
+            self.assertAlmostEqual(fast["duration"], slow["duration"] / 3)
             np.testing.assert_array_equal(sample_plan_derivatives(slow, -1)[0], slow["start"])
             np.testing.assert_array_equal(sample_plan_derivatives(slow, slow["duration"])[0], slow["pieces"][-1]["q1"])
             for frame in slow["frames"]:
                 np.testing.assert_allclose(sample_plan_derivatives(slow, frame["t"])[0], frame["q"], atol=1e-14)
+
+    def test_step_override_preserves_spline_and_retimes_only_selected_stroke(self):
+        from copy import deepcopy
+        payload = {**self.payload, "speed": 57.25}
+        baseline = plan_sequence(payload, self.model)
+        changed = deepcopy(payload)
+        changed["steps"][1]["speed"] = 28.625
+        slower = plan_sequence(changed, self.model)
+        self.assertEqual(baseline["pieces"][0], slower["pieces"][0])
+        a, b = baseline["pieces"][1], slower["pieces"][1]
+        self.assertEqual(a["cartesian_spline"], b["cartesian_spline"])
+        self.assertAlmostEqual(b["end"]-b["start"], 2*(a["end"]-a["start"]))
+        for u in np.linspace(.01, .99, 101):
+            before = sample_plan_derivatives(baseline, a["start"]+u*(a["end"]-a["start"]))
+            after = sample_plan_derivatives(slower, b["start"]+u*(b["end"]-b["start"]))
+            for order in range(4):
+                np.testing.assert_allclose(after[order], before[order]/2**order, atol=1e-11)
 
     def test_smoothing_is_collision_checked_on_the_new_curve(self):
         class BlockedCurve(CurvedJointModel):
@@ -109,7 +128,7 @@ class CartesianMotionTests(unittest.TestCase):
     def test_exported_curve_matches_browser_preview_and_hardware_sampler(self):
         mixed = {**self.payload, "steps": [
             {"kind": "move", "q": [.02, .21, .31, -.02, .1, .1, .025]},
-            *self.payload["steps"], {"kind": "wait", "seconds": .3},
+            {**self.payload["steps"][0], "speed": 5}, self.payload["steps"][1], {"kind": "wait", "seconds": .3},
             {"kind": "move", "q": self.payload["start"]},
         ]}
         plan = json.loads(json.dumps(plan_sequence(mixed, self.model)))

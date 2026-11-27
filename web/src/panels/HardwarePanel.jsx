@@ -36,6 +36,27 @@ export default function HardwarePanel({
           ? "300 ms · readback verified"
           : "Verified before each run"}</dd>
       </dl>
+      <label className="section-label">
+        COMMAND UPDATES
+        <select aria-label="Command update rate" value={hardware.control_hz ?? 50}
+          disabled={locked || !online || hardware.phase !== "ready" || !hardware.feedback_valid ||
+            hardware.motor_states?.length !== 7 || hardware.motor_states.some(Boolean)}
+          onChange={e => {
+            const control_hz = Number(e.target.value);
+            task(async () => {
+              const state = await api("control-rate", { control_hz });
+              setHardware(state);
+              message(`Applied ${state.control_hz} Hz command updates for this server session.`);
+            });
+          }}>
+          <option value="50">50 Hz</option>
+          <option value="100">100 Hz · evaluation</option>
+          {hardware.control_hz && ![50, 100].includes(hardware.control_hz) &&
+            <option value={hardware.control_hz}>{hardware.control_hz} Hz · loaded profile</option>}
+        </select>
+      </label>
+      <p className="validation">Applied: {hardware.control_hz ?? "—"} Hz · profile: {hardware.configured_control_hz ?? "—"} Hz.
+        {" "}Changes command spacing, not motion or playback speed. Motors must be off. Session only.</p>
       <button
         className="full"
         disabled={locked || !online}

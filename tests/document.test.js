@@ -11,7 +11,7 @@ test('expanded speed and ramp settings round trip and old projects default ramps
  const d=defaultDocument();d.speed=20;d.ramp=.25;
  assert.equal(validateDocument(d).speed,20);assert.equal(validateDocument(d).ramp,.25);
  delete d.ramp;assert.equal(validateDocument(d).ramp,1);
- for(const speed of [0,20.01,NaN]) assert.throws(()=>validateDocument({...d,speed}));
+ for(const speed of [0,60.01,NaN]) assert.throws(()=>validateDocument({...d,speed}));
  for(const ramp of [0,1.01,NaN,null]) assert.throws(()=>validateDocument({...d,ramp}));
 });
 test('invalid bounds, nonfinite joints, models, and scene geometry are rejected',()=>{
@@ -66,7 +66,7 @@ test('connected planning selects live start even while editing a distant target'
  });
 
 test('new maximum is 100 percent and old speed settings keep their physical value',()=>{
- assert.equal(MAX_SPEED,20);assert.equal(speedPercent(20),100);assert.equal(speedPercent(10),50);
+ assert.equal(MAX_SPEED,60);assert.equal(speedPercent(60),100);assert.equal(speedPercent(20),100/3);
  const d=defaultDocument();d.speed=10;assert.equal(validateDocument(d).speed,10);
 });
 
@@ -90,4 +90,22 @@ test('linear XY import rejects invalid displacement data without discarding zero
  const a=linearXYExample(), b=linearXYExample();
  a[0].delta_xy[0]=.3;
  assert.equal(b[0].delta_xy[0],.02);
+});
+
+
+test('optional step speed survives history and export without changing inherited steps', async()=>{
+ const {createHistory}=await import('../web/src/history.js');
+ const d=defaultDocument();d.speed=57.25;
+ d.steps=[{id:'a',kind:'move',name:'Move',q:HOME},linearXYStep(),{kind:'wait',name:'Wait',seconds:2},{kind:'gripper',name:'Grip',opening:.02}];
+ const changed={...d,steps:d.steps.map((s,i)=>i===1?{...s,speed:28.625}:s)};
+ const history=createHistory();history.record(d);
+ assert.deepEqual(history.undo(changed),d);assert.deepEqual(history.redo(d),changed);
+ const loaded=validateDocument(JSON.parse(JSON.stringify(changed)));
+ assert.equal(loaded.steps[1].speed,28.625);
+ assert.equal(loaded.steps[0].speed,undefined);
+ assert.equal(loaded.steps[2].seconds,2);
+ assert.equal(loaded.steps[3].opening,.02);
+ for(const speed of [null,true,'20',0,60.01,NaN])
+  assert.throws(()=>validateDocument({...d,steps:[{...d.steps[0],speed}]}));
+ for(const i of [2,3]) assert.throws(()=>validateDocument({...d,steps:[{...d.steps[i],speed:20}]}));
 });

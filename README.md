@@ -46,6 +46,8 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
 4. Choose **Motion speed** and **Motion ramps**, then **Plan sequence**. When
    connected, the server reads a fresh robot start pose. Otherwise it uses the
    editor pose. Changing the editor does not move the physical robot.
+   For a joint or Linear XY move, check **Step speed** to override only that
+   arm movement. Uncheck it to inherit the global speed; ramps remain global.
 5. Play, pause, or scrub the preview. Export the project to retain poses, steps,
    and obstacles; export the trajectory for calculations. Editing or importing
    a project invalidates its plan and requires replanning.
@@ -105,11 +107,37 @@ and execution remain blocked. Do not widen limits to silence a pose warning.
 A launcher opens an already-running server without replacing it. After code
 changes, use the normal supported Stop/disconnect/shutdown procedure, restart,
 and reload the page to use the new backend and interface.
+Before an ordinary restart, verify fresh off states for all seven motors, or
+obtain current operator confirmation that Stop can safely release the arm.
+Then Stop, verify fresh off states, disconnect, shut down the launcher-owned
+server, and launch again. Startup never enables torque. `/api/status` reports
+loaded source/profile hashes, gains, mapping, adapter identity, and command rate;
+compare these with the intended files before physical execution.
+
+**Settings → Command updates** selects 50 or 100 Hz for this server session.
+It changes command spacing, independently of motion timing and preview speed.
+The displayed applied rate comes from the server. Changing it requires a
+connected, idle controller and fresh feedback showing all seven motors off;
+running, holding, preparing, recording, stopping, and fault states reject changes.
+The next execution worker uses that rate through the same CAN owner. No motor
+parameters or local profile are written. Restart restores the configured rate
+(50 Hz by default); project imports never change hardware settings. The 100 Hz
+option is available for evaluation, not a validated vibration improvement.
+The November 27 timing campaign stopped after a second missed tick at 50 Hz,
+before 100 Hz qualification or final paired validation. A single J3 timing
+pair is insufficient to save a new timing/rate default. The validated gains
+and 50 Hz baseline remain in use; neither option promises reduced visible
+vibration.
 
 The driver uses MotorBridge 0.6.0, 1 Mbps CAN, IDs 1–7, host `0xFD`, and MIT
-position/velocity commands at 50 Hz. It verifies the 300 ms motor watchdog before
-enable and ramps position gains over one second. J1–J3 use RS06 motors; J4–J7 use
-RS00. `scripts/python.sh` loads the bundled macOS PCBUSB library for this process;
+position/velocity commands at 50 Hz by default (100 Hz is an explicit session
+option). It verifies the 300 ms motor watchdog before
+enable. Startup holds the fresh live pose with the verified profile gains, then
+smoothly aligns the target to the plan's start over at least one second. This
+short alignment is checked for bounds, speed, acceleration, jerk, and collisions
+before enable; it does not release holding stiffness while the arm is loaded.
+J1–J3 use RS06 motors; J4–J7 use RS00.
+`scripts/python.sh` loads the bundled macOS PCBUSB library for this process;
 it does not configure host networking or install a system driver.
 
 **Record joint limits** passively logs encoders while the operator moves the
@@ -127,17 +155,39 @@ bursts. Cartesian paths use continuous joint splines. Ordinary arm moves keep
 finger travel fixed, then apply any requested finger change separately.
 
 **Motion ramps** offers Standard, Gentle, and Extra gentle. Speed is displayed
-as 0.25–100%; existing saved values retain their meaning. Maximum application
-limits are 5 rad/s arm velocity and 0.02 m/s finger velocity; speed and ramp
+as 0.08–100%; 100% runs moving segments three times faster than the previous
+maximum (now 33.33%). Existing saved values retain their physical timing; waits
+retain their duration. Maximum application limits are 15 rad/s arm velocity
+and 0.06 m/s finger velocity; speed and ramp
 settings also constrain acceleration and jerk. These are software limits, not
 validated load ratings. Smooth commanded motion does not establish smooth
 physical motion.
+
+The optional numeric `speed` on a joint/Cartesian step uses the same 0.05–60
+internal range (0.0833–100% in the UI) and existing velocity, acceleration and
+jerk bounds. Missing overrides preserve existing project timing exactly.
+When both settings are above 10, halving speed doubles that arm step's duration
+and halves velocity, quarters acceleration, and reduces jerk to one eighth.
+Below 10, existing constraint-based timing applies; duration is not generally
+inversely proportional to the setting. Explicit waits, standalone gripper
+actions, and a finger change appended to a pose retain global timing.
+Retiming preserves the synchronized joint route and Cartesian spline, checks
+the final timed path, and supplies identical pieces to preview and execution.
+Plan segments record overrides and their derivative limits; plan-level limits
+are the envelope of global and overridden limits. Software timing alone does
+not establish a physical improvement.
 
 **Export last motion trace** retains commanded/measured positions and velocities,
 tracking error, raw encoder positions, temperatures, motor states, feedback ages,
 and command timing for startup, trajectory, and five seconds of settling.
 Fault diagnostics are retained with the trace. Export after stopping, before
 another run replaces it.
+Trace capacity covers the five-minute maximum trajectory, the permitted startup
+alignment, and five seconds settling at either rate. Numeric columns are
+preallocated; row reconstruction and serialization happen on export outside
+the motor loop. Per-motor host send times, feedback sequence IDs and receipt
+timestamps remain available. Missed deadlines are recorded and skipped, without
+catch-up bursts; the existing overrun, lease and watchdog limits are unchanged.
 Feedback is asynchronous; encoder tracking is not a direct vibration measurement.
 
 The optional physics environment is separate from the live controller:

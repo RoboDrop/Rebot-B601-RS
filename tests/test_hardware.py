@@ -164,6 +164,193 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(hw.phase, "ready")
         self.assertTrue(all(m.reporting for m in hw.motors))
 
+    def test_command_rate_is_session_only_and_requires_fresh_disabled_motors(self):
+        from rebot_planner.server import Application
+        hw = self.make()
+        app = Application(hw)
+        before = self.path.read_bytes()
+        self.assertEqual(hw.status()["control_hz"], 50)
+        with self.assertRaises(ValueError): hw.set_control_rate(100)
+        hw.connect()
+        calls = list(hw.controller.calls)
+        for bad in (True, None, "100", 49, 75, 101, float("nan")):
+            with self.assertRaises(ValueError): hw.set_control_rate(bad)
+        with self.assertRaisesRegex(ValueError, "only control_hz"):
+            app.post("/api/control-rate", {"control_hz": 100, "kp": [1]*7})
+        self.assertEqual(app.post("/api/control-rate", {"control_hz": 100})["control_hz"], 100)
+        self.assertEqual(hw.status()["configured_control_hz"], 50)
+        self.assertEqual(hw.controller.calls, calls)
+        self.assertEqual(self.path.read_bytes(), before)
+        for phase in ("preparing", "running", "holding", "stopping", "recording", "fault"):
+            hw.phase = phase
+            with self.assertRaises(ValueError): hw.set_control_rate(50)
+        hw.phase = "ready"
+        hw.motors[6].enabled = True
+        with self.assertRaisesRegex(ValueError, "disabled"): hw.set_control_rate(50)
+        hw.motors[6].enabled = False
+        hw.controller.age = 1
+        with self.assertRaises(Exception): hw.set_control_rate(50)
+        self.assertEqual(hw.control_hz, 100)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_both_rates_skip_delayed_sends_and_stop_every_motor(self):
+        for hz in (50, 100):
+            hw = self.make()
+            hw.connect()
+            hw.set_control_rate(hz)
+            clock = SimpleNamespace(now=100.)
+            clock.monotonic = lambda: clock.now
+            original = hw.motors[3].send_mit
+            delayed = []
+            def send(*args):
+                if hw.phase == "running" and not delayed:
+                    delayed.append(True)
+                    clock.now += 2.5/hz
+                original(*args)
+            def wait(abort, deadline):
+                clock.now = max(clock.now, deadline)
+                if clock.now >= 101.2:
+                    abort.set()
+            hw.motors[3].send_mit = send
+            # A deterministic clock isolates the injected send delay from host
+            # scheduling jitter while exercising the real worker and trace.
+            with patch("rebot_planner.hardware.time", clock), \
+                 patch("rebot_planner.hardware.wait_control_deadline", wait):
+                hw.execute(self.plan())
+                hw.worker.join(2)
+            self.assertFalse(hw.worker.is_alive())
+            self.assertFalse(hw.error)
+            trace = hw.motion_trace()
+            self.assertEqual(trace["control_hz"], hz)
+            self.assertTrue(any(r["skipped_ticks"] == 2 for r in trace["samples"]))
+            intervals = [r["command_interval"] for r in trace["samples"] if r["command_interval"]]
+            self.assertGreater(min(intervals), .99/hz)
+            self.assertEqual(set(c[1] for c in hw.controller.calls if c[0] == "disable"), set(range(7)))
+            self.assertTrue(all(not m.enabled for m in hw.motors))
+
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_loaded_j3_has_position_support_from_enable_through_startup(self):
+        # Illustrative overdamped load, not a validated physical arm model.
+        # The old zero-stiffness ramp lets this 0.15 N.m load cross J3's
+        # existing 2 mrad feedback allowance before the trajectory starts.
+        class LoadedMotor(FakeMotor):
+            def __init__(self, index, owner):
+                super().__init__(index, owner)
+                self.command = (self.pos, 0, 0, 0, 0)
+                self.updated = time.monotonic()
+
+            def get_state(self):
+                now = time.monotonic()
+                remaining = now - self.updated
+                self.updated = now
+                if self.enabled and self.index == 2:
+                    target, _, kp, kd, _ = self.command
+                    while remaining > 0:
+                        dt = min(remaining, .001)
+                        self.pos += dt * (kp * (target - self.pos) - .15) / max(kd, 1)
+                        remaining -= dt
+                return super().get_state()
+
+            def send_mit(self, *command):
+                self.get_state()
+                self.command = command
+                self.owner.calls.append(("command", self.index, *command))
+                if self.index != 2:
+                    self.pos = command[0]
+
+        hw = self.make()
+        hw.connect()
+        motor = LoadedMotor(2, hw.controller)
+        motor.reporting = True
+        hw.motors[2] = hw.controller.motors[2] = motor
+        hw.config["model_offset"][2] = -.010950909636449069
+        motor.pos = .0003834952076431364
+        start = list(HOME)
+        start[2] = float(LOWER[2])
+        plan = {**self.plan(), "start": start,
+                "frames": [{"t": 0, "q": start}, {"t": .05, "q": start}]}
+        hw.execute(plan)
+        deadline = time.monotonic() + 3
+        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(.01)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        rows = hw.motion_trace()["samples"]
+        self.assertTrue(rows)
+        self.assertTrue(all(row["actual_position"][2] >= LOWER[2] - .002 for row in rows))
+        for joint in range(7):
+            calls = [c for c in hw.controller.calls if c[1] == joint]
+            enabled = next(i for i, c in enumerate(calls) if c[0] == "enable")
+            command = calls[enabled - 1]
+            self.assertEqual(command[0], "command")
+            self.assertEqual(command[3:], (0., hw.config["kp"][joint], hw.config["kd"][joint], 0.))
+        hw.stop()
+        hw.worker.join(1)
+
+
+    def test_start_alignment_collision_stop_and_new_drift_prevent_enable(self):
+        for failure in ("collision", "stop", "drift"):
+            with self.subTest(failure=failure):
+                hw = self.make()
+                hw.connect()
+                hw.motors[0].pos = .02
+                checked = []
+
+                class AlignmentMonitor(ClearMonitor):
+                    def initial(self, q, check_abort):
+                        check_abort()
+                        checked.append(list(q))
+                        if .009 < q[0] < .011:
+                            if failure == "collision":
+                                raise CollisionMonitorError("Startup path collision", q)
+                            if failure == "stop":
+                                hw.stop()
+                            if failure == "drift":
+                                hw.motors[0].pos += .002
+
+                with patch("rebot_planner.hardware.CollisionMonitor", AlignmentMonitor):
+                    hw.execute(self.plan())
+                    hw.worker.join(2)
+                self.assertFalse(hw.worker.is_alive())
+                self.assertTrue(any(.009 < q[0] < .011 for q in checked))
+                self.assertFalse(any(c[0] in ("command", "enable") for c in hw.controller.calls))
+                self.assertEqual({c[1] for c in hw.controller.calls if c[0] == "disable"}, set(range(7)))
+                if failure == "drift":
+                    self.assertIn("Arm moved during startup checks", hw.error)
+
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_stop_during_preload_prevents_enable(self):
+        hw = self.make()
+        hw.connect()
+        send = hw.motors[0].send_mit
+        def preload(*args):
+            send(*args)
+            hw.stop()
+        hw.motors[0].send_mit = preload
+        hw.execute(self.plan())
+        hw.worker.join(2)
+        self.assertFalse(hw.worker.is_alive())
+        self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
+        self.assertEqual({c[1] for c in hw.controller.calls if c[0] == "disable"}, set(range(7)))
+
+
+    def test_reported_j3_fault_still_rejects_motion_without_changing_calibration(self):
+        hw = self.make()
+        hw.connect()
+        hw.config["model_offset"][2] = -.010950909636449069
+        hw.motors[2].pos = -.012101395230174065 - hw.config["model_offset"][2]
+        state = hw.read()
+        self.assertAlmostEqual(state["measured"][2], -.012101395230174065)
+        self.assertIn("J3 is -0.01210", state["pose_warning"])
+        with self.assertRaisesRegex(ValueError, "J3 is -0.01210"):
+            hw.execute(self.plan())
+        self.assertEqual(hw.controller.calls, [])
+        self.assertTrue(hw.config["calibration_verified"])
+        self.assertEqual(hw.config["model_offset"][2], -.010950909636449069)
+
+
     def test_diagnostics_read_only_and_unavailable_fields(self):
         hw = self.make()
         hw.connect()
@@ -296,7 +483,7 @@ class HardwareTests(unittest.TestCase):
             next_control_tick(10, 10.151, 0.02)
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    def test_generated_plan_sends_velocity_and_stops_it_during_ramp_dwell_and_hold(self):
+    def test_generated_plan_sends_velocity_and_holds_gains_during_alignment_dwell_and_hold(self):
         hw = self.make()
         hw.connect()
         hw.config["model_sign"] = [-1, 1, 1, 1, 1, 1, -1]
@@ -320,7 +507,7 @@ class HardwareTests(unittest.TestCase):
         commands = [c for c in hw.controller.calls if c[0] == "command"]
         for joint in range(7):
             joint_commands = [c for c in commands if c[1] == joint]
-            self.assertTrue(all(c[3] == 0 for c in joint_commands if c[4] < hw.config["kp"][joint]))
+            self.assertTrue(all(c[4] == hw.config["kp"][joint] for c in joint_commands))
             self.assertEqual(joint_commands[-1][3], 0)
             if joint in (0, 6):
                 self.assertTrue(any(c[3] < 0 for c in joint_commands))
@@ -334,7 +521,7 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(trace["plan_id"], plan["id"])
         self.assertGreater(trace["summary"]["motion_samples"], 0)
         self.assertTrue(any(r["desired_velocity"][0] > 0 for r in trace["samples"]))
-        self.assertTrue(any(r["phase"] == "ramp" for r in trace["samples"]))
+        self.assertTrue(any(r["phase"] == "alignment" for r in trace["samples"]))
         self.assertTrue(any(r["phase"] == "settling" for r in trace["samples"]))
         self.assertEqual(len(trace["summary"]["rms_tracking_error"]), 7)
         self.assertEqual(trace["plan"]["pieces"], plan["pieces"])
@@ -352,7 +539,7 @@ class HardwareTests(unittest.TestCase):
                 self.assertGreaterEqual(began, prior)
                 self.assertGreaterEqual(ended, began)
                 prior = ended
-                # Instrumentation describes the actual call, including ramp gains.
+                # Instrumentation describes the actual call and holding gains.
                 self.assertIn(("command", joint, *row["motor_commands"][joint]), commands)
 
     def test_actual_velocity_mapping_has_sign_and_scale_but_no_offsets(self):

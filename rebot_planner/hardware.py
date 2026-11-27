@@ -26,7 +26,7 @@ from .collision_monitor import CollisionMonitor
 from .command_limits import motor_position_window
 from .model import LOWER, ROOT, UPPER, bounded, vector
 from .motion import MAX_VELOCITY
-from .planning import sample_plan_state
+from .planning import plan_start_alignment, sample_plan_state
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 
@@ -116,6 +116,7 @@ class Hardware:
         self, config_path=None, allow_execution=False, controller_factory=None
     ):
         self.config = json.loads(config_path.read_text()) if config_path else None
+        self.control_hz = (self.config or {}).get("control_hz", 50)
         self.config_path = config_path
         self.allow_execution = allow_execution
         self.factory = controller_factory
@@ -165,7 +166,8 @@ class Hardware:
         # File reads and hashes belong to construction, never to the motor loop.
         self.software = {
             "source_sha256": {name: hashlib.sha256((ROOT / "rebot_planner" / name).read_bytes()).hexdigest()
-                              for name in ("hardware.py", "planning.py", "motion.py", "cartesian_motion.py", "trace.py", "command_limits.py", "model.py")},
+                              for name in ("hardware.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "trace.py", "command_limits.py", "model.py")},
+            "joint_profile_sha256": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
             "motorbridge_version": importlib.metadata.version("motorbridge"),
             "hardware_config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest() if config_path else None,
         }
@@ -188,7 +190,7 @@ class Hardware:
             for x in c["kd"]:
                 bounded(x, 0, 10, "KD")
             bounded(c.get("gripper_m_per_rad"), 0.0001, 0.05, "Gripper meters/radian")
-            bounded(c.get("control_hz"), 20, 100, "Control frequency")
+            bounded(self.control_hz, 20, 100, "Control frequency")
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
             bounded(c.get("max_temperature_c"), 20, 80, "Temperature cutoff")
 
@@ -201,6 +203,11 @@ class Hardware:
         return {
             "configured": bool(self.config),
             "software": self.software,
+            "control_hz": self.control_hz,
+            "configured_control_hz": (self.config or {}).get("control_hz", 50),
+            "loaded_profile": {key: deepcopy(self.config.get(key)) for key in
+                ("kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
+                 "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c")} if self.config else None,
             "allowed": self.allow_execution,
             "calibrated": bool(
                 self.config
@@ -354,6 +361,20 @@ class Hardware:
             raise ValueError(
                 "Another Motion Studio process owns the CAN adapter"
             ) from None
+
+    def set_control_rate(self, hz):
+        """Apply to the next worker only; never write motor or profile settings."""
+        if type(hz) not in (int, float) or hz not in (50, 100):
+            raise ValueError("Command update rate must be 50 or 100 Hz")
+        with self.lock:
+            if (self.phase != "ready" or not self.controller or self.recording_active
+                    or (self.worker and self.worker.is_alive())):
+                raise ValueError("Connect with torque disabled and no active execution before changing command rate")
+            self._feedback(check_limits=False)
+            if any(self.motor_states) or not self.status()["feedback_valid"]:
+                raise ValueError("Fresh feedback must confirm all seven motors disabled")
+            self.control_hz = int(hz)
+            return self.status()
 
     def connect(self):
         with self.lock:
@@ -680,7 +701,7 @@ class Hardware:
             self.active_obstacles = deepcopy(plan.get("obstacles", []))
             self.continuation_error = ""
             self.trace_archive.clear()
-            self.trace = MotionTrace(plan, self.config["control_hz"])
+            self.trace = MotionTrace(plan, self.control_hz)
             self.trace.metadata["software"] = self.software
             self.trace.metadata["torque_feedback_note"] = TORQUE_FEEDBACK_NOTE
             self.trace.metadata["hardware"] = {
@@ -945,15 +966,29 @@ class Hardware:
                     "Arm moved during mode setup; capture the live pose and replan"
                 )
             monitor.initial(self.measured, self._check_abort)
-            # Queue measured positions with zero gains before each enable.
-            raw = self.to_motor_command_position(q)
+            alignment = plan_start_alignment(q, plan)
+            # Native geometry stays in the existing isolated worker. Check the
+            # full short alignment before any motor is enabled, including both
+            # bounded endpoints. Do not blend unchecked targets in the loop.
+            for u in np.linspace(0, 1, 17):
+                monitor.initial(q + (plan_start - q) * u, self._check_abort)
+            self._feedback()
+            if np.any(np.abs(np.array(self.actual) - q) > np.array([.001] * 6 + [.00005])):
+                raise RuntimeError("Arm moved during startup checks; replan from the current pose")
+            monitor.initial(self.measured, self._check_abort)
+            self.trace.metadata["startup_alignment"] = alignment
+            # Preload a hold at the checked live pose with the already verified
+            # profile gains. A zero-Kp enable lets a gravity-loaded joint sag
+            # before the old one-second gain ramp can support it.
+            initial_commands = self.position_commands(q, np.zeros(7))
             for i, motor in enumerate(self.motors):
                 self._check_abort()
-                motor.send_mit(float(raw[i]), 0, 0, 0, 0)
+                motor.send_mit(*initial_commands[i])
+                self._check_abort()
                 motor.enable()
-            period = 1 / self.config["control_hz"]
+            period = 1 / self.control_hz
             began = time.monotonic()
-            trajectory_began = began + 1.0
+            trajectory_began = began + alignment["duration"]
             trace_began = began
             tick = began
             self.phase = "running"
@@ -992,7 +1027,7 @@ class Hardware:
                         else:
                             previous = self.trace
                             self.trace_archive.append(previous)
-                            self.trace = MotionTrace(candidate, self.config["control_hz"])
+                            self.trace = MotionTrace(candidate, self.control_hz)
                             for key in ("hardware", "torque_feedback_note", "software"):
                                 self.trace.metadata[key] = previous.metadata[key]
                             plan = candidate
@@ -1003,18 +1038,19 @@ class Hardware:
                             hold_window = _HoldPositionWindow()
                             hold_check = {"settled": False, "reason": "new trajectory"}
                             self.phase = "running"
-                # Only the initial run ramps gains. Continuations preserve the
-                # held position command, gains, lease, watchdog and CAN owner.
+                # Only the initial run aligns the target. Holding gains stay at
+                # the commissioned values throughout startup and continuations.
                 elapsed = max(0.0, now - trajectory_began)
                 stages.append(("state_done", time.monotonic() - trace_began, thread_time()))
                 if self.run_deadline is not None and now >= self.run_deadline:
                     self.deadline_expired = True
                     target, velocity = last_target.copy(), np.zeros(7)
+                elif now < trajectory_began:
+                    target, velocity = sample_plan_state(alignment, now - began)
                 else:
                     target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
                 stages.append(("sample_done", time.monotonic() - trace_began, thread_time()))
-                ramp = min(1.0, now - began)
-                commands = self.position_commands(target, velocity, ramp)
+                commands = self.position_commands(target, velocity)
                 command_at = time.monotonic()
                 stages.append(("commands_ready", command_at - trace_began, thread_time()))
                 motor_sends = []
@@ -1036,7 +1072,7 @@ class Hardware:
                 row = {
                     "control_stages": stages,
                     "wall_time": now - trace_began, "trajectory_time": min(elapsed, plan["duration"]),
-                    "phase": ("ramp" if now < trajectory_began else "motion"
+                    "phase": ("alignment" if now < trajectory_began else "motion"
                               if elapsed < plan["duration"] and not self.deadline_expired else "settling"),
                     "desired_position": target.tolist(), "desired_velocity": velocity.tolist(),
                     "actual_position": measured.tolist(), "actual_velocity": list(self.actual_velocity),

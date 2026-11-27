@@ -28,6 +28,23 @@ def edge_valid(model, a, b):
     )
 
 
+def plan_start_alignment(start, plan):
+    """Small, bounded startup alignment; caller checks its line before enable.
+
+    Keep the commissioned holding gains and ease the target from the freshly
+    measured pose instead of releasing position support with a zero-gain ramp.
+    """
+    start, target = vector(start), vector(plan["start"])
+    if np.any(np.abs(target - start) > np.array([.035] * 6 + [.001])):
+        raise ValueError("Startup pose differs from the plan; replan from live feedback")
+    limits = motion_limits(min(plan.get("speed", 1), .6), min(plan.get("ramp", 1), .25))
+    duration, _, _ = edge_timing(target - start, limits, minimum_duration=1.)
+    return {"start": start.tolist(), "duration": duration, "interpolation": "septic",
+            "pieces": [{"start": 0., "end": duration, "q0": start.tolist(), "q1": target.tolist()}],
+            "limits": dict(zip(("velocity", "acceleration", "jerk"), [x.tolist() for x in limits]))}
+
+
+
 def route(model, start, goal, seed=7, timeout=5.0):
     for name, q in [("Start", start), ("Target", goal)]:
         hit = model.collision(q)
@@ -243,6 +260,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     speed = bounded(payload.get("speed", 0.5), 0.05, MAX_SPEED, "Speed")
     ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
     limits = motion_limits(speed, ramp)
+    plan_limits = list(limits)
     model = model or RobotModel(payload.get("obstacles", []))
     offset = tool_offset_vector(payload.get("tool_offset"))
 
@@ -265,6 +283,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         kind = step.get("kind", "move")
         if kind not in ("move", "wait", "gripper", "cartesian", "linear_xy"):
             raise ValueError("Unknown step type")
+        if "speed" in step and kind in ("wait", "gripper"):
+            raise ValueError("Step speed applies to arm movements only")
+        if "speed" in step and type(step["speed"]) not in (int, float):
+            raise ValueError("Step speed must be numeric")
+        step_speed = bounded(step.get("speed", speed), 0.05, MAX_SPEED, "Step speed")
+        step_limits = motion_limits(step_speed, ramp)
         is_cartesian = kind in ("cartesian", "linear_xy")
         began = clock
         cartesian_metrics = {}
@@ -331,9 +355,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     path.append(goal)
                     method += " + gripper"
             timed_pieces = []
-            minimum_duration = 0.25 / motion_time_scale(speed)
+            minimum_duration = 0.25 / motion_time_scale(step_speed)
             if is_cartesian:
-                piece, duration, path_derivative = build_cartesian_motion(path, limits, minimum_duration)
+                piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration)
                 start_xyz, start_rotation = desired(0)
                 end_xyz, end_rotation = desired(1)
                 # Bound progress between timed samples as well as joint travel.
@@ -352,7 +376,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             else:
                 for a, b in zip(path, path[1:]):
                     delta = np.abs(b - a)
-                    duration, limiting, peaks = edge_timing(delta, limits, minimum_duration=minimum_duration)
+                    # Finger actions retain global timing, including a finger
+                    # change appended to an arm pose. Never blend the two paths.
+                    finger_only = bool(delta[6] and not np.any(delta[:6]))
+                    edge_limits = limits if finger_only else step_limits
+                    edge_minimum = 0.25 / motion_time_scale(speed) if finger_only else minimum_duration
+                    duration, limiting, peaks = edge_timing(delta, edge_limits, minimum_duration=edge_minimum)
                     count = max(int(np.ceil(duration * 50)),
                                 int(np.ceil(np.max(delta / RESOLUTION) * PEAKS[0])))
                     timed_pieces.append(({
@@ -415,6 +444,11 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         }
         if cartesian_metrics:
             segment["cartesian"] = cartesian_metrics
+        if "speed" in step:
+            segment["speed"] = step_speed
+            segment["limits"] = dict(zip(("velocity", "acceleration", "jerk"),
+                                        [limit.tolist() for limit in step_limits]))
+            plan_limits = [np.maximum(a, b) for a, b in zip(plan_limits, step_limits)]
         segments.append(segment)
     plan = {
         "id": uuid.uuid4().hex,
@@ -426,7 +460,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         "speed": speed,
         "ramp": ramp,
         "limits": dict(zip(("velocity", "acceleration", "jerk"),
-                           [limit.tolist() for limit in limits])),
+                           [limit.tolist() for limit in plan_limits])),
         "peaks": {name: np.max([p.get("peaks", {}).get(name, [0] * 7)
                                 for p in pieces], axis=0).tolist()
                   for name in ("velocity", "acceleration", "jerk")},

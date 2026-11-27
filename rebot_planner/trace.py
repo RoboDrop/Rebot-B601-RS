@@ -1,23 +1,46 @@
 """Bounded in-memory diagnostics; no file I/O in the motor loop."""
 
-from collections import deque
 from copy import deepcopy
-import pickle
 import threading
+import math
 from time import monotonic, thread_time
 import numpy as np
 from .model import PROFILE
 
 
+# Fixed numeric storage keeps JSON/pickle work and retained Python object graphs
+# out of the control loop. Sequence IDs use int64, never floating point.
+_VECTOR_FIELDS = ("desired_position", "desired_velocity", "actual_position", "actual_velocity",
+    "raw_position", "temperatures_c", "tracking_error", "feedback_age", "torque_nm",
+    "feedback_received_time", "feedback_timestamp_uncertainty")
+_SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time", "command_interval",
+    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s")
+_STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
+           "commands_ready", "sends_done", "cycle_done", "trace_done")
+_PHASES = ("ramp", "alignment", "motion", "settling")
+_FIELDS = {**{k: (float, (7,)) for k in _VECTOR_FIELDS},
+           **{k: (float, ()) for k in _SCALAR_FIELDS},
+           **{k: (np.int64, (7,)) for k in ("feedback_sequence", "motor_states", "fault_codes")},
+           "skipped_ticks": (np.int64, ()), "control_overrun": (bool, ()),
+           "motor_commands": (float, (7, 5)), "motor_send_times": (float, (7, 2)),
+           "control_stages": (float, (len(_STAGES), 2)), "phase": (np.int8, ())}
+
+
 class MotionTrace:
-    def __init__(self, plan, control_hz, capacity=32000):
+    def __init__(self, plan, control_hz, capacity=None):
         self.lock = threading.Lock()
-        self.rows = deque(maxlen=capacity)
+        # Five-minute plan + <=15 s worst permitted startup alignment + settling.
+        self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20) * control_hz) + 1
+        self.columns = {key: np.empty((self.capacity, *shape), dtype=dtype)
+                        for key, (dtype, shape) in _FIELDS.items()}
+        self.present = {key: np.zeros(self.capacity, dtype=bool) for key in _FIELDS}
+        self.nulls = {key: np.zeros((self.capacity, *shape), dtype=bool)
+                      for key, (dtype, shape) in _FIELDS.items()}
         self.total = 0
         self.legacy_ramp_seconds = 0.
         self.metadata = {
             "schema": 2,
-            "storage_note": "Bounded trusted in-memory binary rows; decoded only for export. Avoids retaining nested GC-tracked containers in the control loop. Automatic garbage collection remains enabled.",
+            "storage_note": "Bounded preallocated numeric columns; row reconstruction and serialization only on export. No retained per-tick Python container graph; automatic garbage collection remains enabled.",
             "joint_profile": deepcopy(PROFILE),
             "plan_id": plan.get("id"), "speed": plan.get("speed"),
             "ramp": plan.get("ramp", 1), "duration": plan["duration"],
@@ -46,27 +69,65 @@ class MotionTrace:
         startup = self.metadata.get("startup_alignment", {}).get("duration", self.legacy_ramp_seconds)
         if row["wall_time"] > self.metadata["duration"] + startup + self.metadata["settling_seconds"]:
             return
-        # The payload comes only from our own control worker. Never load
-        # external pickle data. Keeping bytes instead of nested live lists
-        # prevents diagnostic retention from driving long cyclic-GC scans.
-        # This small atomic-value dict is itself untracked by cyclic GC.
-        stored = {"payload": pickle.dumps(row, protocol=5)}
+        if row.keys() - _FIELDS.keys():
+            raise ValueError("Unknown motion trace fields")
         with self.lock:
-            self.rows.append(stored)
+            index = self.total % self.capacity
+            for key, column in self.columns.items():
+                self.present[key][index] = key in row
+                self.nulls[key][index] = False
+                if key not in row:
+                    continue
+                value = row[key]
+                if key == "phase":
+                    column[index] = _PHASES.index(value)
+                elif key == "control_stages":
+                    column[index] = np.nan
+                    for name, wall, cpu in value:
+                        column[index, _STAGES.index(name)] = wall, cpu
+                elif value is None:
+                    self.nulls[key][index] = True
+                    column[index] = 0
+                elif key in ("feedback_sequence", "torque_nm"):
+                    self.nulls[key][index] = [v is None for v in value]
+                    column[index] = [0 if v is None else v for v in value]
+                else:
+                    column[index] = value
             self.total += 1
             if timing_origin is not None and row.get("control_stages"):
-                stored["trace_done_wall"] = (clock or monotonic)() - timing_origin
-                stored["trace_done_cpu"] = thread_time()
+                self.columns["control_stages"][index, -1] = (clock or monotonic)() - timing_origin, thread_time()
 
     def snapshot(self):
+        # Copy the bounded columns under lock; reconstruct/serialize after release.
         with self.lock:
-            packed = list(self.rows)
-            dropped = self.total - len(packed)
+            count = min(self.total, self.capacity)
+            indices = np.arange(self.total - count, self.total) % self.capacity
+            columns = {key: value[indices].copy() for key, value in self.columns.items()}
+            present = {key: value[indices].copy() for key, value in self.present.items()}
+            nulls = {key: value[indices].copy() for key, value in self.nulls.items()}
+            dropped = self.total - count
         rows = []
-        for stored in packed:
-            row = pickle.loads(stored["payload"])
-            if "trace_done_wall" in stored:
-                row["control_stages"].append(("trace_done", stored["trace_done_wall"], stored["trace_done_cpu"]))
+        for i in range(count):
+            row = {}
+            for key, column in columns.items():
+                if not present[key][i]:
+                    continue
+                value = column[i]
+                if key == "phase":
+                    value = _PHASES[value]
+                elif key == "control_stages":
+                    value = [(name, float(wall), float(cpu)) for name, (wall, cpu)
+                             in zip(_STAGES, value) if np.isfinite(wall)]
+                elif key in ("feedback_sequence", "torque_nm"):
+                    cast = int if key == "feedback_sequence" else float
+                    value = [None if missing else cast(v) for v, missing in zip(value, nulls[key][i])]
+                elif key in ("motor_commands", "motor_send_times"):
+                    value = [tuple(v) for v in value.tolist()]
+                elif np.all(nulls[key][i]):
+                    value = None
+                else:
+                    value = value.tolist()
+                row[key] = value
             rows.append(row)
         motion = [r for r in rows if r["phase"] == "motion"]
         summary = {"samples": len(rows), "motion_samples": len(motion),

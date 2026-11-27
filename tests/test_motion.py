@@ -5,7 +5,7 @@ import numpy as np
 
 from rebot_planner.model import HOME, LOWER, UPPER, ROOT
 from rebot_planner.motion import PEAKS, motion_limits, edge_timing, septic, derivatives
-from rebot_planner.planning import plan_sequence, sample_plan_derivatives
+from rebot_planner.planning import plan_sequence, plan_start_alignment, sample_plan_derivatives
 from rebot_planner.trace import MotionTrace
 
 
@@ -18,6 +18,30 @@ class ClearModel:
 
 
 class MotionTests(unittest.TestCase):
+    def test_start_alignment_stays_on_line_with_rest_endpoints_and_bounded_derivatives(self):
+        start = np.array(HOME)
+        target = start + np.array([.034, .02, .02, -.03, .01, .01, .0009])
+        for speed, ramp in ((.05, .1), (60, 1)):
+            plan = plan_start_alignment(start, {"start": target, "speed": speed, "ramp": ramp})
+            limits = motion_limits(min(speed, .6), min(ramp, .25))
+            self.assertGreaterEqual(plan["duration"], 1)
+            for t, q in ((0, start), (plan["duration"], target)):
+                state = sample_plan_derivatives(plan, t)
+                np.testing.assert_allclose(state[0], q, atol=1e-14)
+                np.testing.assert_allclose(state[1:], 0, atol=1e-14)
+            for t in np.linspace(0, plan["duration"], 101):
+                q, *derivatives = sample_plan_derivatives(plan, t)
+                self.assertTrue(np.all(q >= np.minimum(start, target) - 1e-12))
+                self.assertTrue(np.all(q <= np.maximum(start, target) + 1e-12))
+                for derivative, limit in zip(derivatives, limits):
+                    self.assertTrue(np.all(np.abs(derivative) <= limit + 1e-12))
+        target[0] = start[0] + .036
+        with self.assertRaisesRegex(ValueError, "Startup pose differs"):
+            plan_start_alignment(start, {"start": target})
+        target[0] = LOWER[0] - .001
+        with self.assertRaises(ValueError):
+            plan_start_alignment(start, {"start": target})
+
     def test_extrema_and_derivatives_independently(self):
         # Differentiate the polynomial coefficients, independent of the runtime formulas.
         p = np.polynomial.Polynomial([0, 0, 0, 0, 35, -84, 70, -20])
@@ -32,7 +56,7 @@ class MotionTests(unittest.TestCase):
 
     def test_random_edges_all_speeds_and_ramps_obey_continuous_limits(self):
         rng = np.random.default_rng(40)
-        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20):
+        for speed in (0.05, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20, 60):
             for ramp in (0.1, 0.25, 0.5, 1):
                 limits = motion_limits(speed, ramp)
                 for _ in range(12):
@@ -76,14 +100,14 @@ class MotionTests(unittest.TestCase):
         np.testing.assert_array_equal(motion_limits(20)[1], motion_limits(10)[1] * 4)
         np.testing.assert_array_equal(motion_limits(20)[2], motion_limits(10)[2] * 8)
         self.assertEqual(motion_limits(20)[0][6], 0.02)
-        for bad in (0, 20.01, float("nan"), float("inf")):
+        for bad in (0, 60.01, float("nan"), float("inf")):
             with self.assertRaises(ValueError):
                 motion_limits(bad)
         for bad in (0, 1.01, float("nan")):
             with self.assertRaises(ValueError):
                 motion_limits(1, bad)
 
-    def test_new_maximum_halves_all_moves_but_preserves_waits(self):
+    def test_new_maximum_triples_speed_but_preserves_waits(self):
         for ramp in (1, .5, .25):
             target = list(HOME)
             target[0] += .5
@@ -95,16 +119,66 @@ class MotionTests(unittest.TestCase):
                      {"kind": "wait", "seconds": 2},
                      {"kind": "move", "q": tiny}]
             old, new = [plan_sequence({"start": HOME, "speed": speed,
-                        "ramp": ramp, "steps": steps}, ClearModel()) for speed in (10, 20)]
+                        "ramp": ramp, "steps": steps}, ClearModel()) for speed in (20, 60)]
             self.assertEqual(len(old['pieces']), len(new['pieces']))
             for before, after in zip(old['pieces'], new['pieces']):
                 stationary = before['q0'] == before['q1']
-                factor = 1 if stationary else .5
+                factor = 1 if stationary else 1 / 3
                 self.assertAlmostEqual(after['end'] - after['start'],
                                        (before['end'] - before['start']) * factor)
                 np.testing.assert_array_equal(before['q0'], after['q0'])
                 np.testing.assert_array_equal(before['q1'], after['q1'])
-            self.assertAlmostEqual(new['duration'] - 2, (old['duration'] - 2) / 2)
+            self.assertAlmostEqual(new['duration'] - 2, (old['duration'] - 2) / 3)
+
+    def test_step_speed_isolates_arm_timing_preserves_wait_and_fingers(self):
+        from copy import deepcopy
+        target = list(HOME)
+        target[0] += .4
+        target[6] = .04
+        payload = {"start": HOME, "speed": 57.25, "ramp": .25, "steps": [
+            {"kind": "move", "q": target}, {"kind": "wait", "seconds": 2},
+            {"kind": "gripper", "opening": .01}, {"kind": "move", "q": HOME}]}
+        baseline = plan_sequence(payload, ClearModel())
+        explicit = deepcopy(payload)
+        explicit["steps"][0]["speed"] = payload["speed"]
+        legacy = plan_sequence(explicit, ClearModel())
+        self.assertEqual(baseline["pieces"], legacy["pieces"])
+        explicit["steps"][0]["speed"] /= 2
+        slower = plan_sequence(explicit, ClearModel())
+        for i, (a, b) in enumerate(zip(baseline["pieces"], slower["pieces"])):
+            factor = 2 if i == 0 else 1
+            self.assertAlmostEqual(b["end"]-b["start"], factor*(a["end"]-a["start"]))
+            self.assertEqual(a["q0"], b["q0"])
+            self.assertEqual(a["q1"], b["q1"])
+            for u in np.linspace(0.01, .99, 31):
+                aa = sample_plan_derivatives(baseline, a["start"]+u*(a["end"]-a["start"]))
+                bb = sample_plan_derivatives(slower, b["start"]+u*(b["end"]-b["start"]))
+                for order in range(4):
+                    np.testing.assert_allclose(bb[order], aa[order]/factor**order, atol=1e-10)
+        for invalid in (0, 60.01, None, float("nan"), True, "20"):
+            explicit["steps"][0]["speed"] = invalid
+            with self.assertRaises(ValueError):
+                plan_sequence(explicit, ClearModel())
+        for kind in ("wait", "gripper"):
+            with self.assertRaisesRegex(ValueError, "arm movements"):
+                plan_sequence({**payload, "steps": [{"kind": kind, "speed": 20}]}, ClearModel())
+
+    def test_trace_retains_maximum_run_and_settling_at_both_rates(self):
+        # Worst allowed start delta at the lowest speed/ramp bounds startup.
+        target = np.array(HOME) + np.array([.034999]*6+[.000999])
+        target[6] = HOME[6]+.000999
+        alignment = plan_start_alignment(HOME, {"start": target.tolist(), "speed": .05, "ramp": .1})
+        self.assertLess(alignment["duration"], 15)
+        for hz in (50, 100):
+            trace = MotionTrace({"duration": 300}, hz)
+            trace.metadata["startup_alignment"] = alignment
+            end = 300 + alignment["duration"] + 5
+            for tick in range(int(end*hz)+1):
+                trace.append({"wall_time": tick/hz, "phase": "settling"})
+            snap = trace.snapshot()
+            self.assertEqual(snap["summary"]["dropped_samples"], 0)
+            self.assertEqual(snap["samples"][0]["wall_time"], 0)
+            self.assertGreaterEqual(snap["samples"][-1]["wall_time"], end-1/hz)
 
     def test_zero_length_and_tiny_moves_have_exact_endpoints(self):
         for distance in (0, 1e-12, 1e-5):
@@ -119,7 +193,7 @@ class MotionTests(unittest.TestCase):
         target[0] = -0.7
         target[6] = 0.04
         plan = plan_sequence({"start": HOME, "speed": 3, "steps": [
-            {"q": target}, {"kind": "wait", "seconds": 0.3}, {"q": HOME},
+            {"q": target, "speed": 1.5}, {"kind": "wait", "seconds": 0.3}, {"q": HOME},
         ]}, ClearModel())
         times = list(np.linspace(-1, plan["duration"] + 1, 101))
         code = "import {sample} from './web/src/document.js'; let s=''; for await (const c of process.stdin) s+=c; const {plan,times}=JSON.parse(s); console.log(JSON.stringify(times.map(t=>sample(plan,t))));"
