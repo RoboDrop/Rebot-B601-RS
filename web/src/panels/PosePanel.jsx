@@ -7,6 +7,7 @@ export default function PosePanel({
 }) {
   const [poseName, setPoseName] = useState("New pose");
   const [renaming, setRenaming] = useState(null);
+  const teaching = hardware.teaching === true && ["teaching", "support_hold"].includes(hardware.phase);
   let captureReason = "";
   try { capturedRobotPose(hardware, doc.tool); }
   catch (error) { captureReason = error.message; }
@@ -26,19 +27,21 @@ export default function PosePanel({
             aria-label="Pose name"
             placeholder="Name this pose"
             maxLength="80"
-            disabled={locked}
+            disabled={locked && !teaching}
             value={poseName}
             onChange={(e) => setPoseName(e.target.value)}
           />
           <button
             className="accent"
-            disabled={locked || !online || Boolean(captureReason) || !poseName.trim() || doc.poses.length >= 200}
+            disabled={(locked && !teaching) || !online || Boolean(captureReason) || !poseName.trim() || doc.poses.length >= 200}
             title={captureReason || "Read fresh motor positions and save them to the pose library. No motion is commanded."}
             onClick={() => captureRobotPose(poseName)}>
             ⌖ Save robot pose
           </button>
           <small className="capture-help">{!online ? "Motion Studio must be online to read the robot." : captureReason ||
-            "Position the supported arm by hand with motors off, then save. This does not move the robot."}</small>
+            (hardware.phase === "support_hold" && teaching ? "Motors are holding. Save this pose, then Resume gravity mode to teach the next one." :
+            teaching ? "Guide slowly, pause your hand, then save the measured pose." :
+            "Position the supported arm by hand with motors off, then save. This does not move the robot.")}</small>
           <button
             className="save-editor-pose"
             disabled={locked || !poseName.trim() || doc.poses.length >= 200}

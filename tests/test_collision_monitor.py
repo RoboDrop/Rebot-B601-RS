@@ -76,7 +76,15 @@ class CollisionMonitorTests(unittest.TestCase):
                 return False
 
         monitor = CollisionMonitor.__new__(CollisionMonitor)
+        monitor.disabled = False
         monitor.process, monitor.pipe = Process(), Pipe()
         monitor.pending_since = time.monotonic() - 0.3
         with self.assertRaisesRegex(RuntimeError, "250 ms"):
             monitor.check(HOME)
+
+    def test_jog_without_gravity_does_not_start_collision_worker(self):
+        monitor=CollisionMonitor([],lambda:None,check_collisions=False)
+        self.addCleanup(monitor.close)
+        self.assertFalse(hasattr(monitor,'process'))
+        monitor.initial(HOME,lambda:None)
+        monitor.check(HOME)

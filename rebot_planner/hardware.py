@@ -22,7 +22,8 @@ from time import thread_time
 
 import numpy as np
 
-from .collision_monitor import CollisionMonitor
+from .collision_monitor import CollisionMonitor, GravityPoseLag
+from .jog_stream import JogStream
 from .command_limits import motor_position_window
 from .model import LOWER, ROOT, UPPER, PROFILE, bounded, vector, validate_limits, tool_name, TOOLS
 from .motion import MAX_VELOCITY
@@ -30,6 +31,11 @@ from .planning import plan_start_alignment, sample_plan_state
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
+from .gravity import load_profile, identity as gravity_identity, EndpointAccuracy, TeachingTransition
+
+
+class SupportPause(RuntimeError):
+    """Recoverable software stop: retain power; never attempt an automatic route."""
 
 
 TORQUE_FEEDBACK_NOTE = "Reported motor output torque estimate in N·m. Jaw force is unmeasured."
@@ -116,7 +122,7 @@ def wait_control_deadline(abort, deadline, clock=None):
 
 class Hardware:
     def __init__(
-        self, config_path=None, allow_execution=False, controller_factory=None
+        self, config_path=None, allow_execution=False, controller_factory=None, *, gravity_profile_path=None
     ):
         self.config = json.loads(config_path.read_text()) if config_path else None
         self.tool = tool_name((self.config or {}).get("tool", "gripper"))
@@ -128,6 +134,16 @@ class Hardware:
         self.controller = None
         self.motors = []
         self.abort = threading.Event()
+        self.support_pause = threading.Event()
+        self.support_reason = ''
+        self.gravity_profile_path = gravity_profile_path
+        self.gravity_profile, self.gravity_status = load_profile(gravity_profile_path, self.config)
+        self.support_enabled = False
+        self.teaching_session = False
+        self.jog_session = False
+        self.jog_generation = 0
+        self.jog_stream = None
+        self.gravity_effort = np.zeros(6)
         self.lock = threading.RLock()
         self.worker = None
         self.stop_lock = threading.RLock()
@@ -156,6 +172,7 @@ class Hardware:
         self.parameters = []
         self.actual_velocity = None
         self.trace = None
+        self.playback_accuracy = None
         self.survey = None
         self.record_stop = threading.Event()
         self.recording_active = False
@@ -164,6 +181,7 @@ class Hardware:
         self.bus_lock = None
         self.transition_lock = threading.Lock()
         self.pending_plan = None
+        self.pending_teaching_resume = None
         self.active_plan_id = None
         self.hold_generation = 0
         self.hold_target = None
@@ -176,7 +194,7 @@ class Hardware:
         # File reads and hashes belong to construction, never to the motor loop.
         self.software = {
             "source_sha256": {name: hashlib.sha256((ROOT / "rebot_planner" / name).read_bytes()).hexdigest()
-                              for name in ("hardware.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "trace.py", "command_limits.py", "model.py")},
+                              for name in ("hardware.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py")},
             "joint_profile_sha256": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
             "tool_assets_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in sorted((ROOT / "public/robot/tools/wingman").iterdir()) if p.suffix in (".stl", ".urdf", ".json")},
@@ -227,6 +245,7 @@ class Hardware:
                 self.setup_fingerprint = joint_recording.fingerprint(config)
                 self.software = {**self.software, "hardware_config_sha256": hashlib.sha256(self.config_path.read_bytes()).hexdigest()}
             self.tool = tool
+            self.gravity_profile, self.gravity_status = load_profile(self.gravity_profile_path, self.config or {'tool': tool})
             self.recording_draft = None
             self.setup_generation += 1
             self.actual = self.measured = self.raw = self.actual_velocity = None
@@ -244,12 +263,30 @@ class Hardware:
         current_ages = ([age + sample_elapsed for age in self.feedback_ages]
                         if sample_elapsed is not None else [])
         feedback_valid = bool(len(current_ages) == self.motor_count and max(current_ages) <= 0.3)
+        teaching_capture_ready = bool(self.phase in ('teaching', 'support_hold')
+            and self.teaching_session and self.support_enabled and feedback_valid
+            and max(current_ages, default=1) <= .1 and self.motor_states == [2] * self.motor_count
+            and not self.error and not self.abort.is_set() and not self.disconnect_requested
+            and self.hold_position_check.get('settled'))
         return {
             "configured": bool(self.config),
             "tool": self.tool, "motor_count": self.motor_count,
             "tool_name": TOOLS[self.tool]["name"],
             "software": self.software,
             "control_hz": self.control_hz,
+            "gravity": {**self.gravity_status, "active": self.support_enabled,
+                        "effort_nm": self.gravity_effort.tolist()},
+            "teaching": self.teaching_session,
+            "jog": self.jog_session,
+            "jog_protocol": 3,
+            "jog_generation": self.jog_generation,
+            "jog_stream": self.jog_stream.status() if self.jog_stream else None,
+            "playback_accuracy": deepcopy(self.playback_accuracy),
+            "support_reason": self.support_reason,
+            "teaching_capture_ready": teaching_capture_ready,
+            "teaching_resume_ready": bool(teaching_capture_ready and self.phase == 'support_hold'
+                and self.pending_teaching_resume is None
+                and time.monotonic() - self.last_heartbeat <= 2.),
             "configured_control_hz": (self.config or {}).get("control_hz", 50),
             "loaded_profile": {key: deepcopy(self.config.get(key)) for key in
                 ("tool", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
@@ -359,13 +396,43 @@ class Hardware:
         # Offsets calibrate position only; signs and units also apply to speed.
         return (raw * self.config["model_sign"])[:self.motor_count]
 
-    def position_commands(self, target, velocity, ramp=1.0):
+    def position_commands(self, target, velocity, ramp=1.0, *, gravity=None, damping=None, stiffness=None):
         """Convert a checked model target into commands for installed motors."""
         raw, speed = self.to_motor_command_position(target), self.to_motor_velocity(velocity)
         return [(float(raw[i]), float(speed[i]),
-                 self.config["kp"][i] * ramp,
-                 self.config["kd"][i], 0.)
+                 float(stiffness[i]) if stiffness is not None else self.config["kp"][i] * ramp,
+                 float(damping[i]) if damping is not None else self.config["kd"][i],
+                 float(gravity[i] * self.config['model_sign'][i]) if gravity is not None else 0.)
                 for i in range(self.motor_count)]
+
+    def _gravity_update(self, monitor, measured, dt=None):
+        try:
+            effort = monitor.gravity_effort(measured)
+        except GravityPoseLag as exc:
+            raise SupportPause(str(exc) + '; powered hold requested') from exc
+        if np.any(np.abs(effort) > self.gravity_profile['max_effort_nm']):
+            raise SupportPause('Gravity effort exceeds the support envelope')
+        if dt is not None:
+            change = np.asarray(self.gravity_profile['effort_slew_nm_s']) * dt
+            effort = self.gravity_effort + np.clip(effort - self.gravity_effort, -change, change)
+        self.gravity_effort = effort
+        return effort
+
+    def teach(self, obstacles):
+        if not self.allow_execution:
+            raise ValueError('Physical execution is disabled')
+        if not self.gravity_status['ready'] or self.tool != 'wingman':
+            raise ValueError(self.gravity_status['reason'] or 'Wingman load data is missing')
+        state = self.read()
+        if state['phase'] != 'ready' or state['motor_states'] != [0] * 6:
+            raise ValueError('Start teaching only with supported, disabled motors')
+        q = list(state['measured'])
+        duration = self.gravity_profile['teaching_seconds']
+        plan = {'id': secrets.token_hex(16), 'tool': self.tool, 'teaching': True,
+                'start': q, 'duration': duration, 'speed': .05, 'ramp': .25,
+                'interpolation': 'septic', 'obstacles': deepcopy(obstacles), 'segments': [],
+                'pieces': [{'start': 0., 'end': duration, 'q0': q, 'q1': q}]}
+        return self.execute(plan)
 
     def to_motor_command_position(self, target):
         raw = self.to_motor(target)
@@ -834,13 +901,37 @@ class Hardware:
         self.last_heartbeat = time.monotonic()
         return self.status()
 
+    def _check_teaching_resume(self, lease, generation):
+        if not self.lease or not secrets.compare_digest(lease or '', self.lease):
+            raise ValueError('Resume belongs to a different teaching session')
+        state = self.status()
+        if (self.phase != 'support_hold' or not state['teaching_capture_ready']
+                or not self.worker or not self.worker.is_alive()
+                or time.monotonic() - self.last_heartbeat > 2.):
+            raise ValueError('Wait for a stable teaching hold and a live browser connection before resuming')
+        if type(generation) is not int or generation != self.hold_generation:
+            raise ValueError('Teaching hold changed; retry from the current held pose')
+
+    def resume_teaching(self, lease, generation):
+        """Queue an explicit transition on the existing worker, without cycling torque."""
+        if self.gravity_status.get('installation_sha256') != gravity_identity(self.config):
+            raise ValueError('Gravity model or hardware configuration changed; restart the controller to reload it')
+        with self.transition_lock:
+            self._check_teaching_resume(lease, generation)
+            if self.pending_teaching_resume is not None:
+                raise ValueError('Gravity mode is already resuming')
+            self.pending_teaching_resume = (lease, generation)
+            return self.status()
+
     def held_state(self, lease):
         """Read a healthy hold without competing with the worker for CAN I/O."""
+        if self.support_enabled and not self.jog_session:
+            raise ValueError('Release supported control before planning another run')
         with self.transition_lock:
             if not self.lease or not secrets.compare_digest(lease or "", self.lease):
                 raise ValueError("Held planning belongs to a different execution session")
             state = self.status()
-            if (self.abort.is_set() or not self.worker or not self.worker.is_alive()
+            if (self.abort.is_set() or self.support_pause.is_set() or not self.worker or not self.worker.is_alive()
                     or not state["hold_settled"] or state["motor_states"] != [2] * self.motor_count
                     or state["pose_warning"] or state["error"]
                     or state["hold_target"] is None):
@@ -858,6 +949,10 @@ class Hardware:
     def continue_plan(self, plan, lease):
         """Queue a checked plan; only the existing CAN worker may apply it."""
         self._check_plan_tool(plan)
+        if self.jog_session or plan.get('jog'):
+            raise ValueError('Controller jogging uses continuous input; reload Motion Studio')
+        if self.support_enabled:
+            raise ValueError('Release supported control before starting another checked sequence')
         state = self.held_state(lease)
         if plan.get("simulation_only"):
             raise ValueError("Only ordinary physical plans can continue a hold")
@@ -879,11 +974,37 @@ class Hardware:
             self.continuation_error = ""
             return self.status()
 
+    def jog_input(self, lease, direction, speed, sequence):
+        if not self.jog_session or not self.lease or not secrets.compare_digest(lease or '', self.lease):
+            raise ValueError('Jogging belongs to a different execution session')
+        if (self.abort.is_set() or self.support_pause.is_set() or self.phase not in ('running', 'holding')
+                or self.jog_stream is None):
+            raise ValueError('Wait for a healthy active jogging session')
+        self.jog_stream.update(direction, speed, sequence)
+        return self.status()
+
+    def cancel_jog(self, lease, sequence):
+        """Invalidate queued continuations and request a checked smooth stop."""
+        with self.transition_lock:
+            if not self.jog_session or not self.lease or not secrets.compare_digest(lease or '', self.lease):
+                raise ValueError('Jogging belongs to a different execution session')
+            self.jog_generation += 1
+            self.pending_plan = None
+            if self.jog_stream:
+                self.jog_stream.update({}, .3, sequence)
+            return self.status()
+
     def execute(self, plan, max_run_seconds=None):
         with self.lock:
             if self.disconnect_requested:
                 raise ValueError("Disconnect is still finishing; wait before reconnecting")
             self._check_plan_tool(plan)
+            if self.gravity_status['configured'] and not self.gravity_status['ready']:
+                raise ValueError(self.gravity_status['reason'])
+            if self.gravity_status['ready'] and self.tool != 'wingman':
+                raise ValueError('Loaded gravity profile does not match installed tool')
+            if self.gravity_status['ready'] and self.gravity_status['installation_sha256'] != gravity_identity(self.config):
+                raise ValueError('Gravity model or hardware configuration changed; restart the controller to reload it')
             if max_run_seconds is not None:
                 if (type(max_run_seconds) not in (int, float)
                         or not math.isfinite(max_run_seconds) or not 1 <= max_run_seconds <= 1800):
@@ -904,7 +1025,16 @@ class Hardware:
                 raise ValueError("A physical run is already active")
             # Clear a previous stop before any setup/model/preflight work. A Stop
             # arriving during that work must remain set through motor enable.
+            jog_setup = self.setup_generation
+            if plan.get('jog') and plan.get('jog_setup_generation') != jog_setup:
+                raise ValueError('Jog preparation expired; start jogging again')
             self.abort.clear()
+            if plan.get('jog') and self.setup_generation != jog_setup:
+                self.abort.set()
+                raise ValueError('Stopped during jog preparation')
+            self.support_pause.clear()
+            self.pending_teaching_resume = None
+            self.support_reason = ''
             self.setup_generation += 1
             self.recording_draft = None
             self.read()
@@ -926,6 +1056,7 @@ class Hardware:
             self.error = ""
             self.last_fault = None
             self.elapsed = 0.0
+            self.playback_accuracy = None
             self.pending_plan = None
             self.active_plan_id = plan.get("id")
             self.hold_generation += 1
@@ -937,8 +1068,10 @@ class Hardware:
             self.active_obstacles = deepcopy(plan.get("obstacles", []))
             self.continuation_error = ""
             self.trace_archive.clear()
+            plan = {**plan, 'gravity_compensation': bool(self.gravity_status['ready'])}
             self.trace = MotionTrace(plan, self.control_hz)
             self.trace.metadata["software"] = self.software
+            self.trace.metadata['gravity'] = deepcopy(self.gravity_status)
             self.trace.metadata["torque_feedback_note"] = TORQUE_FEEDBACK_NOTE
             self.trace.metadata["hardware"] = {
                 key: self.config.get(key) for key in
@@ -946,6 +1079,11 @@ class Hardware:
                  "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c")
             }
             self.phase = "preparing"
+            self.support_enabled = bool(self.gravity_status['ready'])
+            self.teaching_session = bool(plan.get('teaching'))
+            self.jog_session = bool(plan.get('jog'))
+            self.jog_generation += 1
+            self._teaching_previous = None
             self.worker = threading.Thread(
                 target=self._run, args=(plan,), daemon=True, name="rebot-execution"
             )
@@ -955,7 +1093,11 @@ class Hardware:
     def _check_abort(self):
         if self.abort.is_set():
             raise InterruptedError("Stopped by operator")
+        if self.support_enabled and self.support_pause.is_set():
+            raise SupportPause('Stopped by operator; powered hold requested')
         if time.monotonic() - self.last_heartbeat > 2.0:
+            if self.support_enabled:
+                raise SupportPause('Browser heartbeat lost; powered hold requested')
             raise InterruptedError("Browser heartbeat lost")
 
     def start_recording(self):
@@ -1169,11 +1311,21 @@ class Hardware:
 
         monitor = None
         last_target = None
+        enabled = False
+        accuracy = None
+        teaching_transition = None
+        jog_stream = None
+        jog_stopped = True
         hold_window = _HoldPositionWindow(self.motor_count)
         tolerance = np.array([0.035] * 6 + [0.001])
         plan_start = np.asarray(plan["start"])
         try:
-            monitor = CollisionMonitor(plan.get("obstacles", []), self._check_abort, tool=self.tool)
+            if self.support_enabled and not self.teaching_session and not self.jog_session:
+                accuracy = EndpointAccuracy(plan, self.gravity_profile)
+            options = {'gravity_profile': self.gravity_profile} if self.support_enabled else {}
+            if self.jog_session:
+                options['check_collisions'] = False
+            monitor = CollisionMonitor(plan.get("obstacles", []), self._check_abort, tool=self.tool, **options)
             # RobStride request_feedback() is a no-op. Explicit mechPos reads
             # prove all IDs respond; active-report timestamps prove live status.
             for motor in self.motors:
@@ -1213,11 +1365,22 @@ class Hardware:
                 )
             monitor.initial(self.measured, self._check_abort)
             alignment = plan_start_alignment(q, plan)
+            if self.jog_session:
+                # Start from fresh measured angles; never move back to a cached
+                # preparation pose before accepting controller input.
+                plan_start = q.copy()
+                alignment = {**alignment, 'duration': 0., 'pieces': []}
+            if self.teaching_session:
+                # Teaching starts at the checked live pose; no playback alignment
+                # or fixed-Home settling gate precedes Seeed's gain transition.
+                alignment = {**alignment, 'duration': 0., 'pieces': []}
+                teaching_transition = TeachingTransition(q, self.config, self.gravity_profile)
             # Native geometry stays in the existing isolated worker. Check the
             # full short alignment before any motor is enabled, including both
             # bounded endpoints. Do not blend unchecked targets in the loop.
-            for u in np.linspace(0, 1, 17):
-                monitor.initial(q + (plan_start - q) * u, self._check_abort)
+            if not self.jog_session:
+                for u in np.linspace(0, 1, 17):
+                    monitor.initial(q + (plan_start - q) * u, self._check_abort)
             self._feedback()
             if np.any(np.abs(np.array(self.actual) - q) > np.array([.001] * 6 + [.00005])):
                 raise RuntimeError("Arm moved during startup checks; replan from the current pose")
@@ -1226,12 +1389,30 @@ class Hardware:
             # Preload a hold at the checked live pose with the already verified
             # profile gains. A zero-Kp enable lets a gravity-loaded joint sag
             # before the old one-second gain ramp can support it.
-            initial_commands = self.position_commands(q, np.zeros(7))
+            if self.support_enabled:
+                self._gravity_update(monitor, self.measured)
+                if any(type(s) is not int for s in self.feedback_sequence):
+                    raise RuntimeError('Gravity support requires sequenced encoder feedback')
+                if self.teaching_session:
+                    self._check_teaching_feedback()
+            if self.jog_session:
+                jog_stream = JogStream(plan_start, self.tool, plan.get('obstacles', []), self._check_abort)
+                self.jog_stream = jog_stream
+                self._check_abort()
+                self._feedback()
+                if np.any(np.abs(np.asarray(self.actual) - q) > np.array([.001] * 6 + [.00005])):
+                    raise RuntimeError('Arm moved during jog setup; start jogging again')
+                monitor.initial(self.measured, self._check_abort)
+                if self.support_enabled:
+                    self._gravity_update(monitor, self.measured)
+            initial_commands = self.position_commands(q, np.zeros(7),
+                gravity=self.gravity_effort if self.support_enabled else None)
             for i, motor in enumerate(self.motors):
                 self._check_abort()
                 motor.send_mit(*initial_commands[i])
                 self._check_abort()
                 motor.enable()
+            enabled = True
             period = 1 / self.control_hz
             began = time.monotonic()
             trajectory_began = began + alignment["duration"]
@@ -1241,136 +1422,185 @@ class Hardware:
             last_target = q
             last_command_at = None
             while True:
-                self._check_abort()
-                now = time.monotonic()
-                stages = [("loop_start", now - trace_began, thread_time())]
-                if now - tick > 0.15:
-                    raise RuntimeError("Control loop overrun")
-                self._feedback(last_target)
-                stages.append(("feedback_done", time.monotonic() - trace_began, thread_time()))
-                if now - began > 0.15 and any(s != 2 for s in self.motor_states):
-                    raise RuntimeError("A motor left run mode unexpectedly")
-                measured = np.array(self.measured)
-                monitor.check(measured)
-                stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
-                hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
-                                                measured, self.feedback_sample_at)
-                with self.transition_lock:
-                    pending, self.pending_plan = self.pending_plan, None
-                    if pending is not None:
-                        candidate, owner = pending
-                        if (self.abort.is_set() or owner != self.lease or self.phase != "holding"
-                                or not self.status()["hold_settled"]
-                                or not hold_check["settled"]
-                                or candidate.get("hold_generation") != self.hold_generation
-                                or not np.array_equal(candidate["start"], last_target)
-                                or np.any(np.abs(measured - last_target)
-                                          > TRACKING_TOLERANCE)
-                                or candidate.get("obstacles", []) != self.active_obstacles
-                                or self.deadline_expired or (self.run_deadline is not None
-                                                            and now >= self.run_deadline)):
-                            self.continuation_error = "Held pose or run changed before continuation; replan"
-                        else:
-                            previous = self.trace
-                            self.trace_archive.append(previous)
-                            self.trace = MotionTrace(candidate, self.control_hz)
-                            for key in ("hardware", "torque_feedback_note", "software"):
-                                self.trace.metadata[key] = previous.metadata[key]
-                            plan = candidate
-                            trajectory_began = trace_began = now
-                            self.active_plan_id = plan.get("id")
-                            self.hold_generation += 1
-                            self.hold_target = None
-                            hold_window = _HoldPositionWindow(self.motor_count)
-                            hold_check = {"settled": False, "reason": "new trajectory"}
-                            self.phase = "running"
-                # Only the initial run aligns the target. Holding gains stay at
-                # the commissioned values throughout startup and continuations.
-                elapsed = max(0.0, now - trajectory_began)
-                stages.append(("state_done", time.monotonic() - trace_began, thread_time()))
-                if self.run_deadline is not None and now >= self.run_deadline:
-                    self.deadline_expired = True
-                    target, velocity = last_target.copy(), np.zeros(7)
-                elif now < trajectory_began:
-                    target, velocity = sample_plan_state(alignment, now - began)
-                else:
-                    target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
-                stages.append(("sample_done", time.monotonic() - trace_began, thread_time()))
-                commands = self.position_commands(target, velocity)
-                command_at = time.monotonic()
-                stages.append(("commands_ready", command_at - trace_began, thread_time()))
-                motor_sends = []
-                for i, motor in enumerate(self.motors):
-                    self._check_abort()
-                    send_start = time.monotonic()
-                    try:
-                        motor.send_mit(*commands[i])
-                    except Exception:
-                        self.trace.metadata["failed_send"] = {
-                            "joint": i + 1, "command": commands[i],
-                            "start": send_start - trace_began, "end": time.monotonic() - trace_began,
-                            "completed_sends": motor_sends, "commands": commands,
-                        }
-                        raise
-                    motor_sends.append((send_start - trace_began, time.monotonic() - trace_began))
-                sent_at = time.monotonic()
-                stages.append(("sends_done", sent_at - trace_began, thread_time()))
-                row = {
-                    "control_stages": stages,
-                    "wall_time": now - trace_began, "trajectory_time": min(elapsed, plan["duration"]),
-                    "phase": ("alignment" if now < trajectory_began else "motion"
-                              if elapsed < plan["duration"] and not self.deadline_expired else "settling"),
-                    "desired_position": target.tolist(), "desired_velocity": velocity.tolist(),
-                    "actual_position": measured.tolist(), "actual_velocity": list(self.actual_velocity),
-                    "raw_position": list(self.raw),
-                    "temperatures_c": list(self.temperatures),
-                    "motor_states": list(self.motor_states),
-                    # _feedback rejects any nonzero fault before commanding.
-                    "fault_codes": [0] * self.motor_count,
-                    "tracking_error": (measured - last_target).tolist(),
-                    "feedback_age": list(self.feedback_ages),
-                    "torque_nm": list(self.torque_nm),
-                    "feedback_sequence": list(self.feedback_sequence),
-                    "feedback_received_time": [at - trace_began for at in self.feedback_received_at],
-                    "feedback_timestamp_uncertainty": list(self.feedback_timestamp_uncertainty),
-                    "sample_time": now - trace_began,
-                    "command_time": command_at - trace_began,
-                    "motor_commands": commands,
-                    "motor_send_times": motor_sends,
-                    "command_interval": command_at - last_command_at if last_command_at is not None else None,
-                    "command_latency": command_at - now,
-                    "send_duration": sent_at - command_at,
-                    "deadline_lateness": max(0, now - tick),
-                }
-                last_command_at = command_at
-                last_target = target
-                self.elapsed = min(elapsed, plan["duration"])
-                with self.transition_lock:
-                    if elapsed >= plan["duration"] or self.deadline_expired:
-                        self.phase = "holding"
-                        self.hold_target = target.tolist()
-                        if np.any(np.abs(measured - target) > TRACKING_TOLERANCE):
-                            hold_check = {**hold_check, "settled": False, "reason": "tracking error exceeds existing motion limit"}
-                        hold_check = {**hold_check, "target_error_rad_m": (measured-target).tolist(),
-                                      "target_reached": bool(np.all(np.abs(measured-target) <= HOLD_TARGET_TOLERANCE))}
-                        self.hold_position_check = hold_check
-                    else:
-                        self.hold_position_check = {"settled": False, "reason": "trajectory active"}
-                finished_at = time.monotonic()
-                stages.append(("cycle_done", finished_at - trace_began, thread_time()))
                 try:
-                    next_tick = next_control_tick(tick, finished_at, period)
-                except RuntimeError:
-                    row.update(control_overrun=True, cycle_elapsed_s=finished_at - tick, skipped_ticks=0)
-                    # Also keep the fault sample when the normal trace window
-                    # has ended during a long final hold.
-                    self.trace.metadata["overrun_sample"] = row
-                    self.trace.append(row)
-                    raise
-                row["skipped_ticks"] = max(0, round((next_tick - tick) / period) - 1)
-                self.trace.append(row, timing_origin=trace_began, clock=time.monotonic)
-                tick = next_tick
-                wait_control_deadline(self.abort, tick)
+                    self._check_abort()
+                    now = time.monotonic()
+                    stages = [("loop_start", now - trace_began, thread_time())]
+                    if now - tick > 0.15:
+                        raise RuntimeError("Control loop overrun")
+                    self._feedback(None if self.teaching_session else last_target)
+                    stages.append(("feedback_done", time.monotonic() - trace_began, thread_time()))
+                    if now - began > 0.15 and any(s != 2 for s in self.motor_states):
+                        raise RuntimeError("A motor left run mode unexpectedly")
+                    measured = np.array(self.measured)
+                    if self.teaching_session:
+                        self._check_teaching_feedback()
+                    monitor.check(measured)
+                    if self.support_enabled:
+                        self._gravity_update(monitor, measured, period)
+                    stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
+                    hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
+                                                    measured, self.feedback_sample_at)
+                    with self.transition_lock:
+                        pending, self.pending_plan = self.pending_plan, None
+                        if pending is not None:
+                            candidate, owner = pending
+                            if (self.abort.is_set() or owner != self.lease or self.phase != "holding"
+                                    or (self.jog_session and candidate.get('jog_generation') != self.jog_generation)
+                                    or not self.status()["hold_settled"]
+                                    or not hold_check["settled"]
+                                    or candidate.get("hold_generation") != self.hold_generation
+                                    or not np.array_equal(candidate["start"], last_target)
+                                    or np.any(np.abs(measured - last_target)
+                                              > TRACKING_TOLERANCE)
+                                    or candidate.get("obstacles", []) != self.active_obstacles
+                                    or self.deadline_expired or (self.run_deadline is not None
+                                                                and now >= self.run_deadline)):
+                                self.continuation_error = "Held pose or run changed before continuation; replan"
+                            else:
+                                previous = self.trace
+                                self.trace_archive.append(previous)
+                                self.trace = MotionTrace(candidate, self.control_hz)
+                                for key in ("hardware", "torque_feedback_note", "software"):
+                                    self.trace.metadata[key] = previous.metadata[key]
+                                plan = candidate
+                                trajectory_began = trace_began = now
+                                self.active_plan_id = plan.get("id")
+                                self.hold_generation += 1
+                                self.hold_target = None
+                                hold_window = _HoldPositionWindow(self.motor_count)
+                                hold_check = {"settled": False, "reason": "new trajectory"}
+                                self.phase = "running"
+                    # Only the initial run aligns the target. Holding gains stay at
+                    # the commissioned values throughout startup and continuations.
+                    elapsed = max(0.0, now - trajectory_began)
+                    gain = 1.
+                    stiffness = damping = None
+                    if accuracy is not None and now >= trajectory_began:
+                        self.playback_accuracy = accuracy.update(elapsed, measured, hold_check['settled'])
+                        self.trace.metadata['endpoint_accuracy'] = self.playback_accuracy
+                    stages.append(("state_done", time.monotonic() - trace_began, thread_time()))
+                    if self.run_deadline is not None and now >= self.run_deadline:
+                        if self.support_enabled:
+                            raise SupportPause('Run deadline reached; powered hold requested')
+                        self.deadline_expired = True
+                        target, velocity = last_target.copy(), np.zeros(7)
+                    elif now < trajectory_began:
+                        target, velocity = sample_plan_state(alignment, now - began)
+                    elif self.teaching_session:
+                        if elapsed >= plan['duration']:
+                            raise SupportPause('Teaching time ended; powered hold requested')
+                        target, stiffness, damping, guidance_ready = teaching_transition.update(elapsed, measured)
+                        velocity = np.zeros(7)
+                        self.phase = 'teaching' if guidance_ready else 'teaching_transition'
+                    elif jog_stream is not None:
+                        (target, velocity, _, _), jog_stopped = jog_stream.sample(now, measured)
+                        self.phase = 'holding' if jog_stopped else 'running'
+                    else:
+                        target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
+                    stages.append(("sample_done", time.monotonic() - trace_began, thread_time()))
+                    # Smoothly release position stiffness only after gravity support
+                    # is established. Damping and gravity remain throughout teaching.
+                    commands = self.position_commands(target, velocity, ramp=gain,
+                        gravity=self.gravity_effort if self.support_enabled else None,
+                        damping=damping, stiffness=stiffness)
+                    command_at = time.monotonic()
+                    stages.append(("commands_ready", command_at - trace_began, thread_time()))
+                    motor_sends = []
+                    for i, motor in enumerate(self.motors):
+                        self._check_abort()
+                        send_start = time.monotonic()
+                        try:
+                            motor.send_mit(*commands[i])
+                        except Exception:
+                            self.trace.metadata["failed_send"] = {
+                                "joint": i + 1, "command": commands[i],
+                                "start": send_start - trace_began, "end": time.monotonic() - trace_began,
+                                "completed_sends": motor_sends, "commands": commands,
+                            }
+                            raise
+                        motor_sends.append((send_start - trace_began, time.monotonic() - trace_began))
+                    sent_at = time.monotonic()
+                    stages.append(("sends_done", sent_at - trace_began, thread_time()))
+                    row = {
+                        "control_stages": stages,
+                        "wall_time": now - trace_began, "trajectory_time": elapsed if jog_stream else min(elapsed, plan["duration"]),
+                        "phase": ("alignment" if now < trajectory_began else ('settling' if jog_stopped else 'motion') if jog_stream else self.phase if self.teaching_session else "motion"
+                                  if elapsed < plan["duration"] and not self.deadline_expired else "settling"),
+                        "desired_position": target.tolist(), "desired_velocity": velocity.tolist(),
+                        "actual_position": measured.tolist(), "actual_velocity": list(self.actual_velocity),
+                        "raw_position": list(self.raw),
+                        "temperatures_c": list(self.temperatures),
+                        "motor_states": list(self.motor_states),
+                        # _feedback rejects any nonzero fault before commanding.
+                        "fault_codes": [0] * self.motor_count,
+                        "tracking_error": (measured - last_target).tolist(),
+                        "feedback_age": list(self.feedback_ages),
+                        "torque_nm": list(self.torque_nm),
+                        "feedback_sequence": list(self.feedback_sequence),
+                        "feedback_received_time": [at - trace_began for at in self.feedback_received_at],
+                        "feedback_timestamp_uncertainty": list(self.feedback_timestamp_uncertainty),
+                        "sample_time": now - trace_began,
+                        "command_time": command_at - trace_began,
+                        "motor_commands": commands,
+                        "gravity_nm": self.gravity_effort.tolist() if self.support_enabled else [0.] * self.motor_count,
+                        "motor_send_times": motor_sends,
+                        "command_interval": command_at - last_command_at if last_command_at is not None else None,
+                        "command_latency": command_at - now,
+                        "send_duration": sent_at - command_at,
+                        "deadline_lateness": max(0, now - tick),
+                    }
+                    last_command_at = command_at
+                    last_target = target
+                    self.elapsed = elapsed if jog_stream else min(elapsed, plan["duration"])
+                    with self.transition_lock:
+                        if self.teaching_session and self.phase == 'teaching':
+                            self.hold_position_check = hold_check
+                        elif (jog_stream is not None and now >= trajectory_began and jog_stopped) or (jog_stream is None and elapsed >= plan["duration"]) or self.deadline_expired:
+                            self.phase = "holding"
+                            self.hold_target = target.tolist()
+                            if np.any(np.abs(measured - target) > TRACKING_TOLERANCE):
+                                hold_check = {**hold_check, "settled": False, "reason": "tracking error exceeds existing motion limit"}
+                            hold_check = {**hold_check, "target_error_rad_m": (measured-target).tolist(),
+                                          "target_reached": bool(np.all(np.abs(measured-target) <= HOLD_TARGET_TOLERANCE))}
+                            self.hold_position_check = hold_check
+                        else:
+                            if jog_stream:
+                                self.hold_target = None
+                            self.hold_position_check = {"settled": False, "reason": "trajectory active"}
+                    finished_at = time.monotonic()
+                    stages.append(("cycle_done", finished_at - trace_began, thread_time()))
+                    try:
+                        next_tick = next_control_tick(tick, finished_at, period)
+                    except RuntimeError:
+                        row.update(control_overrun=True, cycle_elapsed_s=finished_at - tick, skipped_ticks=0)
+                        # Also keep the fault sample when the normal trace window
+                        # has ended during a long final hold.
+                        self.trace.metadata["overrun_sample"] = row
+                        self.trace.append(row)
+                        raise
+                    row["skipped_ticks"] = max(0, round((next_tick - tick) / period) - 1)
+                    self.trace.append(row, timing_origin=trace_began, clock=time.monotonic)
+                    tick = next_tick
+                    wait_control_deadline(self.abort, tick)
+                except SupportPause as exc:
+                    self.support_reason = str(exc)
+                    resumed = self._powered_hold(last_target, str(exc), monitor, trace_began)
+                    if resumed is None:
+                        break
+                    # Resume from fresh held feedback, never from the original Home.
+                    last_target = resumed
+                    teaching_transition = TeachingTransition(resumed, self.config, self.gravity_profile)
+                    hold_window = _HoldPositionWindow(self.motor_count)
+                    trajectory_began = tick = time.monotonic() + period
+                    self.elapsed = 0.
+                    last_command_at = None
+                    wait_control_deadline(self.abort, tick)
+        except SupportPause as exc:
+            self.support_reason = str(exc)
+            if enabled and last_target is not None and not self.abort.is_set():
+                # No recovery route. Geometry still runs in the isolated worker.
+                self._powered_hold(last_target, str(exc), monitor, trace_began)
         except InterruptedError as exc:
             self.error = str(exc) if str(exc) != "Stopped by operator" else ""
         except Exception as exc:
@@ -1392,13 +1622,102 @@ class Hardware:
         finally:
             # Always attempt every motor, even if an earlier disable fails.
             self._disable_all()
+            if jog_stream:
+                if self.trace is not None:
+                    self.trace.metadata['jog_status'] = jog_stream.status()
+                jog_stream.close()
+            self.jog_stream = None
             if monitor:
                 monitor.close()
+
+    def _check_teaching_feedback(self):
+        current = list(self.feedback_sequence)
+        previous = getattr(self, '_teaching_previous', None)
+        self._teaching_previous = current
+        if any(type(s) is not int for s in current) or max(self.feedback_ages) > .1:
+            raise RuntimeError('Hand guidance requires fresh sequenced encoder feedback')
+        if previous is None:
+            return
+        for i in range(6):
+            if current[i] < previous[i]:
+                raise RuntimeError('Encoder sequence restarted during hand guidance')
+
+    def _powered_hold(self, target, reason, monitor, trace_began):
+        """Retain support until explicit release or a checked teaching resume.
+
+        Heartbeat loss cancels the trajectory without releasing power. Collision,
+        tracking, feedback, hardware and watchdog fault checks remain enforced.
+        """
+        with self.transition_lock:
+            self.phase = 'support_hold'
+            self.hold_generation += 1
+            self.hold_target = np.asarray(target).tolist()
+            self.pending_plan = None
+            self.pending_teaching_resume = None
+            self.hold_position_check = {'settled': False, 'reason': reason}
+        if self.trace is not None:
+            self.trace.metadata['support_pause'] = {'reason': reason, 'elapsed': self.elapsed,
+                'target': self.hold_target, 'gravity_nm': self.gravity_effort.tolist(),
+                'measured': list(self.measured), 'motor_states': list(self.motor_states)}
+        period = 1 / self.control_hz
+        tick = time.monotonic()
+        window = _HoldPositionWindow(self.motor_count)
+        try:
+            while not self.abort.is_set():
+                self._feedback(target)
+                if self.motor_states != [2] * self.motor_count:
+                    raise RuntimeError('A motor left run mode during powered hold')
+                monitor.check(self.measured)
+                # Retain the last valid feedforward with normal position gains.
+                # No continued hand guidance, torque learning, or drift chasing.
+                commands = self.position_commands(target, np.zeros(7), gravity=self.gravity_effort)
+                for motor, command in zip(self.motors, commands):
+                    if self.abort.is_set():
+                        return
+                    motor.send_mit(*command)
+                self.hold_position_check = window.update(self.feedback_sequence, self.feedback_ages,
+                    self.measured, self.feedback_sample_at)
+                if self.trace is not None:
+                    self.trace.append({'phase': 'support_hold', 'wall_time': time.monotonic() - trace_began,
+                        'trajectory_time': self.elapsed, 'desired_position': list(target),
+                        'actual_position': list(self.measured), 'motor_states': list(self.motor_states),
+                        'motor_commands': commands, 'gravity_nm': self.gravity_effort.tolist(),
+                        'feedback_age': list(self.feedback_ages), 'feedback_sequence': list(self.feedback_sequence)})
+                with self.transition_lock:
+                    pending, self.pending_teaching_resume = self.pending_teaching_resume, None
+                    if pending is not None:
+                        try:
+                            self._check_teaching_resume(*pending)
+                        except ValueError as exc:
+                            self.support_reason = str(exc)
+                        else:
+                            self.support_pause.clear()
+                            self.support_reason = ''
+                            self.hold_target = None
+                            self.hold_position_check = {'settled': False, 'reason': 'resuming hand guidance'}
+                            self.phase = 'teaching_transition'
+                            if self.trace is not None:
+                                self.trace.metadata['teaching_resumes'] = self.trace.metadata.get('teaching_resumes', 0) + 1
+                            return np.asarray(self.measured).copy()
+                tick = next_control_tick(tick, time.monotonic(), period)
+                wait_control_deadline(self.abort, tick)
+        except Exception as exc:
+            self.error = 'Powered support failed: ' + str(exc)
+            self.last_fault = {'error': self.error, 'checked_q': getattr(exc, 'pose', None),
+                'latest_feedback_q': list(self.measured), 'last_commanded_q': list(target)}
+            if self.trace is not None:
+                self.trace.metadata['support_failure'] = self.error
+                self.trace.metadata['fault'] = deepcopy(self.last_fault)
 
     def _disable_all(self):
         with self.lock:
             self.lease = None
             self.pending_plan = None
+            self.pending_teaching_resume = None
+            self.support_enabled = False
+            self.teaching_session = False
+            self.jog_session = False
+            self._teaching_previous = None
             self.hold_position_check = {"settled": False, "reason": "motors disabled"}
             errors = []
             for motor in self.motors:
@@ -1415,6 +1734,14 @@ class Hardware:
         self.recording_draft = None
         if self.recording_active:
             return self.stop_recording()
+        if (self.support_enabled and self.worker and self.worker.is_alive()
+                and not self.disconnect_requested and not self.abort.is_set()):
+            with self.transition_lock:
+                self.pending_teaching_resume = None
+                if self.phase == 'support_hold':
+                    self.hold_generation += 1
+                self.support_pause.set()
+            return self.status()
         self.abort.set()
         # Serialize worker creation without waiting on the motor/planner lock.
         with self.stop_lock:
@@ -1425,6 +1752,12 @@ class Hardware:
                 self.worker = threading.Thread(target=self._disable_all, daemon=True)
                 self.worker.start()
         return self.status()
+
+    def release(self):
+        """Explicit torque release, separate from supported Stop."""
+        self.abort.set()
+        self.support_pause.clear()
+        return self.stop()
 
     def disconnect(self):
         # Keep the request alive past the HTTP wait. A retry must join the same

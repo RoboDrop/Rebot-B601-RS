@@ -9,6 +9,7 @@ import time
 def _serve(pipe):
     from .model import RobotModel, configure_limits
     from .planning import plan_sequence
+    from .jog import plan_jog, JogTransitionUnavailable, JogDirectionBlocked
 
     models = OrderedDict()
     try:
@@ -29,13 +30,15 @@ def _serve(pipe):
                 model = models[key]
                 # This check also belongs in the child: even one CAD call can
                 # hold the GIL longer than the hardware control deadline.
-                collision = model.collision(job["measured"])
+                collision = None if payload.get('jog_stream') else model.collision(job["measured"])
                 if collision:
                     raise ValueError("Live pose collision: " + collision)
-                plan = plan_sequence(payload, model)
+                plan = plan_jog(payload, model) if payload.get('jog_stream') else plan_sequence(payload, model)
                 pipe.send({"id": job["id"], "plan": plan})
             except Exception as exc:
-                pipe.send({"id": job["id"], "error": str(exc)})
+                pipe.send({"id": job["id"], "error": str(exc),
+                           "jog_transition_unavailable": isinstance(exc, JogTransitionUnavailable),
+                           "jog_direction_blocked": isinstance(exc, JogDirectionBlocked)})
     except (EOFError, BrokenPipeError, OSError):
         pass
     finally:
@@ -64,6 +67,7 @@ class PlanningWorker:
         raise ValueError("Planning exceeded its wall-clock deadline")
 
     def plan(self, payload, measured, *, timeout=45, check_state=None):
+        from .jog import JogTransitionUnavailable, JogDirectionBlocked
         if not 0 < timeout <= 45:
             raise ValueError("Planning deadline must be positive and at most 45 seconds")
         if not self.lock.acquire(blocking=False):
@@ -90,8 +94,16 @@ class PlanningWorker:
             if check_state is not None:
                 check_state()
             if "error" in result:
+                if result.get('jog_transition_unavailable'):
+                    raise JogTransitionUnavailable(result['error'])
+                if result.get('jog_direction_blocked'):
+                    raise JogDirectionBlocked(result['error'])
                 raise ValueError(result["error"])
             return result["plan"]
+        except (JogTransitionUnavailable, JogDirectionBlocked):
+            # The current checked jog trajectory remains valid. Preserve the
+            # warm worker for a later blend from its advancing boundary state.
+            raise
         except BaseException:
             # A timed-out/native-stalled job cannot retain the planner or poison
             # the next request. The motor worker and its lease are untouched.

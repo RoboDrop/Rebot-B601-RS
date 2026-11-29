@@ -2,10 +2,11 @@ import React from "react";
 import { MAX_SPEED, speedPercent, uid, displayJointAngle } from "../document.js";
 import { api, degrees, download } from "../utils.js";
 import LinearXYFields from "../LinearXYFields.jsx";
+import RobotStopControls from "../RobotStopControls.jsx";
 
 export default function SequencePanel({
   doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan,
-  hardware, setHardware, active, recording, startMatches, startSource, executePlan, message,
+  hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching,
 }) {
   return (
     <>
@@ -250,7 +251,9 @@ export default function SequencePanel({
       </button>
       {!recording && <div className="planning-note">
         <p title="Plan from the captured pose, preview it, then execute. The arm holds its final pose until stopped.">
-          Stop or loss of contact disables torque; support the arm if it may fall.
+          {hardware.gravity?.ready
+            ? "Playback follows the planned timing with gravity support. Position errors are reported without pausing the sequence. Stop or heartbeat loss holds position; hardware and collision faults still disable torque."
+            : "Stop or loss of contact disables torque; support the arm if it may fall."}
         </p>
       </div>}
       {plan && !active && hardware.actual && (
@@ -283,17 +286,7 @@ export default function SequencePanel({
       >
         Physically Execute ↗
       </button>
-      <button
-        className="danger full"
-        disabled={hardware.phase === "disconnected" || recording}
-        onClick={() =>
-          api("stop", {})
-            .then(setHardware)
-            .catch((e) => message(e.message, true))
-        }
-      >
-        ■ Stop & disable torque
-      </button>
+      <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching, recording }} />
       {plan && (
         <>
           <p className="validation">✓ {plan.validation}</p>

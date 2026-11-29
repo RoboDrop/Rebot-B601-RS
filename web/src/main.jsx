@@ -25,6 +25,8 @@ import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
 import ScenePanel from "./panels/ScenePanel.jsx";
 import HardwarePanel from "./panels/HardwarePanel.jsx";
+import RobotStopControls from "./RobotStopControls.jsx";
+import ControllerJogDialog from "./panels/ControllerJogDialog.jsx";
 import "./style.css";
 
 function App() {
@@ -47,7 +49,9 @@ function App() {
     [online, setOnline] = useState(false),
     [cameraView, setCameraView] = useState({ view: "iso" });
   const [cameraLocked, setCameraLocked] = useState(false),
-    [showHotkeys, setShowHotkeys] = useState(false);
+    [showHotkeys, setShowHotkeys] = useState(false),
+    [showJog, setShowJog] = useState(false),
+    [jogPreview, setJogPreview] = useState(null);
   const history = useRef(createHistory()), docRef = useRef(doc), hotkeyDialog = useRef(null);
   const [preview, setPreview] = useState(false),
     [recordingPreview, setRecordingPreview] = useState(null),
@@ -59,10 +63,11 @@ function App() {
     clock = useRef(0),
     executionLease = useRef(null),
     executionPending = useRef(false),
-    capturePending = useRef(false);
-  const active = ["preparing", "running", "holding", "stopping"].includes(hardware.phase),
+    capturePending = useRef(false),
+    previewJogToken = useRef(null), jogInputSequence = useRef(0);
+  const active = ["preparing", "running", "holding", "stopping", "teaching", "teaching_transition", "support_hold"].includes(hardware.phase),
     recording = hardware.phase === "recording",
-    locked = busy || playing || active || recording,
+    locked = busy || playing || active || recording || showJog,
     startSource = planStartSource(hardware),
     startMatches = matchesPlanStart(plan, hardware.actual);
   const displayTool = active || recording || recordingPreview ? (hardware.tool ?? doc.tool) : doc.tool;
@@ -225,6 +230,13 @@ function App() {
     }
   }, [active, hardware.elapsed]);
   useEffect(() => {
+    if (hardware.phase === "support_hold")
+      message(hardware.teaching
+        ? "Arm is holding. Save robot pose in the Pose library, then Resume gravity mode to continue teaching."
+        : `${hardware.support_reason || hardware.error} Arm is holding position; use Release motors to turn motors off.`, true);
+    else if (hardware.phase === "teaching") message("Hand guidance active. Pause before saving a robot pose.");
+  }, [hardware.phase, hardware.error, hardware.support_reason]);
+  useEffect(() => {
     if (active || !executionLease.current ||
       !["ready", "fault"].includes(hardware.phase)) return;
     executionLease.current = null;
@@ -239,7 +251,7 @@ function App() {
       if (e.key === "Escape") {
         setShowHotkeys(false);
         setPlaying(false);
-        if (active) api("stop", {}).catch(() => {});
+        if (active && !showJog) api("stop", {}).catch(() => {});
         return;
       }
       if (e.target.closest?.("input, textarea, select, [contenteditable=true]") || e.repeat) return;
@@ -249,7 +261,7 @@ function App() {
         restoreHistory(e.shiftKey ? "redo" : "undo");
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey || showHotkeys) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || showHotkeys || showJog) return;
       if (key === "c") { e.preventDefault(); setCameraLocked(v => !v); }
       if (key === "e") { e.preventDefault(); setShowPoseEditor(v => !v); }
       if (key === "l" && !locked) { e.preventDefault(); poseEditor.current?.toggleLock(); }
@@ -260,7 +272,7 @@ function App() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [active, locked, cameraLocked, showHotkeys]);
+  }, [active, locked, cameraLocked, showHotkeys, showJog]);
   useEffect(() => {
     if (!playing || !plan) return;
     let id;
@@ -279,7 +291,7 @@ function App() {
     return () => cancelAnimationFrame(id);
   }, [playing, plan, speed]);
   useEffect(() => {
-    if (!online || busy || playing || active || recording) return;
+    if (!online || busy || playing || active || recording || showJog) return;
     let cancelled = false;
     const id = setTimeout(
       () =>
@@ -294,13 +306,13 @@ function App() {
       cancelled = true;
       clearTimeout(id);
     };
-  }, [doc.q, doc.tool, doc.obstacles, online, busy, playing, active, recording, hardware.setup_revision]);
+  }, [doc.q, doc.tool, doc.obstacles, online, busy, playing, active, recording, showJog, hardware.setup_revision]);
   function replacePose(values) {
     poseEditor.current?.clearLocks();
     edit(d => ({ ...d, q: [...values] }));
   }
   async function captureRobotPose(name) {
-    if (capturePending.current || locked || !online) return;
+    if (capturePending.current || busy || playing || (locked && !(hardware.teaching && ["teaching", "support_hold"].includes(hardware.phase))) || !online) return;
     const previous = docRef.current, title = name.trim();
     if (!title || title.length > 80 || previous.poses.length >= 200) return;
     capturePending.current = true;
@@ -426,6 +438,128 @@ function App() {
       message(`Selected ${TOOLS[tool]}. Replan before execution.`);
     });
   }
+  async function startTeaching() {
+    if (executionPending.current || locked) return;
+    executionPending.current = true;
+    try {
+      await task(async () => {
+        const state = await api("teach", { confirm: "TEACH ON REBOT", obstacles: doc.obstacles });
+        executionLease.current = state.lease;
+        setHardware(state);
+        invalidatePlan();
+        message("Starting Seeed basic gravity mode. Hand guidance begins after the half-second transition.");
+      });
+    } finally { executionPending.current = false; }
+  }
+  async function resumeTeaching() {
+    if (executionPending.current) return;
+    executionPending.current = true;
+    try {
+      await task(async () => {
+        if (!executionLease.current) throw Error("Resume from the browser tab that started this teaching session.");
+        const state = await api("teach/resume", { confirm: "RESUME GRAVITY MODE",
+          lease: executionLease.current, hold_generation: hardware.hold_generation });
+        setHardware(state);
+        message("Resuming gravity mode from the held position.");
+      });
+    } finally { executionPending.current = false; }
+  }
+  async function startControllerJog(physical, stillWanted) {
+    if (!physical) {
+      const current = docRef.current;
+      const state = await api("jog/preview/start", { tool: current.tool, start: current.q, obstacles: current.obstacles });
+      if (!stillWanted()) { await api("jog/preview/close", { token: state.token }); return; }
+      previewJogToken.current = state.token;
+      setJogPreview(state);
+      return;
+    }
+    if (previewJogToken.current) {
+      await api("jog/preview/close", { token: previewJogToken.current });
+      previewJogToken.current = null;
+      setJogPreview(null);
+    }
+    if (executionPending.current) throw Error("Another execution request is pending.");
+    if (hardware.jog && executionLease.current && hardware.phase === "holding") return;
+    executionPending.current = true;
+    try {
+      const current = docRef.current;
+      const held = await api("jog/prepare", { tool: current.tool, obstacles: current.obstacles });
+      if (!stillWanted() || docRef.current !== current) return;
+      const state = await api("execute", { plan_id: held.id, confirm: "EXECUTE ON REBOT" });
+      executionLease.current = state.lease;
+      setHardware(state);
+      invalidatePlan();
+      if (!stillWanted()) setHardware(await api("stop", {}));
+    } finally { executionPending.current = false; }
+  }
+  function displayJogPreview(state) {
+    setJogPreview(state);
+    edit(d => ({ ...d, q: [...state.q] }));
+  }
+  async function controllerJogInput(direction, jogSpeed, physical, stillWanted) {
+    if (!stillWanted()) return;
+    const sequence = ++jogInputSequence.current;
+    if (physical) {
+      const state = await api("jog/input", { lease: executionLease.current, sequence, direction, jog_speed: jogSpeed });
+      if (sequence === jogInputSequence.current) setHardware(state);
+    } else {
+      const token = previewJogToken.current;
+      if (!token) return;
+      const state = await api("jog/preview/input", { token, sequence, direction, jog_speed: jogSpeed });
+      if (sequence === jogInputSequence.current && token === previewJogToken.current) displayJogPreview(state);
+    }
+  }
+  async function observeControllerPreview() {
+    const token = previewJogToken.current;
+    if (!token) return;
+    const state = await api("jog/preview/read", { token });
+    if (token === previewJogToken.current) displayJogPreview(state);
+  }
+  async function cancelControllerJog() {
+    history.current.end();
+    const sequence = ++jogInputSequence.current;
+    if (executionLease.current && hardware.jog) {
+      const state = await api("jog/cancel", { lease: executionLease.current, sequence });
+      if (sequence === jogInputSequence.current) setHardware(state);
+    }
+    if (previewJogToken.current) {
+      const token = previewJogToken.current;
+      const state = await api("jog/preview/input", { token, direction: {}, jog_speed: .3, sequence });
+      if (sequence === jogInputSequence.current && token === previewJogToken.current) displayJogPreview(state);
+    }
+  }
+  async function closeControllerJog() {
+    try { await cancelControllerJog(); }
+    finally {
+      if (previewJogToken.current) {
+        const token = previewJogToken.current;
+        previewJogToken.current = null;
+        setJogPreview(null);
+        await api("jog/preview/close", { token });
+      }
+    }
+  }
+  async function saveControllerPoint(name, physical) {
+    const title = name.trim(), current = docRef.current;
+    if (!title || title.length > 80 || current.poses.length >= 200) throw Error("Use a point name of 1–80 characters; the library holds 200 points.");
+    history.current.end();
+    let values = current.q;
+    if (physical) {
+      const state = await api("read", {});
+      setHardware(state);
+      values = capturedRobotPose(state, current.tool);
+    }
+    if (docRef.current !== current) throw Error("Project changed; save the point again.");
+    const point = { id: uid(), name: title, q: [...values] };
+    edit(d => ({ ...d, q: [...values], poses: [...d.poses, point] }));
+    return point.id;
+  }
+  function renameControllerPoint(id, name) {
+    const title = name.trim();
+    if (!title || title.length > 80) throw Error("Use a point name of 1–80 characters.");
+    history.current.end();
+    edit(d => ({ ...d, poses: d.poses.map(p => p.id === id ? { ...p, name: title } : p) }));
+  }
   const currentStep = plan
     ? plan.segments.findIndex((s) => time >= s.start && time < s.end)
     : -1;
@@ -445,6 +579,8 @@ function App() {
         </div>
         {active && <div className="header-center"><span className="dot" /> PHYSICAL CONTROL</div>}
         <div className="header-actions">
+          <button className="accent" disabled={busy || playing || recording || (active && !hardware.jog)}
+            onClick={() => { setPlaying(false); setShowJog(true); }}>Controller jog</button>
           <button title="Undo (⌘Z / Ctrl+Z)" disabled={locked || !history.current.canUndo} onClick={() => restoreHistory("undo")} aria-label="Undo">↶</button>
           <button title="Redo (⇧⌘Z / Ctrl+Shift+Z)" disabled={locked || !history.current.canRedo} onClick={() => restoreHistory("redo")} aria-label="Redo">↷</button>
           <button aria-pressed={cameraLocked} className={cameraLocked ? "camera-lock engaged" : "camera-lock"}
@@ -683,12 +819,17 @@ function App() {
             ))}
           </nav>
           <div className="scroll right-body">
-            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message }} />}
+            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching }} />}
             {tab === "scene" && <ScenePanel {...{ doc, edit, locked }} />}
-            {tab === "settings" && <HardwarePanel docTool={doc.tool} selectTool={selectTool} {...{ hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, recordingPreview, setRecordingPreview }} obstacles={doc.obstacles} />}
+            {tab === "settings" && <HardwarePanel docTool={doc.tool} selectTool={selectTool} {...{ startTeaching, resumeTeaching, hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, recordingPreview, setRecordingPreview }} obstacles={doc.obstacles} />}
           </div>
         </aside>
       </main>
+      {showJog && <ControllerJogDialog {...{ doc, hardware, online, setHardware, message }}
+        onClose={() => setShowJog(false)} startJog={startControllerJog} jogInput={controllerJogInput}
+        previewState={jogPreview} observePreview={observeControllerPreview} closeJog={closeControllerJog}
+        cancelJog={cancelControllerJog} savePoint={saveControllerPoint} renamePoint={renameControllerPoint}
+        beginGesture={() => history.current.begin()} />}
       <dialog ref={hotkeyDialog} className="hotkey-dialog" aria-labelledby="hotkey-title"
         onCancel={() => setShowHotkeys(false)} onClose={() => setShowHotkeys(false)}
         onClick={e => { if (e.target === hotkeyDialog.current) setShowHotkeys(false); }}>
@@ -715,18 +856,7 @@ function App() {
               (storageError ? "SAVE FAILED" : "AUTOSAVED")}
         </span>
       </footer>
-      {active && (
-        <button
-          className="floating-stop"
-          onClick={() =>
-            api("stop", {})
-              .then(setHardware)
-              .catch((e) => message(e.message, true))
-          }
-        >
-          ■ STOP ROBOT <small>DISABLE TORQUE · ESC</small>
-        </button>
-      )}
+      {active && <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching }} floating />}
     </div>
   );
 }

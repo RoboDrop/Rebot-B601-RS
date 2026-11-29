@@ -997,11 +997,16 @@ details code {
   bottom: 46px;
   left: 50%;
   transform: translateX(-50%);
-  background: #b94232;
+  background: #151c1f;
   color: white;
-  border-color: #ed7967;
-  padding: 12px 40px;
-  font-size: 16px;
+  border: 1px solid #ed7967;
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: min(480px, calc(100vw - 24px));
+  font-size: 13px;
   font-weight: 700;
   z-index: 20;
   box-shadow: 0 0 30px #0006;
@@ -1012,6 +1017,9 @@ details code {
   letter-spacing: 1px;
   margin-top: 4px;
 }
+.floating-stop button.full { flex: 1; width: auto; margin: 0; }
+.floating-stop p { width: 100%; margin: 0 0 4px; }
+.robot-stop-controls p { font-size: 12px; }
 footer {
   height: 34px;
   flex: none;
@@ -1301,3 +1309,64 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .step-timing { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; font-size: 12px; }
 .step-timing label { display: flex; align-items: center; gap: 5px; }
 .step-timing input[type="number"] { width: 75px; }
+
+/* Controller teaching dialog: input diagram, editable commands, shared pose library. */
+.controller-dialog { width: min(1120px, 96vw); max-height: 92vh; padding: 24px; border: 1px solid #53615e; border-radius: 14px; background: #1b2328; color: #edf0ed; box-shadow: 0 30px 100px #000a; overflow: auto; }
+.controller-dialog::backdrop { background: #080e12bd; backdrop-filter: blur(4px); }
+.controller-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.controller-heading h2 { margin: 5px 0 0; font-size: 25px; }
+.controller-heading .eyebrow { font: 10px var(--mono); letter-spacing: 2px; color: var(--accent); }
+.controller-heading > button { font-size: 22px; }
+.controller-layout { display: grid; grid-template-columns: minmax(0, 1fr) 275px; gap: 26px; }
+.controller-main { min-width: 0; }
+.controller-connection { display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 12px; }
+.pad-connected { color: var(--accent); }
+.controller-drawing { width: 100%; display: block; margin: 12px 0 0; border-radius: 12px; background: radial-gradient(ellipse at 50% 50%, #2b3839, #151e23); }
+.controller-drawing text { fill: #e2e9e6; font: 12px var(--mono); text-anchor: middle; }
+.controller-drawing .diagram-caption { font-size: 9px; fill: #93a6a8; letter-spacing: 2px; }
+.pad-shoulders { stroke: #8a979c; fill: #242c32; }
+.pad-button circle { fill: #151e23; stroke: #758385; }
+.pad-button.pressed circle { fill: #d3eb86; stroke: #d3eb86; }
+.pad-button.pressed text { fill: #182025; }
+.pad-stick circle { fill: #111a20; stroke: #697777; stroke-width: 2px; }
+.pad-stick circle + circle { fill: #354247; }
+.pad-extra { fill: #242d32; stroke: #677879; }
+.controller-drawing .pad-note { font-size: 8px; fill: #97a6a7; }
+.diagram-line { stroke: #a9c975; fill: none; }
+.controller-drawing .diagram-label { font-size: 10px; fill: #d3eb86; }
+.controller-drawing .diagram-small { font-size: 10px; fill: #b4c2c0; }
+.controller-mode { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 10px; }
+.controller-help, .controller-points p { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.controller-speed { display: flex; align-items: center; gap: 12px; padding: 14px 0; }
+.controller-speed label { min-width: 115px; font-size: 12px; }
+.controller-speed strong { color: var(--accent); margin-left: 8px; }
+.controller-status { padding: 12px 14px; background: #253431; border: 1px solid #41534b; border-radius: 6px; font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
+.controller-status.error { color: #ffc1ad; background: #402f2c; border-color: #6b4741; }
+.controller-dialog summary { cursor: pointer; padding: 12px 0; font-size: 13px; }
+.controller-mapping { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px 0; }
+.axis-binding { grid-column: 1 / -1; display: grid; grid-template-columns: 145px 1fr 105px; align-items: center; gap: 10px; font-size: 12px; }
+.button-binding { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); padding: 8px; background: #202b30; border-radius: 5px; }
+.button-binding.active, .controller-legend .active { color: var(--accent); background: #384a3a; }
+.controller-mapping input[type=number] { width: 58px; }
+.controller-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.controller-legend span { padding: 6px 8px; border-radius: 4px; font-size: 10px; color: var(--muted); background: #202b30; }
+.controller-legend b { color: #e3ebe5; margin-right: 6px; }
+.controller-points { border-left: 1px solid var(--line); padding-left: 24px; }
+.controller-points h3 { font-size: 15px; margin: 0; display: flex; justify-content: space-between; }
+.controller-points h3 span { color: var(--muted); font: 12px var(--mono); }
+.controller-points label { display: flex; flex-direction: column; gap: 6px; margin: 16px 0 10px; color: var(--muted); font-size: 11px; }
+.controller-point-list { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 16px 0; }
+.controller-point-list button { text-align: left; display: flex; flex-direction: column; gap: 6px; }
+.controller-point-list button.selected { border-color: var(--accent); background: #344037; }
+.controller-point-list span { overflow-wrap: anywhere; }
+.controller-point-list small { font: 9px var(--mono); color: var(--muted); }
+.controller-points form > input { width: 100%; }
+.controller-robot-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+@media (max-width: 780px) {
+  .controller-dialog { padding: 16px; }
+  .controller-layout { grid-template-columns: 1fr; }
+  .controller-points { border-left: none; border-top: 1px solid var(--line); padding: 18px 0 0; }
+  .controller-connection { flex-wrap: wrap; }
+  .axis-binding { grid-template-columns: 1fr 1fr; }
+  .axis-binding label { grid-column: 1 / -1; }
+}

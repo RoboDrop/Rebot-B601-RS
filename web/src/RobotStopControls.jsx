@@ -1,0 +1,38 @@
+import React from "react";
+import { api, degrees } from "./utils.js";
+
+export default function RobotStopControls({ hardware, setHardware, message, resumeTeaching, floating = false, recording = false }) {
+  const supported = hardware.gravity?.active;
+  const accuracy = hardware.playback_accuracy;
+  const endpoint = accuracy?.endpoints?.at(-1);
+  const action = (path, data) => api(path, data).then(setHardware).catch(e => message(e.message, true));
+  return <div className={floating ? "floating-stop" : "robot-stop-controls"}>
+    {supported && <>
+      {hardware.phase === "teaching_transition" && <p role="status">Entering hand guidance — easing into compliant control.</p>}
+      {hardware.phase === "teaching" && <p role="status">Hand guidance active — pause before saving a pose.</p>}
+      {!hardware.teaching && hardware.phase === "running" && <p role="status">Sequence playback active — following planned positions.</p>}
+      {!hardware.teaching && hardware.phase === "holding" && <p role="status">Sequence finished. Motors are holding the final target.</p>}
+      {hardware.phase === "support_hold" && <p role="alert">{hardware.teaching ? "Teaching paused." : "Sequence playback paused."} Arm is holding position.
+        {" "}{hardware.support_reason || hardware.error}</p>}
+      {hardware.phase === "support_hold" && hardware.teaching && <>
+        <p>Save robot pose in the Pose library, or resume to teach another position.</p>
+        <button className="accent full" disabled={!hardware.teaching_resume_ready || !resumeTeaching}
+          title={hardware.teaching_resume_ready ? "Return to hand guidance without releasing the motors" : "Waiting for stable, fresh held positions"}
+          onClick={resumeTeaching}>Resume gravity mode</button>
+      </>}
+      <button className="full" disabled={hardware.phase === "support_hold"}
+        onClick={() => action("stop", {})}>Pause & hold position{floating && <small>ESC · KEEPS MOTORS ON</small>}</button>
+      <button className="danger full" title="Turns off all motors immediately; the arm will no longer be supported by the motors"
+        onDoubleClick={() => action("release", { confirm: "RELEASE SUPPORTED ARM" })}>
+        Release motors{floating && <small>DISABLE TORQUE · DOUBLE CLICK</small>}
+      </button>
+    </>}
+    {!hardware.teaching && endpoint && <p role="status" className="validation"
+      title={endpoint.error_rad.map((error, i) => `J${i + 1}: ${degrees(error).toFixed(2)}°`).join(" · ")}>
+      {endpoint.final ? "Final pose" : "Last waypoint"} “{endpoint.name}”: largest measured error {degrees(endpoint.max_error_rad).toFixed(2)}° (J{endpoint.worst_joint}).
+      {" "}Accuracy target ±{degrees(accuracy.tolerance_rad).toFixed(2)}° {endpoint.within_tolerance ? "met" : "not met"}.
+    </p>}
+    {!supported && <button className="danger full" disabled={hardware.phase === "disconnected" || recording}
+      onClick={() => action("stop", {})}>■ Stop & disable torque{floating && <small>ESC</small>}</button>}
+  </div>;
+}

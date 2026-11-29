@@ -1,0 +1,243 @@
+{
+  "schema": "wingman-gravity-source-inventory-v1",
+  "date": "2026-11-28",
+  "purpose": "Source evidence for preparing a Wingman static gravity model. This document is not a loadable controller profile or a physical qualification.",
+  "live_profile_ready": false,
+  "operator_confirmation": {
+    "date": "2026-11-28",
+    "configuration": "Printed v2 adapter plus bare robot-side changer; no tool-side plate, electrical module, cable or attached tool.",
+    "printed_adapter_measured_or_slicer_mass": "Original print mass unknown; an offline reconstructed slice now estimates about 49 g.",
+    "printed_adapter_settings": {
+      "material": "PLA",
+      "sparse_infill_percent": 20,
+      "reported_resolution": 0.15,
+      "layer_height_mm_interpretation": 0.15,
+      "wall_count": 6,
+      "top_solid_layers": 8,
+      "bottom_solid_layers": 8,
+      "nozzle_diameter_mm": null,
+      "line_width_mm": null,
+      "infill_pattern": null,
+      "note": "Operator confirmed material, infill, resolution, six walls and eight top/bottom layers on 2026-11-28. Resolution is interpreted as layer height in mm. Original slicer output and physical mass remain unavailable."
+    }
+  },
+  "sources": {
+    "wingman": {
+      "url": "https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure_Datasheet_WM1-P-.pdf",
+      "version": "V5.0, February 15 2025",
+      "pages": "E-2 and E-3, visually checked",
+      "sha256": "849409ec99d98bf73a513fbf68c9d84d21cb3272803f4d3a12ab70aaf5d5eceb",
+      "robot_part_nominal_kg": 0.126,
+      "tool_part_nominal_kg": 0.156,
+      "combined_installed_weight_kg": 0.28,
+      "notes": [
+        "E-2 says 280 g with bolts included. E-3 shows 126 g robot part with screws/pin pictured and 156 g tool part.",
+        "The per-part weight does not explicitly resolve stock fastener accounting. These figures sum to 282 g; treat them as approximate catalogue values.",
+        "Neither page supplies a center of mass. Do not interpret payload lever-arm examples as the changer COM."
+      ]
+    },
+    "rebot_material": {
+      "url": "https://github.com/Seeed-Projects/reBot-DevArm/blob/main/hardware/reBot_B601_RS/README.md",
+      "item": "Gripper Connector A, 2-M6-ROTOR.step",
+      "material": "Aluminum alloy 5052",
+      "limitation": "The source explicitly distinguishes its open-source BOM from final shipping parts."
+    },
+    "aluminum_density": {
+      "url": "https://www.australwright.com.au/technical-data/advice/aluminium/aluminium-alloy-5052/",
+      "density_kg_m3": 2680,
+      "temperature_c": 20
+    },
+    "gravity_control": {
+      "url": "https://wiki.seeedstudio.com/rebot_arm_b601_rs_pinocchio_meshcat/",
+      "section": "Gravity Compensation Tests",
+      "finding": "Manufacturer example computes g(q) and passes it as MIT torque feedforward. Its hand-guiding gains and automatic-return behavior are not adopted by this project."
+    },
+    "motor_ratings": {
+      "url": "https://wiki.seeedstudio.com/rebot_arm_b601_rs_mit_control/",
+      "rs06_rated_torque_nm": 11,
+      "rs06_peak_torque_nm": 36,
+      "rs00_rated_torque_nm": 5,
+      "rs00_peak_torque_nm": 14,
+      "note": "Motor catalogue values are not validated application limits. Peak torque is not a continuous gravity-hold rating."
+    },
+    "representative_m6x20": {
+      "url": "https://shop.schaefer-peters.com/sp/en/iso-10642-a2-m-6x20-p194437/",
+      "item": "1064226 20, A2 ISO 10642 M6 x 20",
+      "net_kg_per_100": 0.45,
+      "mass_kg_each": 0.0045,
+      "four_mass_kg": 0.018,
+      "note": "Representative supplier data only; actual installed fasteners/material unknown. Not added to a 126 g package value without resolving stock screw accounting."
+    }
+  },
+  "components": {
+    "retained_rotor": {
+      "part": "2-M6-ROTOR",
+      "model_link": "link6",
+      "mass_status": "CAD estimate using explicitly sourced 5052 material",
+      "volume_mm3": 3206.493236345016,
+      "estimated_mass_kg": 0.008593401873404643,
+      "estimated_com_link6_m": [
+        -0.00020402920362669566,
+        -0.00013887059200220036,
+        0.0028889777660185455
+      ],
+      "method": "Closed, oriented runtime mesh volume integral; uniform alloy density. Does not include separately installed motor-face screws.",
+      "measured_mass_kg": null
+    },
+    "printed_adapter": {
+      "part": "v2 prototype",
+      "model_link": "link6",
+      "mass_status": "Reconstructed offline slice: about 49 g, using confirmed shell/infill settings and explicit remaining assumptions; unmeasured.",
+      "volume_mm3": 66728.40485744223,
+      "assumed_density_kg_m3": 1240,
+      "estimated_mass_kg": 0.048607341683857365,
+      "solid_pla_reference_mass_kg": 0.08274322202322837,
+      "estimated_com_link6_m": [
+        -0.00011515515689601574,
+        0.0002083915599212725,
+        0.012295695195863087
+      ],
+      "solid_uniform_com_reference_link6_m": [
+        3.955363232558461e-05,
+        -3.6716334186837334e-05,
+        0.012587050279389916
+      ],
+      "method": "Reconstructed slice of the original STL with reported 20% infill, six walls, eight top/bottom layers and 0.15 mm layers. Deposition-weighted mass/COM excludes plate priming and removable support. See slicer_estimate for unconfirmed nozzle, width, pattern and density assumptions. Original 82.7 g solid-PLA calculation and centroid remain reference-only.",
+      "measured_mass_kg": null,
+      "slicer_estimate": {
+        "slicer": "BambuStudio 02.08.02.61",
+        "model_mass_g": 48.60734168385736,
+        "assumptions": {
+          "reported_resolution_interpreted_layer_height_mm": 0.15,
+          "first_layer_height_mm": 0.15,
+          "nozzle_diameter_mm": 0.4,
+          "outer_wall_line_width_mm": 0.42,
+          "inner_wall_line_width_mm": 0.45,
+          "infill_pattern": "grid",
+          "density_g_cm3": 1.24,
+          "flow_ratio": 1.0,
+          "orientation": "original STL, rear face down"
+        },
+        "analysis_record": ".runtime/analysis/wingman-gravity-research/print-estimate/mass-estimate.json",
+        "status": "OFFLINE RECONSTRUCTED PRINT ESTIMATE; NOT MEASURED OR PHYSICALLY QUALIFIED"
+      }
+    },
+    "robot_side_changer": {
+      "part": "WM1-P-01-01-01",
+      "model_link": "link6",
+      "catalogue_mass_kg": 0.126,
+      "source_key": "wingman",
+      "uniform_density_com_surrogate_link6_m": [
+        0.00025348007799684655,
+        -0.00029648327038681987,
+        0.02792853979857429
+      ],
+      "cad_volume_mm3": 40918.554937692985,
+      "method": "Valid single-solid supplier STEP geometric centroid, transformed exactly as runtime assets. No material distribution provided. This is not a measured COM. Runtime STL has unmatched edges and was not used as the authoritative volume.",
+      "measured_mass_kg": null,
+      "measured_com_link6_m": null
+    },
+    "fasteners": {
+      "model_link": "link6",
+      "source": "docs/cad/rebot-wingman-adapter-v2/bill_of_materials.csv",
+      "specified": [
+        "4 x M6 x 20 ISO 10642",
+        "4 x M6 full hex nuts",
+        "3 x M3 x 10 ISO 4762",
+        "3 x M3 small-series washers, 3.2/6/0.5 mm",
+        "1 x locating dowel, 6 x 10 mm",
+        "Retained rotor-to-motor screws: account separately; do not remove motor mounting screws for this research."
+      ],
+      "note": "The adapter replaces supplied M6 x 12 screws with M6 x 20 and nuts. Actual installed inventory and masses require confirmation.",
+      "measured_mass_kg": null
+    },
+    "additional_payload": {
+      "model_link": "wingman_tcp",
+      "mass_kg": 0,
+      "basis": "Operator confirms bare robot-side assembly. Tool-side plate and any future attached tool require their own load data."
+    }
+  },
+  "nominal_arm_links": [
+    {
+      "link": "link1",
+      "mass_kg": 0.4655,
+      "com_link_m": [
+        0.00817652280320541,
+        0.00122584211922395,
+        0.0331419658967293
+      ]
+    },
+    {
+      "link": "link2",
+      "mass_kg": 1.552,
+      "com_link_m": [
+        -0.117864812717456,
+        -0.00342226413942967,
+        -0.0271551938501484
+      ]
+    },
+    {
+      "link": "link3",
+      "mass_kg": 1.252,
+      "com_link_m": [
+        0.103427154487799,
+        -0.0664137912104635,
+        -0.0271068687716704
+      ]
+    },
+    {
+      "link": "link4",
+      "mass_kg": 0.46,
+      "com_link_m": [
+        0.0475544540775559,
+        -0.0441113470158517,
+        -0.0314111924918381
+      ]
+    },
+    {
+      "link": "link5",
+      "mass_kg": 0.20120457182895,
+      "com_link_m": [
+        0.0114400622356175,
+        4.7907739316217e-06,
+        0.0380487481818926
+      ]
+    }
+  ],
+  "arm_model_note": "Nominal manufacturer URDF masses/COM are available for links1-5, not physically identified on this unit. Wingman replaces all of link6, including both original connector inertials. Do not retain the original link6 0.1 kg or removed gripper/J7 mass.",
+  "coordinates": {
+    "com_frame": "link6, meters; origin at J6 output face center",
+    "assembly_yaw_rad": -2.548786073923111,
+    "adapter_rear_z_m": -0.0002,
+    "changer_mount_plane_z_m": 0.022,
+    "coupling_face_tcp_z_m": 0.046,
+    "gravity_assumption_base_m_s2": [
+      0,
+      0,
+      -9.81
+    ],
+    "note": "Base must be level or gravity direction transformed. CAD joint-origin corrections stay fixed model transforms; commissioned motor mapping and stored poses are unchanged."
+  },
+  "combined_link6": {
+    "mass_kg": null,
+    "com_link6_m": null,
+    "reason": "Installed print and hardware weights/stock-fastener accounting unresolved; supplier CAD centroid is only a surrogate.",
+    "combination_rule": "m_total = sum(m_i); COM = sum(m_i * COM_i) / m_total, all in link6 coordinates."
+  },
+  "remaining_inputs": [
+    "Measured mass of the removable printed adapter + robot-side changer + all its installed fasteners/dowel, with included items recorded. Retained rotor stays on J6.",
+    "Confirm retained rotor mounting fasteners are accounted for without double counting upstream nominal masses.",
+    "Validate or refine combined center of mass and nominal upstream link model against supported static measurements.",
+    "Confirm base gravity direction and validate torque signs/scale and controller behavior in a separately authorized attended qualification; offline calculations do not enable motors."
+  ],
+  "source_file_sha256": {
+    "public/robot/urdf/ReBot_Arm_RS.urdf": "3838ca8f9d586be22a89b33c7cbdd4abd43d4a92a2de377b294eef4c5bd7654d",
+    "public/robot/joint_profile.json": "55b73660bfa7ecf351bffbf36962db2964ae77da2edae7e6c750580a526fc6d7",
+    "public/robot/tools/wingman/manifest.json": "8f45a54168eef5a830667f8642cb03a263ca05957fddcafbb3f1a0f91f43d248",
+    "public/robot/tools/wingman/assembly.urdf": "a2feb1badc5120f7b1b4c1e6bebb605fadee17abec72ca2c95dd665311ea242f",
+    "docs/cad/rebot-wingman-adapter-v2/rebot_wingman_adapter_v2_PROTOTYPE.step": "42acd15876bcbc6624df876bb8f6319125c721e33bd2884f227f57f58a092b7a",
+    "docs/cad/triplea-wingman/source/8411/8411/8411.STEP": "f5363e2f0fa8ca7e0dee38ed88421bee11b8910ac273a0025b28fe41f0275c43",
+    "public/robot/tools/wingman/rotor.stl": "4262a1ba07c43fb665e4febdb771b7994e1a5a11fdd1c93bd3fdbad7a4327198",
+    "docs/cad/rebot-wingman-adapter-v2/bill_of_materials.csv": "ead6bcde6dc674c69cc5a80e661b7443596ccb56f4323a5b8069b2df8e96d2c4"
+  }
+}

@@ -43,11 +43,18 @@ export function matchesPlanStart(plan, actual) {
       Math.abs(n - plan.start[i]) <= (i === 6 ? 0.001 : 0.035)));
 }
 export function capturedRobotPose(hardware, tool) {
+  const teachingPhase = ["teaching", "support_hold"].includes(hardware.phase) && hardware.teaching === true;
+  const teaching = teachingPhase &&
+    hardware.gravity?.active === true && hardware.teaching_capture_ready === true;
+  const jogging = hardware.jog === true && hardware.phase === "holding" && hardware.hold_settled === true &&
+    hardware.continuation_pending === false;
   // A click reads /api/read first. Never substitute the editor pose or the
   // bounded planning representation for measured encoder coordinates.
   if (hardware.phase === "disconnected" || !hardware.phase)
     throw Error("Connect / read positions in Settings before saving a robot pose.");
-  if (hardware.phase !== "ready" || hardware.error)
+  if (teachingPhase && !teaching)
+    throw Error("Pause your hand and wait for stable encoder readings before saving.");
+  if ((!teaching && !jogging && hardware.phase !== "ready") || hardware.error)
     throw Error("Finish the active run or recording and resolve any robot fault before saving a robot pose.");
   if (!hardware.calibrated)
     throw Error("Apply the robot’s joint setup before saving a robot pose.");
@@ -56,10 +63,10 @@ export function capturedRobotPose(hardware, tool) {
   const count = tool === "wingman" ? 6 : 7;
   if (hardware.motor_count !== count || hardware.feedback_valid !== true ||
       !Array.isArray(hardware.feedback_ages_ms) || hardware.feedback_ages_ms.length !== count ||
-      hardware.feedback_ages_ms.some(age => !Number.isFinite(age) || age < 0 || age > 300))
+      hardware.feedback_ages_ms.some(age => !Number.isFinite(age) || age < 0 || age > (teaching || jogging ? 100 : 300)))
     throw Error("Fresh feedback from every installed motor is required to save a robot pose.");
   if (!Array.isArray(hardware.motor_states) || hardware.motor_states.length !== count ||
-      hardware.motor_states.some(state => state !== 0))
+      hardware.motor_states.some(state => state !== (teaching || jogging ? 2 : 0)))
     throw Error("Support the arm and stop the motors before positioning it by hand and saving.");
   const q = hardware.measured;
   if (!Array.isArray(q) || q.length !== 7 || q.some(value => !Number.isFinite(value)) ||

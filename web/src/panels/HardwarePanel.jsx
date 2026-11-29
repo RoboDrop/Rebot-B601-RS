@@ -2,11 +2,12 @@ import React from "react";
 import { api, degrees, download } from "../utils.js";
 import { TOOLS } from "../document.js";
 import { JointRecordingPanel } from "../JointRecordingPanel.jsx";
+import RobotStopControls from "../RobotStopControls.jsx";
 const motorState = (state) => state === 0 ? "off" : state === 2 ? "on" :
   Number.isFinite(state) ? `state ${state}` : "unknown";
 
 export default function HardwarePanel({
-  docTool, selectTool, hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, obstacles, recordingPreview, setRecordingPreview,
+  docTool, selectTool, startTeaching, resumeTeaching, hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, obstacles, recordingPreview, setRecordingPreview,
 }) {
   return (
     <>
@@ -51,6 +52,20 @@ export default function HardwarePanel({
           ? "300 ms · readback verified"
           : "Verified before each run"}</dd>
       </dl>
+      <div className="section-label">GRAVITY SUPPORT</div>
+      <p className="validation">{hardware.gravity?.ready
+        ? `Estimated Wingman wrist load: ${Math.round(hardware.gravity.load_kg * 1000)} g. Playback uses gravity support and reports measured position error.`
+        : hardware.gravity?.reason || "Restart the controller to load the gravity support update."}</p>
+      <button className="full" disabled={locked || !online || !hardware.allowed ||
+        !hardware.calibrated || !hardware.gravity?.ready || hardware.phase !== "ready" ||
+        docTool !== hardware.tool}
+        title="Power the arm in Seeed basic gravity mode"
+        onClick={startTeaching}>Start gravity mode</button>
+      <p className="validation">Powers the arm and eases into hand guidance over half a second;
+        once the state says teaching, guide the arm, then Pause &amp; hold position.
+        Save robot pose in the Pose library; Resume gravity mode continues teaching.
+        Release motors turns motors off. Drive or power faults can still release the arm.</p>
+      {hardware.gravity?.active && <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching }} />}
       <label className="section-label">
         COMMAND UPDATES
         <select aria-label="Command update rate" value={hardware.control_hz ?? 50}
