@@ -4,6 +4,8 @@ import Scene from "./Scene.jsx";
 import { createHistory } from "./history.js";
 import {
   HOME,
+  projectHome,
+  withProjectHome,
   isReferenceHome,
   TOOLS,
   poseForTool,
@@ -17,13 +19,13 @@ import {
   planStartSource,
   matchesPlanStart,
   capturedRobotPose,
-  linearXYStep,
-  linearXYExample,
 } from "./document.js";
 import { api, download } from "./utils.js";
 import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
 import ScenePanel from "./panels/ScenePanel.jsx";
+import ConnectionControls from "./panels/ConnectionControls.jsx";
+import Help from "./Help.jsx";
 import HardwarePanel from "./panels/HardwarePanel.jsx";
 import RobotStopControls from "./RobotStopControls.jsx";
 import ControllerJogDialog from "./panels/ControllerJogDialog.jsx";
@@ -49,6 +51,7 @@ function App() {
     [online, setOnline] = useState(false),
     [cameraView, setCameraView] = useState({ view: "iso" });
   const [cameraLocked, setCameraLocked] = useState(false),
+    [showJointLocks, setShowJointLocks] = useState(true),
     [showHotkeys, setShowHotkeys] = useState(false),
     [showJog, setShowJog] = useState(false);
   const history = useRef(createHistory()), docRef = useRef(doc), hotkeyDialog = useRef(null);
@@ -359,15 +362,11 @@ function App() {
     }));
     message(`Added “${p.name}” to the sequence.`);
   }
-  function addLinearXY(example = false) {
-    const steps = example ? linearXYExample() : [linearXYStep()];
-    if (locked || doc.steps.length + steps.length > 60) return;
-    edit(d => ({ ...d, steps: [...d.steps, ...steps] }));
-    message(example
-      ? "Added XY out-and-back: +20 mm X / +10 mm Y, then return along the same line. Reorder after your starting pose."
-      : "Added a straight XY move. X/Y are relative to this step’s start; height and full orientation stay fixed.");
-  }
   async function buildPlan() {
+    if (doc.steps.some(s => s.kind === "linear_xy")) {
+      message("Remove legacy Linear XY steps before planning.", true);
+      return;
+    }
     const current = revision.current;
     await task(async () => {
       setPlan(null);
@@ -489,6 +488,22 @@ function App() {
     const state = await api("jog/history", { lease: executionLease.current, sequence, action, jog_speed: jogSpeed });
     if (sequence === jogInputSequence.current) setHardware(state);
   }
+  async function returnControllerHome(jogSpeed, stillWanted) {
+    const current = docRef.current;
+    const plan = await api("jog/home/plan", { lease: executionLease.current, tool: current.tool,
+      target: projectHome(current), speed: Math.max(.05, Math.min(current.speed, jogSpeed)), ramp: current.ramp });
+    if (!stillWanted() || docRef.current !== current) return;
+    const state = await api("continue", { plan_id: plan.id, lease: executionLease.current, confirm: "EXECUTE ON REBOT" });
+    setHardware(state);
+    if (!stillWanted()) setHardware(await api("stop", {}));
+    return plan.id;
+  }
+  function setControllerHome(id) {
+    const point = docRef.current.poses.find(p => p.id === id);
+    if (!point) return;
+    history.current.end();
+    edit(d => withProjectHome(d, point.q));
+  }
   async function cancelControllerJog() {
     if (executionLease.current && hardware.jog) {
       const sequence = ++jogInputSequence.current;
@@ -522,14 +537,10 @@ function App() {
       if (e.target.matches?.('input[type="range"]')) history.current.begin();
     }}>
       <header className="header">
-        <div className="brand">
+        <div className="brand" aria-label="Motion Studio">
           <span className="brand-icon">
             r<span>•</span>
           </span>
-          <div>
-            rebot <b>Motion Studio</b>
-            <small>B601-RS / WORKCELL 01</small>
-          </div>
         </div>
         {active && <div className="header-center"><span className="dot" /> PHYSICAL CONTROL</div>}
         <div className="header-actions">
@@ -537,17 +548,7 @@ function App() {
             onClick={() => { setPlaying(false); setShowJog(true); }}>Controller jog</button>
           <button title="Undo (⌘Z / Ctrl+Z)" disabled={locked || !history.current.canUndo} onClick={() => restoreHistory("undo")} aria-label="Undo">↶</button>
           <button title="Redo (⇧⌘Z / Ctrl+Shift+Z)" disabled={locked || !history.current.canRedo} onClick={() => restoreHistory("redo")} aria-label="Redo">↷</button>
-          <button aria-pressed={cameraLocked} className={cameraLocked ? "camera-lock engaged" : "camera-lock"}
-            title="Lock camera orbit, pan and zoom (C)" onClick={() => setCameraLocked(v => !v)}>
-            {cameraLocked ? "Camera locked" : "Lock camera"}
-          </button>
-          <button title="Keyboard shortcuts (?)" onClick={() => setShowHotkeys(v => !v)}>Hotkeys</button>
-          <button disabled={locked} onClick={() => file.current.click()}>
-            ↥ Import
-          </button>
-          <button onClick={() => download("rebot-project.json", doc)}>
-            ↧ Export project
-          </button>
+          <ConnectionControls {...{ hardware, setHardware, locked, online, task, message, replacePose }} />
           <span className={"connection " + (online ? "connected" : "")}>
             {online ? "● Planner online" : "○ Planner offline"}
           </span>
@@ -587,6 +588,7 @@ function App() {
               setupRevision={hardware.setup_revision}
               editorRef={poseEditor}
               cameraLocked={cameraLocked}
+              showJointLocks={showJointLocks}
               onEditStart={() => history.current.begin()}
               onEditEnd={() => history.current.end()}
               editable={!locked}
@@ -607,8 +609,6 @@ function App() {
               }}
             />
             <div className="view-heading">
-              <span className="eyebrow">DIGITAL TWIN</span>
-              <h1>Rebot B601-RS</h1>
               <div className="view-caption">
                 {ready
                   ? TOOLS[displayTool]
@@ -641,14 +641,24 @@ function App() {
                       : "⊞ Top"}
                 </button>
               ))}
+              <button aria-pressed={cameraLocked} className={cameraLocked ? "camera-lock engaged" : "camera-lock"}
+                title="Lock camera orbit, pan and zoom (C)" onClick={() => setCameraLocked(v => !v)}>
+                {cameraLocked ? "Camera locked" : "Lock camera"}
+              </button>
+              <button className="joint-visibility" aria-label="Show joint locks" title="Show or hide joint lock circles"
+                aria-pressed={showJointLocks} onClick={() => setShowJointLocks(v => !v)}>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M9 9 3 3M15 15l6 6" strokeWidth="5" strokeLinecap="round" />
+                  <circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
+                </svg>
+              </button>
             </div>
-            <div className="view-legend" title="Drag a joint to pose the arm; drag a wrist joint to rotate. Drag empty space to orbit; scroll to zoom.">
+            <div className="view-legend">
               <span>
                 <i /> Planned TCP path
-                {plan?.segments.some(s => s.method === "Linear XY") && <span className="linear-xy-legend">━ Linear XY</span>}
               </span>
               <span>Grid 50 mm</span>
-              <span>Controls ⓘ</span>
+              <Help label="Controls">Drag a joint to pose. Drag empty space to orbit. Shift-drag anywhere to pan. Scroll to zoom.</Help>
             </div>
           </div>
           <section className="timeline panel">
@@ -773,15 +783,23 @@ function App() {
             ))}
           </nav>
           <div className="scroll right-body">
-            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching }} />}
+            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, reorder, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching }} />}
             {tab === "scene" && <ScenePanel {...{ doc, edit, locked }} />}
-            {tab === "settings" && <HardwarePanel docTool={doc.tool} selectTool={selectTool} {...{ startTeaching, resumeTeaching, hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, recordingPreview, setRecordingPreview }} obstacles={doc.obstacles} />}
+            {tab === "settings" && <>
+              <div className="settings-actions">
+                <button onClick={() => setShowHotkeys(true)}>Hotkeys</button>
+                <button disabled={locked} onClick={() => file.current.click()}>Import project</button>
+                <button onClick={() => download("rebot-project.json", doc)}>Export project</button>
+              </div>
+              <HardwarePanel docTool={doc.tool} selectTool={selectTool} {...{ startTeaching, resumeTeaching, hardware, setHardware, locked, online, busy, active, recording, task, message, invalidatePlan, recordingPreview, setRecordingPreview }} obstacles={doc.obstacles} />
+            </>}
           </div>
         </aside>
       </main>
       {showJog && <ControllerJogDialog {...{ doc, hardware, online, setHardware, message }}
         onClose={() => setShowJog(false)} startJog={startControllerJog} jogInput={controllerJogInput}
         jogHistory={controllerJogHistory} cancelJog={cancelControllerJog}
+        returnHome={returnControllerHome} setHome={setControllerHome}
         savePoint={saveControllerPoint} renamePoint={renameControllerPoint} />}
       <dialog ref={hotkeyDialog} className="hotkey-dialog" aria-labelledby="hotkey-title"
         onCancel={() => setShowHotkeys(false)} onClose={() => setShowHotkeys(false)}
@@ -791,7 +809,7 @@ function App() {
         <dl>
           {[["⌘Z / Ctrl+Z", "Undo edit"], ["⇧⌘Z / Ctrl+Shift+Z", "Redo edit"],
             ["C", "Lock / unlock camera"], ["L", "Lock / unlock selected joint"],
-            ["E", "Show / hide pose editor"], ["1 / 2 / 3", "Isometric / front / top view"],
+            ["Shift + drag", "Pan model view"], ["E", "Show / hide pose editor"], ["1 / 2 / 3", "Isometric / front / top view"],
             ["?", "Show shortcuts"], ["Esc", "Deselect · pause preview · stop robot"]].map(([keys, description]) =>
             <div key={keys}><dt>{description}</dt><dd><kbd>{keys}</kbd></dd></div>)}
         </dl>

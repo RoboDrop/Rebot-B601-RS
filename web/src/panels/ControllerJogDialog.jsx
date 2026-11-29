@@ -1,3 +1,4 @@
+import Help from "../Help.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils.js";
 import { displayJointAngle } from "../document.js";
@@ -14,6 +15,8 @@ export default function ControllerJogDialog(props) {
   const [status, setStatus] = useState("Connecting to your USB controller…"), [bad, setBad] = useState(false);
   const [connecting, setConnecting] = useState(false), [working, setWorking] = useState(false), [editing, setEditing] = useState(false);
   const [pointName, setPointName] = useState("Point 1"), [selected, setSelected] = useState(doc.poses.at(-1)?.id || ""), [rename, setRename] = useState(null);
+  const [homing, setHoming] = useState(false);
+  const pendingHome = useRef(null), homePlan = useRef(null), homeRequested = useRef(false);
   const dialog = useRef(null), renameInput = useRef(null), latest = useRef(null), token = useRef(null), alive = useRef(true);
   const input = useRef(new ControllerInput()), operation = useRef(false), epoch = useRef(0);
   const inputAt = useRef(0), enabledRef = useRef(false), saving = useRef(null), cancellation = useRef(Promise.resolve());
@@ -28,6 +31,10 @@ export default function ControllerJogDialog(props) {
   function pause(text = "Jogging paused. Let go of both sticks and all direction buttons, then resume.") {
     enabledRef.current = false;
     pendingHistory.current = null;
+    pendingHome.current = null;
+    homeRequested.current = false;
+    homePlan.current = null;
+    setHoming(false);
     setEnabled(false);
     input.current.reset();
     invalidate();
@@ -43,18 +50,31 @@ export default function ControllerJogDialog(props) {
     catch { say("Mapping could not be saved in this browser.", true); }
   }
   function requestSave() {
-    if (saving.current || operation.current && !enabledRef.current) return;
+    if (homeRequested.current || saving.current || operation.current && !enabledRef.current) return;
     invalidate();
     input.current.reset();
     saving.current = latest.current.pointName;
     say("Braking to a hold, then saving the measured point…");
   }
   function requestHistory(action) {
-    if (!enabledRef.current || pendingHistory.current || saving.current || latest.current.hardware.jog_stream?.replay) return;
+    if (homeRequested.current || !enabledRef.current || pendingHistory.current || saving.current || latest.current.hardware.jog_stream?.replay) return;
     invalidate();
     input.current.reset();
     pendingHistory.current = action;
     say(action === "rewind" ? "Stopping, then rewinding the last movement…" : "Stopping, then redoing the movement…");
+  }
+  function requestHome() {
+    if (homeRequested.current || (operation.current && !enabledRef.current) || saving.current || pendingHistory.current || !sample.connected) return;
+    invalidate();
+    enabledRef.current = true;
+    setEnabled(true);
+    homeRequested.current = true;
+    setHoming(true);
+    const generation = epoch.current;
+    cancellation.current.then(() => {
+      if (alive.current && homeRequested.current && epoch.current === generation) pendingHome.current = generation;
+    }).catch(e => { pause(); say(e.message, true); });
+    say("Braking to a hold, then checking the route to default Home…");
   }
   function requestRename() {
     const point = latest.current.doc.poses.find(p => p.id === latest.current.selected);
@@ -121,6 +141,27 @@ export default function ControllerJogDialog(props) {
     let polling = false;
     const poll = async () => {
       const pending = latest.current, hw = pending.hardware;
+      if (homeRequested.current && (hw.error || hw.continuation_error || ["ready", "fault", "support_hold", "disconnected"].includes(hw.phase))) {
+        pause(hw.error || hw.continuation_error || hw.support_reason || "Return Home stopped. Check motor state before continuing.");
+      }
+      if (homePlan.current && hw.plan_id === homePlan.current && hw.hold_settled) {
+        say(hw.hold_position_check?.target_reached
+          ? "Home reached. Motors are holding. Support the arm, then double-click Release motors when ready."
+          : "Home movement finished; waiting for measured position to settle at the target. Motors remain on.");
+      }
+      if (pendingHome.current !== null && !operation.current && hw.hold_settled && hw.jog_stream?.stopped) {
+        const generation = pendingHome.current;
+        pendingHome.current = null;
+        operation.current = true;
+        const wanted = () => alive.current && homeRequested.current && epoch.current === generation &&
+          !document.hidden && document.hasFocus() && performance.now() - inputAt.current < 250;
+        cancellation.current.then(() => {
+          if (wanted()) return pending.returnHome(pending.speed, wanted);
+        }).then(id => {
+          if (wanted() && id) { homePlan.current = id; say("Returning to default Home. Pause or B stops the return."); }
+        }).catch(e => { if (wanted()) { pause(); say(e.message, true); } })
+          .finally(() => { operation.current = false; });
+      }
       if (pendingHistory.current && !operation.current && hw.hold_settled) {
         const action = pendingHistory.current;
         const generation = epoch.current;
@@ -164,7 +205,7 @@ export default function ControllerJogDialog(props) {
         const current = latest.current;
         if (!state.connected) {
           input.current.reset();
-          if (enabledRef.current) pause(state.error || "Controller input lost. Jogging paused; reconnect to resume.");
+          if (enabledRef.current || homeRequested.current) pause(state.error || "Controller input lost. Jogging paused; reconnect to resume.");
           else if (state.error) say(state.error, true);
           return;
         }
@@ -177,6 +218,10 @@ export default function ControllerJogDialog(props) {
           return;
         }
         const result = input.current.read(state, current.mapping, current.doc.tool, performance.now());
+        if (homeRequested.current && Object.keys(controllerDirection(state, current.mapping, current.doc.tool)).length) {
+          pause("Return Home cancelled by a jog direction. Release the controls before resuming.");
+          return;
+        }
         if (!current.editing && !current.rename) {
           for (const action of result.actions) {
             if (action === "pause") pause();
@@ -203,7 +248,7 @@ export default function ControllerJogDialog(props) {
         }
         if (!enabledRef.current || operation.current || saving.current || pendingHistory.current || current.editing || current.rename) return;
         if (!hw.jog || !["preparing", "running", "holding"].includes(hw.phase)) {
-          pause(hw.error || "Robot session stopped. Start a new jogging session to continue."); return;
+          pause(hw.error || hw.support_reason || "Robot session stopped. Start a new jogging session to continue."); return;
         }
         if (hw.phase === "preparing") return;
         operation.current = true;
@@ -212,7 +257,7 @@ export default function ControllerJogDialog(props) {
           latest.current.speed === capturedSpeed && !document.hidden && document.hasFocus() &&
           performance.now() - inputAt.current < 250;
         cancellation.current.then(() => {
-          if (wanted()) return current.jogInput(result.direction, capturedSpeed, wanted);
+          if (wanted()) return current.jogInput(homeRequested.current ? {} : result.direction, capturedSpeed, wanted);
         }).catch(e => { if (wanted()) { pause(); say(e.message, true); } })
           .finally(() => { operation.current = false; });
       } catch (e) { if (alive.current) { setSample({ connected: false }); pause(e.message); } }
@@ -231,7 +276,7 @@ export default function ControllerJogDialog(props) {
     };
   }, []);
   useEffect(() => { if (rename) { renameInput.current?.focus(); renameInput.current?.select(); } }, [rename?.id]);
-  const canRobot = online && hardware.jog_protocol === 4 && hardware.tool === doc.tool && hardware.allowed && hardware.calibrated &&
+  const canRobot = online && hardware.jog_protocol === 7 && hardware.tool === doc.tool && hardware.allowed && hardware.calibrated &&
     (hardware.phase === "ready" || hardware.jog && hardware.phase === "holding");
   const neutral = input.current.neutral && !Object.keys(controllerDirection(sample, mapping, doc.tool)).length;
   const unavailable = !sample.connected || !neutral || working || editing || Boolean(rename);
@@ -249,28 +294,35 @@ export default function ControllerJogDialog(props) {
       <div className="controller-connection"><span className={sample.connected ? "pad-connected" : "muted"}>
         {sample.connected ? "● Switch 2 Pro · USB connected" : "○ Waiting for Switch 2 Pro · USB"}</span>
         <button disabled={connecting || enabled || working} onClick={connect}>{connecting ? "Connecting…" : token.current ? "Reconnect USB" : "Connect USB controller"}</button></div>
-      <ControllerDrawing {...{ mapping, sample }} />
       <div className="controller-mode">
         <button className="primary" disabled={unavailable || !canRobot || enabled} onClick={start}>
           {working ? "Preparing…" : hardware.jog ? "Resume robot jogging" : "Start robot jogging"}</button>
+        <button className="accent" disabled={!online || hardware.jog_protocol !== 7 || hardware.home_protocol !== 1 || !hardware.jog ||
+          !["running", "holding"].includes(hardware.phase) || hardware.tool !== doc.tool || unavailable || homing || Boolean(saving.current)}
+          title="One click brakes jogging, plans a collision-checked route, then physically moves to default Home. Motors remain on."
+          onClick={requestHome}>{homing ? (hardware.returning_home && hardware.hold_settled && hardware.hold_position_check?.target_reached ? "⌂ Home reached" : "Returning Home…") : "⌂ Return to Home"}</button>
         <button disabled={!enabled && !working} onClick={() => pause()}>Pause</button></div>
-      <p className="controller-help">Physical robot · Hold a direction for continuous motion; release to brake smoothly and hold.
+      <div className={bad ? "controller-status error" : "controller-status"} role="status">{status}</div>
+      {hardware.phase === "support_hold" && hardware.timing_hold_latched && <p role="alert">
+        {hardware.support_reason} {hardware.support_health?.issues?.join("; ")} Support the arm before deliberately releasing motors. This session cannot resume motion.
+      </p>}
+      <ControllerDrawing {...{ mapping, sample }} />
+      <Help label="Jog controls">Physical robot · Hold a direction for continuous motion; release to brake smoothly and hold.
         At 100%: up to 100 mm/s translation, 45°/s rotation, or 10 mm/s finger travel. X/Y/Z are world axes; joint signs follow the editor.
-        Translation, joint rotation, and fingers use the strongest input group. C is not exposed by this USB report profile.</p>
+        Translation, joint rotation, and fingers use the strongest input group. C is not exposed by this USB report profile.</Help>
       <div className="controller-history">
         <button disabled={!enabled || !hardware.jog_stream?.undo_count || Boolean(hardware.jog_stream?.replay)} onClick={() => requestHistory("rewind")}>− Rewind movement</button>
         <button disabled={!enabled || !hardware.jog_stream?.redo_count || Boolean(hardware.jog_stream?.replay)} onClick={() => requestHistory("redo")}>+ Redo movement</button>
         <span>{hardware.jog_stream?.replay ? `${hardware.jog_stream.replay === 'rewind' ? 'Rewinding' : 'Redoing'}…` : `${hardware.jog_stream?.undo_count || 0} movements recorded`}</span>
       </div>
-      <p className="controller-help"><strong>Joint limits only · collision checking off.</strong> Small stick movements give fine control; full deflection reaches the selected speed.</p>
+      <p className="controller-help"><strong>Manual jogging: joint limits only · collision checking off.</strong> Return to Home checks the route and live collisions.</p>
       <div className="controller-speed"><label htmlFor="jog-speed">Jog speed <strong>{Math.round(speed * 100)}%</strong></label>
         <button aria-label="Slower jogging" onClick={() => changeSpeed(speed - .1)}>−</button>
         <input id="jog-speed" type="range" min="1" max="100" step="1" value={Math.round(speed * 100)} onChange={e => changeSpeed(Number(e.target.value) / 100)} />
         <button aria-label="Faster jogging" onClick={() => changeSpeed(speed + .1)}>+</button></div>
       <p className="controller-help">Current maximum: {Math.round(speed * 100)} mm/s · {(speed * 45).toFixed(2)}°/s.</p>
-      {online && hardware.jog_protocol !== 4 && <p role="alert">Restart Motion Studio’s backend while disconnected to load controller motion history.</p>}
-      {!canRobot && hardware.phase === "disconnected" && <p className="controller-help">Connect the robot in Settings to enable jogging.</p>}
-      <div className={bad ? "controller-status error" : "controller-status"} role="status">{status}</div>
+      {online && (hardware.jog_protocol !== 7 || hardware.home_protocol !== 1) && <p role="alert">Updated backend required for latched fault hold. Restart only after the arm is supported and disconnected.</p>}
+      {!canRobot && hardware.phase === "disconnected" && <p className="controller-help">Connect the robot to jog.</p>}
       {sample.connected && !input.current.neutral && <small className="muted">Let go of both sticks and release every button before resuming.</small>}
       <details open={editing} onToggle={e => { setEditing(e.currentTarget.open); if (e.currentTarget.open) pause("Edit any mapping below; changes save in this browser."); }}>
         <summary>Edit commands & directions</summary>
@@ -290,10 +342,10 @@ export default function ControllerJogDialog(props) {
       {!editing && <div className="controller-legend">{Object.entries(BUTTONS).filter(([key]) => mapping.buttons[key] !== "none").map(([key, label]) =>
         <span key={key} className={sample.buttons?.includes(key) ? "active" : ""}><b>{label}</b> {ACTIONS[mapping.buttons[key]]}</span>)}</div>}
     </section><aside className="controller-points"><h3>Saved points <span>{doc.poses.length}</span></h3>
-      <p>Same pose library. Autosaved with your project.</p>
+      <Help label="Pose library">Shared with the editor and autosaved with your project.</Help>
       <label>Next point name<input maxLength="80" value={pointName} onChange={e => setPointName(e.target.value)} /></label>
       <button className="accent full" disabled={!pointName.trim() || doc.poses.length >= 200 || Boolean(rename) ||
-        (!hardware.jog || !["running", "holding"].includes(hardware.phase))} onClick={requestSave}>
+        (homing || !hardware.jog || !["running", "holding"].includes(hardware.phase))} onClick={requestSave}>
         Save robot point{shortcut("save") && ` · ${shortcut("save")}`}</button>
       <div className="controller-point-list">{doc.poses.map(point => <button key={point.id} className={selected === point.id ? "selected" : ""}
         onClick={() => setSelected(point.id)}><span>{point.name}</span><small>{point.q.slice(0, 6).map((q, i) => (displayJointAngle(q, i, doc.tool) * 180 / Math.PI).toFixed(0)).join(" / ")}°{doc.tool === "wingman" ? " · from Home" : ""}</small></button>)}</div>
@@ -301,7 +353,9 @@ export default function ControllerJogDialog(props) {
         onChange={e => setRename({ ...rename, name: e.target.value })} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setRename(null); } }} />
         <div className="controller-mode"><button type="submit" disabled={!rename.name.trim()}>Save name</button><button type="button" onClick={() => setRename(null)}>Cancel</button></div></form>
         : <button className="full" disabled={!selected} onClick={requestRename}>Rename selected point{shortcut("rename") && ` · ${shortcut("rename")}`}</button>}
-      <p>Saving a robot point waits for a settled hold and uses fresh measured angles. Renaming leaves existing sequence snapshots unchanged.</p>
+      <button className="full" disabled={!selected || enabled || working || homing}
+        onClick={() => { props.setHome(selected); say("Default Home updated from the selected point."); }}>Set selected point as Home</button>
+      <Help label="Saving points">Saving waits for a settled hold and uses fresh measured angles. Renaming leaves existing sequence snapshots unchanged.</Help>
       {hardware.jog && <div className="controller-robot-actions"><button className="full" onClick={async () => { pause(); try { setHardware(await api("stop", {})); } catch (e) { say(e.message, true); } }}>Stop robot · {hardware.gravity?.active ? "hold" : "disable torque"}</button>
         <button className="danger full" title="Support the arm first. Double-click to disable motor torque." onDoubleClick={release}>Release motors · double-click</button></div>}
     </aside></div>

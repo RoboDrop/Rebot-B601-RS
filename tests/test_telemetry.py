@@ -109,6 +109,25 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(failed["torque_nm"][-1], 0.2)
         self.assertEqual(failed["feedback_sequence"][-1], 102)
 
+    def test_late_wakeup_without_gravity_records_gap_before_disabling(self):
+        clock = SimpleNamespace(now=100.)
+        clock.monotonic = lambda: clock.now
+        def wait(abort, deadline): clock.now = deadline + .151
+        plan = {"id": "test-wakeup", "start": HOME, "duration": 1.,
+                "frames": [{"t": 0, "q": HOME}, {"t": 1, "q": HOME}]}
+        with patch('rebot_planner.hardware.time', clock), \
+             patch('rebot_planner.hardware.CollisionMonitor', ClearMonitor), \
+             patch('rebot_planner.hardware.wait_control_deadline', wait):
+            self.hw.execute(plan)
+            self.hw.worker.join(2)
+        self.assertFalse(self.hw.worker.is_alive())
+        self.assertEqual(self.hw.last_fault['error'], 'Control loop overrun')
+        self.assertFalse(any(m.enabled for m in self.hw.motors))
+        event = self.hw.trace.metadata['control_overruns']['first']
+        self.assertEqual(event['stage'], 'loop_start')
+        self.assertAlmostEqual(event['lateness_s'], .151)
+        self.assertTrue(all(age > .15 for age in event['command_age_s']))
+
 
 if __name__ == "__main__":
     unittest.main()

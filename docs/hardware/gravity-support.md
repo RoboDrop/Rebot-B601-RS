@@ -113,14 +113,36 @@ still govern execution; the accuracy report does not change their thresholds.
 | --- | --- |
 | Pause, browser heartbeat loss, teaching deadline, gravity effort outside the configured envelope, motion outrunning a fresh valid gravity result | Cancel guidance/sequence; latch powered hold at the last target |
 | Powered hold | Restore commissioned position gains; retain last valid feedforward; keep fresh-feedback, collision, bounds, tracking, drive, temperature, send and loop-timing checks |
+| Control-loop timing overrun, software/geometry failure, delayed or missing feedback, exhausted watchdog margin | Cancel motion; latch the cached last commanded position with zero velocity and last valid feedforward. No freshness gate may release torque. Record health as unverified when appropriate; never resume this session or re-enable a motor. |
 | Explicit Release, disconnect, shutdown | Attempt to disable every installed motor |
-| Collision/geometry-worker failure, stale/missing/invalid gravity result, stale/missing feedback, drive fault, temperature cutoff, excess tracking error, failed CAN send, control overrun | Fault; attempt to disable every installed motor |
+| Confirmed drive fault or temperature cutoff | Send zero effort once and stop refreshing only that joint; retain fixed hold attempts on the remaining joints. Report the unavailable joint; never auto-enable it. |
+| Failed hold send | Record the joint and failure; continue fixed hold attempts on other joints and retry on subsequent ticks without clearing faults or enabling motors |
 | Interruption during startup before all motors are enabled | Abort startup; attempt to disable every installed motor |
+
+The control loop reads the existing receive cache. MotorBridge 0.6.0's
+[`poll_feedback_once` implementation](https://github.com/motorbridge/motorbridge/blob/v0.6.0/motor_core/src/controller.rs#L80)
+locks the receive path and drains until the queue is empty; it is not a bounded
+cache refresh. The
+[`disable` implementation](https://github.com/motorbridge/motorbridge/blob/v0.6.0/motor_vendors/robstride/src/motor.rs#L429)
+waits for status acknowledgement with a 240 ms timeout per host-ID attempt.
+Neither belongs in recovery while other joints need hold refreshes. A protected
+joint instead receives one zero-effort command and no further refresh; its
+existing drive protection/watchdog remains active. A failed zero-effort send is
+reported and does not prevent attempts on other joints.
 
 Power retention is a software interruption behavior, not a fall-prevention
 guarantee. A drive that turns itself off, lost electrical power, lost CAN, or a
 process failure can defeat it. The existing 300 ms motor watchdog is unchanged.
-Powered hold has no automatic resume or unchecked Home recovery. During teaching,
+On macOS, an execution-scoped `NSProcessInfo` user-initiated/latency-critical
+activity and CAN-thread user-interactive QoS request reduce avoidable scheduling
+throttling. They start after worker warmup, before motor enable, and remain until
+motors are disabled. No persistent host setting is changed. They are scheduling
+hints, not real-time guarantees. See Apple's
+[activity API](https://developer.apple.com/documentation/foundation/processinfo?language=objc)
+and [thread QoS guidance](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/PrioritizeWorkAtTheTaskLevel.html).
+Powered hold has no automatic resume or unchecked Home recovery. A fault hold
+also blocks explicit resume for that session; support the arm before deliberate
+release. During an ordinary teaching pause,
 **Save robot pose** captures the stable measured held position. **Resume gravity
 mode** explicitly returns to hand guidance on the same CAN worker and lease,
 without disabling/re-enabling motors. It starts the half-second transition from

@@ -1,5 +1,7 @@
-import React, { useState } from "react";
-import { HOME_REFERENCE, homePose, displayJointAngle, storedJointAngle, LOW, HIGH, uid, capturedRobotPose } from "../document.js";
+import Help from "../Help.jsx";
+import NumberInput from "../NumberInput.jsx";
+import React, { useState, useRef } from "react";
+import { HOME_REFERENCE, homePose, projectHome, withProjectHome, displayJointAngle, storedJointAngle, LOW, HIGH, uid, capturedRobotPose } from "../document.js";
 import { api, degrees, radians } from "../utils.js";
 
 export default function PosePanel({
@@ -7,6 +9,9 @@ export default function PosePanel({
 }) {
   const [poseName, setPoseName] = useState("New pose");
   const [renaming, setRenaming] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const editingPose = doc.poses.find(p => p.id === editingId);
+  const scroll = useRef(null);
   const teaching = hardware.teaching === true && ["teaching", "support_hold"].includes(hardware.phase);
   let captureReason = "";
   try { capturedRobotPose(hardware, doc.tool); }
@@ -21,7 +26,7 @@ export default function PosePanel({
           aria-controls="pose-editor" title="Show or hide joint and XYZ controls"
           onClick={() => setShowPoseEditor(v => !v)}>⚙ {showPoseEditor ? "Hide" : "Edit"}</button>
       </div>
-      <div className="scroll">
+      <div className="scroll" ref={scroll}>
         <div className="save-pose">
           <input
             aria-label="Pose name"
@@ -38,30 +43,40 @@ export default function PosePanel({
             onClick={() => captureRobotPose(poseName)}>
             ⌖ Save robot pose
           </button>
-          <small className="capture-help">{!online ? "Motion Studio must be online to read the robot." : captureReason ||
+          <Help label="Capture tips">{!online ? "Motion Studio must be online to read the robot." : captureReason ||
             (hardware.phase === "support_hold" && teaching ? "Motors are holding. Save this pose, then Resume gravity mode to teach the next one." :
             teaching ? "Guide slowly, pause your hand, then save the measured pose." :
-            "Position the supported arm by hand with motors off, then save. This does not move the robot.")}</small>
-          <button
+            "Position the supported arm by hand with motors off, then save. This does not move the robot.")}</Help>
+          {showPoseEditor && <button
             className="save-editor-pose"
-            disabled={locked || !poseName.trim() || doc.poses.length >= 200}
+            disabled={locked || !poseName.trim() || (!editingPose && doc.poses.length >= 200)}
             onClick={() => {
-              edit((d) => ({
-                ...d,
-                poses: [
-                  ...d.poses,
-                  { id: uid(), name: poseName.trim(), q: [...q] },
-                ],
-              }));
-              message(`Saved editor pose “${poseName.trim()}”.`);
+              const name = poseName.trim();
+              edit(d => ({ ...d, poses: editingPose
+                ? d.poses.map(p => p.id === editingPose.id ? { ...p, name, q: [...q] } : p)
+                : [...d.poses, { id: uid(), name, q: [...q] }] }));
+              message(`${editingPose ? "Updated" : "Saved editor pose"} “${name}”.`);
+              setEditingId(null);
             }}
           >
-            ＋ Save editor pose
-          </button>
+            {editingPose ? "Save changes" : "＋ Save editor pose"}
+          </button>}
+          {showPoseEditor && editingPose && <button className="text-button" disabled={locked}
+            onClick={() => { replacePose(editingPose.q); setEditingId(null); setPoseName("New pose"); }}>Cancel edit</button>}
+        </div>
+        <div className="pose-card">
+          <button className="pose-load" disabled={locked} onClick={() => { setEditingId(null); replacePose(projectHome(doc)); }}
+            title="Load default Home in the editor; does not move the robot.">⌂ <span>Default Home</span></button>
+          <span className="home-lock" role="img" aria-label="Protected Home" title="Default Home cannot be deleted">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V6a4 4 0 0 1 8 0v4" />
+            </svg>
+          </span>
+          <button disabled={locked || doc.steps.length >= 60} onClick={() => addMove({ name: "Home", q: projectHome(doc) })}
+            aria-label="Add default Home to sequence">＋</button>
         </div>
         {showPoseEditor && <div id="pose-editor">
-        <div className="section-label">STRAIGHT XYZ · MM</div>
-        <small className="capture-help">Move the tool along one world axis, keeping orientation fixed. Editor only; plan before execution.</small>
+        <div className="section-label">XYZ · MM <Help>Move the tool along one world axis, keeping orientation fixed. Editor only; plan before execution.</Help></div>
         <div className="joint-controls">
           {["X", "Y", "Z"].map((axis, i) => (
             <div className="joint" key={axis}>
@@ -69,7 +84,7 @@ export default function PosePanel({
                 <span className="joint-name">{axis}</span>
                 <span className="muted">Tool position</span>
                 <label>
-                  <input aria-label={`Tool ${axis} millimeters`} type="number" step="1"
+                  <NumberInput aria-label={`Tool ${axis} millimeters`} type="number" step="1"
                     disabled={locked || !tcp} value={tcp ? Number((tcp[i] * 1000).toFixed(1)) : ""}
                     onChange={e => { if (e.target.value !== "") updateCartesian(i, Number(e.target.value)); }} />
                   <span>mm</span>
@@ -82,7 +97,7 @@ export default function PosePanel({
           ))}
         </div>
         <div className="section-label">
-          {referenceHome ? "JOINT ANGLES FROM HOME" : "JOINT POSITION"}{" "}
+          {referenceHome ? "JOINTS · FROM HOME" : "JOINT POSITION"}{" "}
           <button
             className="text-button"
             disabled={locked}
@@ -92,9 +107,9 @@ export default function PosePanel({
             {referenceHome ? "Home / zero ↺" : "Reset ready ↺"}
           </button>
         </div>
-        {referenceHome && <small className="capture-help">
+        {referenceHome && <Help label="Home reference">
           Measured home reads 0°. The fitted model still has a {HOME_REFERENCE.unresolved_J4_J2_gap_mm.toFixed(2)} mm J4/J2 gap.
-        </small>}
+        </Help>}
         <div className="joint-controls">
           {q.slice(0, 6).map((v, i) => (
             <div className="joint" key={i}>
@@ -113,7 +128,7 @@ export default function PosePanel({
                   }
                 </span>
                 <label>
-                  <input
+                  <NumberInput
                     aria-label={`Joint ${i + 1} degrees`}
                     type="number"
                     step="1"
@@ -146,7 +161,7 @@ export default function PosePanel({
             <span className="joint-name">⇔</span>
             <span title="Nominal modeled finger travel. Motor endpoints recorded; physical jaw spacing not measured.">Modeled travel ⓘ</span>
             <label>
-              <input
+              <NumberInput
                 aria-label="Finger travel millimeters"
                 type="number"
                 min="0"
@@ -179,7 +194,7 @@ export default function PosePanel({
 
         </div>
         <details>
-          <summary>Position target / inverse kinematics</summary>
+          <summary>Position target (IK)</summary>
           <div className="xyz">
             {["X", "Y", "Z"].map((a, i) => (
               <label key={a}>
@@ -215,9 +230,7 @@ export default function PosePanel({
           >
             Solve position
           </button>
-          <small className="muted">
-            Orientation is free. Plan a sequence to validate the path.
-          </small>
+          <Help label="IK">Orientation is free. Plan a sequence to validate the path.</Help>
         </details>
         </div>}
         <div className="section-label">
@@ -225,7 +238,7 @@ export default function PosePanel({
         </div>
         <div className="pose-list">
           {doc.poses.map(p => (
-            <div className="pose-card" key={p.id}>
+            <div className={`pose-card${editingId === p.id ? " editing" : ""}`} key={p.id}>
               {renaming?.id === p.id ? (
                 <form className="pose-rename" onSubmit={event => {
                   event.preventDefault();
@@ -255,7 +268,7 @@ export default function PosePanel({
                 className="pose-load"
                 title={`Load ${p.name}`}
                 disabled={locked}
-                onClick={() => replacePose(p.q)}
+                onClick={() => { setEditingId(null); replacePose(p.q); }}
               >
                 <span className="pose-icon">⌖</span>
                 <span>
@@ -267,6 +280,26 @@ export default function PosePanel({
                       .join(" · ")}
                   </small>
                 </span>
+              </button>
+              <button className="pose-home-button pose-action" disabled={locked}
+                aria-label={`Set ${p.name} as Home`} title={`Set ${p.name} as Home`}
+                onClick={() => { edit(d => withProjectHome(d, p.q)); message(`Default Home updated from “${p.name}”.`); }}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-8h6v8" />
+                </svg>
+              </button>
+              <button className="pose-action" disabled={locked} aria-label={`Edit ${p.name}`} title={`Edit ${p.name}`}
+                onClick={() => {
+                  replacePose(p.q);
+                  setEditingId(p.id);
+                  setPoseName(p.name);
+                  setRenaming(null);
+                  setShowPoseEditor(true);
+                  scroll.current?.scrollTo({ top: 0, behavior: "smooth" });
+                }}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14z" />
+                </svg>
               </button>
               <button className="icon subtle pose-rename-button"
                 aria-label={`Rename ${p.name}`} title={`Rename ${p.name}`} disabled={locked}

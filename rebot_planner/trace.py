@@ -14,7 +14,7 @@ _VECTOR_FIELDS = ("desired_position", "desired_velocity", "actual_position", "ac
     "raw_position", "temperatures_c", "tracking_error", "feedback_age", "torque_nm",
     "feedback_received_time", "feedback_timestamp_uncertainty", "gravity_nm")
 _SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time", "command_interval",
-    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s")
+    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s", "process_cpu_s")
 _STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
            "commands_ready", "sends_done", "cycle_done", "trace_done")
 _PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold", "teaching_transition")

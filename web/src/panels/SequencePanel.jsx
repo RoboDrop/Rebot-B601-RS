@@ -1,21 +1,19 @@
 import React from "react";
 import { MAX_SPEED, speedPercent, uid, displayJointAngle } from "../document.js";
-import { api, degrees, download } from "../utils.js";
-import LinearXYFields from "../LinearXYFields.jsx";
+import { degrees, download } from "../utils.js";
+import Help from "../Help.jsx";
 import RobotStopControls from "../RobotStopControls.jsx";
 
 export default function SequencePanel({
-  doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan,
+  doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, reorder, buildPlan,
   hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching,
 }) {
   return (
     <>
       <div className="section-label">
-        SEQUENCE BUILDER <span>{doc.steps.length}/60</span>
+        SEQUENCE <span>{doc.steps.length}/60</span>
       </div>
       <div className="add-actions">
-        <button className="linear-xy-add" disabled={locked || doc.steps.length >= 60}
-          onClick={() => addLinearXY()}>＋ Linear XY</button>
         <button
           disabled={locked || doc.steps.length >= 60}
           onClick={() =>
@@ -50,8 +48,8 @@ export default function SequencePanel({
           ＋ Gripper
         </button>}
       </div>
-      <button className="text-button linear-xy-example" disabled={locked || doc.steps.length > 58}
-        onClick={() => addLinearXY(true)}>＋ Add XY out-and-back example</button>
+      {doc.steps.some(s => s.kind === "linear_xy") &&
+        <p className="error-text">Remove legacy Linear XY steps to plan.</p>}
       {doc.tool === "wingman" && doc.steps.some(s => s.kind === "gripper") &&
         <p className="error-text">Gripper actions require J7. Remove those steps before planning with Wingman.</p>}
       {!doc.steps.length ? (
@@ -59,7 +57,7 @@ export default function SequencePanel({
           <span>⌁</span>
           <h3>No steps yet</h3>
           <button disabled={locked} onClick={demo}>
-            Load example sequence ↗
+            Load example
           </button>
         </div>
       ) : (
@@ -97,7 +95,7 @@ export default function SequencePanel({
                     {s.kind === "move"
                       ? "JOINT MOVE"
                       : s.kind === "linear_xy"
-                        ? "LINEAR XY · FIXED HEIGHT & ORIENTATION"
+                        ? "UNSUPPORTED STEP"
                         : s.kind === "wait"
                         ? "DWELL"
                         : "GRIPPER"}
@@ -118,7 +116,7 @@ export default function SequencePanel({
                   ×
                 </button>
               </div>
-              {["move", "linear_xy"].includes(s.kind) && <div className="step-timing">
+              {s.kind === "move" && <div className="step-timing">
                 <label>
                   <input type="checkbox" aria-label={`Step ${i + 1} custom speed`}
                     checked={s.speed !== undefined} disabled={locked}
@@ -141,9 +139,7 @@ export default function SequencePanel({
               </div>}
               <div className="step-detail">
                 {s.kind === "linear_xy" ? (
-                  <LinearXYFields step={s} index={i} disabled={locked}
-                    onChange={delta_xy => edit(d => ({ ...d, steps: d.steps.map(x =>
-                      x.id === s.id ? { ...x, delta_xy } : x) }))} />
+                  <span className="error-text">Linear XY removed · delete this step</span>
                 ) : s.kind === "move" ? (
                   <span>
                     {s.q
@@ -243,26 +239,26 @@ export default function SequencePanel({
       </div>
       <button
         className="primary full"
-        disabled={locked || !doc.steps.length || !online || !ready}
+        disabled={locked || !doc.steps.length || !online || !ready || doc.steps.some(s => s.kind === "linear_xy")}
         onClick={buildPlan}
       >
         {busy ? "Planning…" : "◇ Plan sequence"}
         <span>↗</span>
       </button>
       {!recording && <div className="planning-note">
-        <p title="Plan from the captured pose, preview it, then execute. The arm holds its final pose until stopped.">
+        <Help label="Playback safety">
           {hardware.gravity?.ready
-            ? "Playback follows the planned timing with gravity support. Position errors are reported without pausing the sequence. Stop or heartbeat loss holds position; hardware and collision faults still disable torque."
-            : "Stop or loss of contact disables torque; support the arm if it may fall."}
-        </p>
+            ? "Playback uses gravity support. Stop or heartbeat loss holds position; hardware and collision faults disable torque. Position errors are reported without pausing."
+            : "Stop or loss of contact disables torque. Support the arm if it may fall."}
+        </Help>
       </div>}
       {plan && !active && hardware.actual && (
         <div className="planning-note">
           <p>{plan.simulation_only
-            ? "Simulation-only plan. Apply recorded limits and plan from the live robot before executing."
+            ? "Simulation only · replan from live pose."
             : startMatches
-            ? "Robot position matches this plan’s start."
-            : "Robot position differs from this plan’s start. Replan from the live robot before executing."}</p>
+            ? "Start pose matches."
+            : "Start pose changed · replan."}</p>
           {(plan.simulation_only || !startMatches) && <button disabled={locked || startSource !== "live"} onClick={() =>
             buildPlan()}>
             Replan from live pose
@@ -289,11 +285,11 @@ export default function SequencePanel({
       <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching, recording }} />
       {plan && (
         <>
-          <p className="validation">✓ {plan.validation}</p>
-          {plan.cartesian && <p className="validation cartesian-validation">
+          <Help label="Plan checks">{plan.validation}</Help>
+          {plan.cartesian && <Help label="Path accuracy">
             Straight-path checks: ≤ {(plan.cartesian.position_tolerance_m * 1000).toFixed(1)} mm position / {degrees(plan.cartesian.angular_tolerance_rad).toFixed(2)}° orientation.
             {" "}Model checks; physical accuracy depends on calibration and tracking.
-          </p>}
+          </Help>}
           <button
             className="full"
             onClick={() =>

@@ -187,6 +187,50 @@ class JogPlanningTests(unittest.TestCase):
 
 
 class JogStreamTests(unittest.TestCase):
+    def test_held_button_renews_input_without_rebuilding_history(self):
+        stream, _ = self.make()
+        with stream.lock:
+            stream.update({'j1': 1}, .3, 1)
+            recorded_at = stream.recorded_at
+            with patch.object(stream, '_record', side_effect=AssertionError('Redundant history work')):
+                stream.update({'j1': 1}, .3, 2)
+            self.assertEqual(stream.sequence, 2)
+            self.assertEqual(stream.recorded_at, recorded_at)
+            self.assertEqual(stream.direction, {'j1': 1})
+            stream.input_at = time.monotonic() - INPUT_TIMEOUT - .01
+            with self.assertRaisesRegex(ValueError, 'Release both sticks'):
+                stream.update({'j1': 1}, .3, 3)
+            self.assertTrue(stream.needs_neutral)
+
+    def test_can_sampling_uses_approved_stop_without_waiting_for_planner_lock(self):
+        stream, _ = self.make()
+        stream.close()
+        plan = plan_jog(payload(direction={'j1': 1}), ClearModel())
+        stream.timeline = [(10., plan)]
+        locked, release, sampled = threading.Event(), threading.Event(), threading.Event()
+        result = []
+        def block():
+            with stream.lock:
+                locked.set()
+                release.wait(2)
+        def sample():
+            result.extend([stream.sample(10.04), stream.sample(11. + plan['duration'])])
+            sampled.set()
+        writer = threading.Thread(target=block)
+        reader = threading.Thread(target=sample)
+        writer.start()
+        try:
+            self.assertTrue(locked.wait(1))
+            reader.start()
+            self.assertTrue(sampled.wait(.2), 'CAN sampling blocked behind the planner lock')
+        finally:
+            release.set()
+            writer.join(2)
+            if reader.ident is not None: reader.join(2)
+        np.testing.assert_allclose(result[0][0], sample_jog(plan, .04), atol=1e-12)
+        self.assertTrue(result[1][1])
+        np.testing.assert_allclose(result[1][0][1:], np.zeros((3, 7)))
+
     def make(self):
         worker=FastPlanner();stream=JogStream(HOME,'gripper',[],planner=worker)
         self.addCleanup(stream.close)
@@ -368,6 +412,14 @@ class JogStreamTests(unittest.TestCase):
 
 
 class JogExecutionTests(unittest.TestCase):
+    def test_late_cancel_is_noop_only_when_no_execution_session_exists(self):
+        hw = Hardware()
+        self.assertEqual(hw.cancel_jog('retired', 1)['phase'], 'disconnected')
+        hw.lease, hw.jog_session = 'replacement', True
+        with self.assertRaisesRegex(ValueError, 'different execution session'):
+            hw.cancel_jog('retired', 2)
+        self.assertEqual(hw.lease, 'replacement')
+
     def make(self, wingman=False):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         config = json.loads((ROOT/'config/hardware.example.json').read_text())
@@ -416,6 +468,92 @@ class JogExecutionTests(unittest.TestCase):
         self.settled(hw)
         return state['lease']
 
+    def home_plan(self, hw, app, lease):
+        target = list(hw.hold_target); target[0] += .05
+        return app.post('/api/jog/home/plan', {'lease': lease, 'tool': hw.tool,
+            'target': target, 'speed': .5, 'ramp': 1.})
+
+    def test_home_return_uses_checked_plan_same_worker_and_holds_with_torque(self):
+        for wingman in (False, True):
+            with self.subTest(wingman=wingman):
+                hw, app = self.make(wingman); lease = self.start(hw, app)
+                worker = hw.worker; count = len(hw.controller.calls)
+                plan = self.home_plan(hw, app, lease)
+                self.assertTrue(plan['return_home'])
+                self.assertNotIn('jog', plan)
+                with patch('rebot_planner.hardware.CollisionMonitor', ClearMonitor) as monitor:
+                    app.post('/api/continue', {'plan_id': plan['id'], 'lease': lease, 'confirm': 'EXECUTE ON REBOT'})
+                deadline = time.monotonic() + 8; sequence = 0
+                while time.monotonic() < deadline:
+                    sequence += 1
+                    hw.jog_input(lease, {}, .3, sequence); state = hw.heartbeat(lease)
+                    if state['plan_id'] == plan['id'] and state['hold_settled']: break
+                    self.assertFalse(state['error']); time.sleep(.025)
+                else: self.fail('Home did not finish')
+                self.assertTrue(hw.returning_home)
+                self.assertIs(hw.worker, worker); self.assertEqual(hw.lease, lease)
+                np.testing.assert_allclose(hw.actual, plan['frames'][-1]['q'])
+                self.assertTrue(all(m.enabled for m in hw.motors))
+                self.assertFalse(any(c[0] in ('enable','disable','mode','watchdog') for c in hw.controller.calls[count:]))
+                self.assertTrue(hw.trace.metadata['collision_checking'])
+                with self.assertRaises(ValueError): hw.jog_history(lease, 'rewind', .3, sequence+1)
+                hw.release(); worker.join(3)
+                self.assertFalse(any(m.enabled for m in hw.motors))
+                self.assertIsNone(hw.home_monitor)
+
+    def test_home_rejects_stale_cancelled_wrong_tool_or_unconfirmed_plans(self):
+        hw, app = self.make(); lease = self.start(hw, app)
+        with self.assertRaises(ValueError): self.home_plan(hw, app, 'wrong')
+        plan = self.home_plan(hw, app, lease)
+        with self.assertRaises(ValueError):
+            app.post('/api/continue', {'plan_id':plan['id'], 'lease':lease})
+        with self.assertRaises(ValueError): hw.execute(plan)
+        hw.cancel_jog(lease, 1)
+        with patch('rebot_planner.hardware.CollisionMonitor', ClearMonitor):
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                hw.continue_plan(plan, lease)
+        self.assertIsNone(hw.home_monitor)
+        self.assertIsNone(hw.pending_plan)
+        with self.assertRaisesRegex(ValueError, 'tool'):
+            app.post('/api/jog/home/plan', {'lease':lease, 'tool':'wingman',
+                'target':list(HOME), 'speed':.3, 'ramp':1})
+
+    def test_home_collision_rejection_stays_in_hold_and_live_collision_disables_all(self):
+        hw, app = self.make(); lease = self.start(hw, app)
+        plan = self.home_plan(hw, app, lease)
+        class BlockedMonitor(ClearMonitor):
+            def initial(self, q, check_abort): raise ValueError('Live pose collision')
+        with patch('rebot_planner.hardware.CollisionMonitor', BlockedMonitor):
+            with self.assertRaisesRegex(ValueError, 'collision'): hw.continue_plan(plan, lease)
+        self.assertIsNone(hw.pending_plan); self.assertIsNone(hw.home_monitor)
+        self.assertTrue(all(m.enabled for m in hw.motors))
+        class FaultMonitor(ClearMonitor):
+            def check(self, q): raise RuntimeError('Live collision')
+        with patch('rebot_planner.hardware.CollisionMonitor', FaultMonitor):
+            hw.continue_plan(plan, lease)
+        hw.worker.join(3)
+        self.assertEqual(hw.phase, 'fault')
+        self.assertIn('collision', hw.error)
+        self.assertFalse(any(m.enabled for m in hw.motors))
+
+    def test_home_input_loss_and_pause_use_existing_stop_policy(self):
+        for wingman, cancel in ((False,False),(True,False),(True,True)):
+            with self.subTest(wingman=wingman,cancel=cancel):
+                hw,app=self.make(wingman);lease=self.start(hw,app)
+                plan=self.home_plan(hw,app,lease)
+                with patch('rebot_planner.hardware.CollisionMonitor',ClearMonitor):
+                    hw.continue_plan(plan,lease)
+                if cancel: hw.cancel_jog(lease,1)
+                deadline=time.monotonic()+3
+                while time.monotonic()<deadline:
+                    state=hw.heartbeat(lease)
+                    if state['phase'] in ('ready','fault','support_hold'): break
+                    time.sleep(.02)
+                self.assertEqual(hw.phase,'support_hold' if wingman else 'fault')
+                self.assertEqual(all(m.enabled for m in hw.motors),wingman)
+                hw.release();hw.worker.join(3)
+                self.assertFalse(any(m.enabled for m in hw.motors))
+
     def test_continuous_commands_keep_one_can_owner_and_six_or_seven_motors(self):
         for wingman in (False,True):
             with self.subTest(wingman=wingman):
@@ -427,7 +565,7 @@ class JogExecutionTests(unittest.TestCase):
                     app.post('/api/jog/input',{'lease':lease,'sequence':sequence,'direction':{'j1':1},'jog_speed':1.})
                     hw.heartbeat(lease);time.sleep(.04)
                 self.assertIs(hw.worker,worker);self.assertEqual(hw.lease,lease)
-                self.assertTrue(hw.status()['jog']);self.assertEqual(hw.status()['jog_protocol'],4)
+                self.assertTrue(hw.status()['jog']);self.assertEqual(hw.status()['jog_protocol'],7)
                 self.assertEqual(len(hw.motors),6 if wingman else 7)
                 self.assertEqual(hw.support_enabled,wingman)
                 calls=hw.controller.calls[count:]

@@ -72,7 +72,18 @@ background services without a new explicit request.
 - Preserve explicit execution confirmation, server-retained plans, fresh-start
   checks, exclusive adapter ownership, lease/heartbeat, watchdog, bounds,
   collision, tracking, and temperature checks. Stop must remain independent of
-  planner locks. Every fault path must attempt to disable every motor.
+  planner locks. Removing torque is not a safe stop for an unsupported,
+  gravity-loaded arm. A control-loop timing overrun must cancel motion and
+  latch a fixed powered hold when gravity support is active. Software faults,
+  delayed/missing feedback, geometry failure, failed sends, and exhausted
+  watchdog margin must never fall through to global motor disable. Retain the
+  last commanded position and valid feedforward with zero velocity; keep all
+  checks and expose unverified support. Never automatically resume, re-enable,
+  clear a drive fault, or extend/disable the watchdog. Confirmed drive faults or
+  overtemperature send zero effort once and stop refreshing only the affected
+  joint; avoid blocking disable acknowledgements while retaining support attempts
+  on other joints. All-motor disable is for explicit Release, disconnect,
+  shutdown, or interrupted startup before the full supported run is established.
 - Never widen limits, suppress collision pairs, clear faults, or change calibration
   merely to make a test or a live pose pass. Keep measured feedback distinct from
   the bounded planning representation. J7 is nominal per-finger travel, not jaw gap.

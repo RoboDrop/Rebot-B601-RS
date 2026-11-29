@@ -7,6 +7,12 @@ export const HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025];
 // UI zero only. Project/API angles keep their commissioned coordinates.
 export const HOME_REFERENCE = jointProfile.home_reference;
 export const homePose = tool => [...(tool === HOME_REFERENCE?.tool ? HOME_REFERENCE.q : HOME)];
+// A separate, non-deletable project home for each installed tool. Never rebase
+// the measured display reference when the operator replaces a shutdown pose.
+export const defaultHomes = () => Object.fromEntries(Object.keys(TOOLS).map(tool => [tool, homePose(tool)]));
+export const projectHome = doc => [...(doc.homes?.[doc.tool] ?? homePose(doc.tool))];
+export const withProjectHome = (doc, q) => ({ ...doc,
+  homes: { ...defaultHomes(), ...doc.homes, [doc.tool]: poseForTool(q, doc.tool) } });
 export const displayJointAngle = (value, index, tool) =>
   value - (tool === HOME_REFERENCE?.tool && index < 6 ? HOME_REFERENCE.q[index] : 0);
 export const storedJointAngle = (value, index, tool) =>
@@ -51,7 +57,7 @@ export function capturedRobotPose(hardware, tool) {
   // A click reads /api/read first. Never substitute the editor pose or the
   // bounded planning representation for measured encoder coordinates.
   if (hardware.phase === "disconnected" || !hardware.phase)
-    throw Error("Connect / read positions in Settings before saving a robot pose.");
+    throw Error("Connect the robot before saving a robot pose.");
   if (teachingPhase && !teaching)
     throw Error("Pause your hand and wait for stable encoder readings before saving.");
   if ((!teaching && !jogging && hardware.phase !== "ready") || hardware.error)
@@ -84,6 +90,7 @@ export const defaultDocument = () => ({
   model: "B601-RS",
   tool: "gripper",
   name: "My first sequence",
+  homes: defaultHomes(),
   speed: 0.5,
   ramp: 1,
   q: [...HOME],
@@ -114,6 +121,9 @@ export function validateDocument(d) {
     (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1))
   )
     throw Error("Invalid B601-RS project or version");
+  if (d.homes !== undefined && (!d.homes || typeof d.homes !== "object" || Array.isArray(d.homes) ||
+      Object.entries(d.homes).some(([tool, q]) => !Object.hasOwn(TOOLS, tool) || !qOk(q) || (tool === "wingman" && q[6] !== 0))))
+    throw Error("Invalid default Home");
   if (
     !Array.isArray(d.poses) ||
     d.poses.length > 200 ||
@@ -159,6 +169,7 @@ export function validateDocument(d) {
   return {
     ...d,
     tool: d.tool ?? "gripper",
+    homes: { ...defaultHomes(), ...d.homes },
     ramp: d.ramp ?? 1,
     poses: d.poses.map((p) => ({ ...p, id: uid() })),
     steps: d.steps.map((s) => ({ ...s, id: uid() })),

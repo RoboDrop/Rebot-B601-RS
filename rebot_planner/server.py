@@ -59,6 +59,8 @@ class Application:
             return self.hardware.jog_history(data['lease'], data['action'], data['jog_speed'], data['sequence'])
         if path == '/api/jog/prepare':
             return self.jog_plan(data)
+        if path == '/api/jog/home/plan':
+            return self.jog_home_plan(data)
         if path == "/api/tool":
             if set(data) != {"tool"}:
                 raise ValueError("Specify only the installed tool")
@@ -254,6 +256,37 @@ class Application:
                 data = {**data, "start": list(state["actual"])}
             plan = plan_sequence(data, model)
             plan["start_source"] = source
+            return self.retain_plan(plan)
+        finally:
+            self.planning_lock.release()
+
+    def jog_home_plan(self, data):
+        if set(data) != {'lease', 'tool', 'target', 'speed', 'ramp'}:
+            raise ValueError('Specify the Home target, tool, speed, ramps and jogging lease')
+        if data['tool'] != self.hardware.tool:
+            raise ValueError('Match the project and installed tool before returning Home')
+        if not self.planning_lock.acquire(blocking=False):
+            raise ValueError('Planner is busy; wait before returning Home')
+        try:
+            state = self.hardware.home_state(data['lease'])
+            generation = state['jog_generation']
+            start = list(state['hold_target'])
+
+            def check_state():
+                current = self.hardware.home_state(data['lease'])
+                if (current['jog_generation'] != generation or current['hold_target'] != start
+                        or current['hold_generation'] != state['hold_generation']):
+                    raise ValueError('Jogging changed during Home planning; try again')
+
+            # Ordinary collision-checked planning, entirely in the isolated worker.
+            payload = {'tool': data['tool'], 'start': start,
+                       'steps': [{'kind': 'move', 'name': 'Return to Home', 'q': data['target']}],
+                       'speed': data['speed'], 'ramp': data['ramp'],
+                       'obstacles': self.hardware.active_obstacles}
+            plan = self.held_planner.plan(payload, state['measured'], timeout=45, check_state=check_state)
+            check_state()
+            plan.update(return_home=True, start_source='held', jog_generation=generation,
+                        hold_generation=state['hold_generation'], measured_start=state['measured'])
             return self.retain_plan(plan)
         finally:
             self.planning_lock.release()

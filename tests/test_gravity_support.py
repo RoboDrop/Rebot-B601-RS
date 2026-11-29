@@ -20,6 +20,8 @@ class SequencedMotor(FakeMotor):
     def get_state_snapshot(self):
         snap = super().get_state_snapshot()
         if snap:
+            if not getattr(self.owner, "freeze_feedback", False):
+                self.owner.sequence += 1
             snap.feedback_sequence = self.owner.sequence
         return snap
 
@@ -96,7 +98,9 @@ class GravitySupportTests(unittest.TestCase):
             if hw.phase == 'support_hold':
                 observations.append((hw.support_reason or hw.error, [m.enabled for m in hw.motors],
                     [c for c in hw.controller.calls if c[0] == 'disable']))
-                if scenario == 'hold_fault': hw.controller.fault = 4
+                if scenario in ('hold_fault', 'hold_send', 'hold_stale') and len(observations) >= 2:
+                    hw.release()
+                elif scenario == 'hold_fault': hw.controller.fault = 4
                 elif scenario == 'hold_send':
                     def failed(*args): raise RuntimeError('CAN hold send failed')
                     hw.motors[3].send_mit = failed
@@ -269,7 +273,8 @@ class GravitySupportTests(unittest.TestCase):
                     elif stage == 'cancelled':
                         self.assertEqual(hw.phase, 'support_hold')
                         self.assertFalse(hw.pending_teaching_resume)
-                        self.assertFalse(any(c[0] == 'disable' for c in hw.controller.calls))
+                        if event != 'fault':
+                            self.assertFalse(any(c[0] == 'disable' for c in hw.controller.calls))
                         hw.release()
                         stage = 'done'
                     if clock.now > 110.: abort.set()
@@ -283,28 +288,32 @@ class GravitySupportTests(unittest.TestCase):
                 self.assertEqual(hw.phase, 'fault' if event in ('fault', 'stale') else 'ready', hw.error)
                 self.assertEqual({c[1] for c in hw.controller.calls if c[0] == 'disable'}, set(range(6)))
 
-    def test_hardware_faults_stale_feedback_and_failed_sends_disable_all_motors(self):
+    def test_supported_faults_latch_hold_instead_of_global_shutdown(self):
         for scenario in ('fault', 'stale', 'temperature', 'motor_off', 'send'):
             with self.subTest(scenario=scenario):
                 hw, observations = self.run_scenario(scenario)
-                self.assertFalse(observations)
+                self.assertEqual(len(observations), 1)
+                if scenario not in ('fault', 'temperature'):
+                    self.assertFalse(observations[0][2])
                 self.assertEqual(hw.phase, 'fault')
                 self.assertIn('fault', hw.trace.metadata)
 
-    def test_collision_failure_remains_a_hard_fault(self):
+    def test_collision_failure_latches_fixed_hold_without_torque_release(self):
         class FailedMonitor(GravityMonitor):
             def check(self, q): raise RuntimeError('Live pose collision: test obstacle')
         hw, observations = self.run_scenario('collision', monitor=FailedMonitor)
-        self.assertFalse(observations)
+        self.assertEqual(observations[0][1:], ([True]*6, []))
         self.assertIn('collision', hw.error)
 
-    def test_powered_hold_still_disables_all_motors_on_hardware_failure(self):
+    def test_hold_failure_retains_support_and_reports_fault(self):
         for scenario in ('hold_fault', 'hold_send', 'hold_stale'):
             with self.subTest(scenario=scenario):
                 hw, observations = self.run_scenario(scenario)
                 self.assertEqual(observations[0][1:], ([True]*6, []))
                 self.assertEqual(hw.phase, 'fault')
-                self.assertIn('Powered support failed', hw.error)
+                self.assertEqual(len(observations), 2)
+                if scenario != 'hold_fault': self.assertFalse(observations[-1][2])
+                self.assertTrue(hw.error)
                 self.assertIn('fault', hw.trace.metadata)
 
     def test_effort_envelope_cancels_guidance_without_applying_excess_effort(self):
@@ -319,7 +328,7 @@ class GravitySupportTests(unittest.TestCase):
         self.assertLess(max(abs(c[-1]) for c in hw.controller.calls if c[0] == 'command'), 20.)
         self.assertNotIn('fault', hw.trace.metadata)
 
-    def test_gravity_pose_lag_holds_but_invalid_worker_results_disable(self):
+    def test_gravity_pose_lag_and_invalid_worker_results_retain_hold(self):
         for teaching in (True, False):
             for failure in (GravityPoseLag('Gravity calculation fell behind the measured pose'),
                             RuntimeError('Gravity result is stale or missing'),
@@ -339,7 +348,7 @@ class GravitySupportTests(unittest.TestCase):
                         # Latched hold retains the last valid support effort.
                         np.testing.assert_allclose(hw.gravity_effort, GravityMonitor().gravity_effort(None))
                     else:
-                        self.assertFalse(observations)
+                        self.assertEqual(observations[0][1:], ([True]*6, []))
                         self.assertIn('fault', hw.trace.metadata)
 
     def test_missing_sequence_or_interruption_during_enable_never_enters_guidance(self):

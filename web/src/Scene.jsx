@@ -20,6 +20,7 @@ export default function Scene({
   editable,
   editorRef,
   cameraLocked,
+  showJointLocks = true,
   onEditStart,
   onEditEnd,
 }) {
@@ -27,8 +28,8 @@ export default function Scene({
   const toolbar = useRef(null);
   const mount = useRef(null),
     sceneRef = useRef(null),
-    props = useRef({ q, measuredPose, onReady, onTcp, onPoseChange, editable, cameraLocked, onEditStart, onEditEnd });
-  props.current = { q, measuredPose, onReady, onTcp, onPoseChange, editable, cameraLocked, onEditStart, onEditEnd };
+    props = useRef({ q, measuredPose, onReady, onTcp, onPoseChange, editable, cameraLocked, showJointLocks, onEditStart, onEditEnd });
+  props.current = { q, measuredPose, onReady, onTcp, onPoseChange, editable, cameraLocked, showJointLocks, onEditStart, onEditEnd };
   useEffect(() => {
     setSelection(null);
     props.current.onReady(false);
@@ -165,7 +166,8 @@ export default function Scene({
       },
     };
     function down(event) {
-      if (event.button !== 0 || !props.current.editable || !ctx.robot) return;
+      // Let OrbitControls receive Shift-drag even when it starts over a joint.
+      if (event.shiftKey || event.button !== 0 || !props.current.editable || !ctx.robot) return;
       applyPose(ctx.robot, props.current.q, props.current.measuredPose);
       ray(event);
       const meshHit = raycaster.intersectObject(ctx.robot, true)[0];
@@ -176,7 +178,7 @@ export default function Scene({
         if (gripperPart.name === "gripper_end") { hitFinger = "gripper_joint1"; break; }
         gripperPart = gripperPart.parent;
       }
-      let hit = raycaster.intersectObjects(handles, false)[0];
+      let hit = raycaster.intersectObjects(props.current.showJointLocks ? handles : [], false)[0];
       let index = hit?.object.userData.jointIndex;
       // Actual finger surfaces take precedence over an overlapping wrist marker.
       if (hitFinger && (!hit || gripperPart?.name !== "gripper_end")) {
@@ -303,7 +305,7 @@ export default function Scene({
         }
         handles.forEach((handle, i) => {
           ctx.robot.joints[`joint${i + 1}`].getWorldPosition(handle.position);
-          handle.visible = props.current.editable;
+          handle.visible = props.current.editable && props.current.showJointLocks;
           handle.material.color.set(locks.has(i) ? 0xffbf70 : selected === i ? 0xffffff : 0xd3eb86);
           handle.scale.setScalar(selected === i ? 1.3 : 1);
         });
@@ -364,7 +366,7 @@ export default function Scene({
   }, [q, setupRevision, toolConfiguration]);
   // Sleep when the scene is unchanged. Orbit inertia requests its own frames.
   useEffect(() => { sceneRef.current?.invalidate(); },
-    [q, setupRevision, measuredPose, editable, cameraLocked, selection, plan, obstacles, cameraView]);
+    [q, setupRevision, measuredPose, editable, cameraLocked, showJointLocks, selection, plan, obstacles, cameraView]);
   useEffect(() => {
     const controls = sceneRef.current?.controls;
     if (!controls) return;
@@ -463,7 +465,7 @@ export default function Scene({
   return (
     <>
       <div className="scene" ref={mount} aria-label="Interactive 3D Rebot workspace" />
-      {selection && editable && <div className="joint-toolbar" ref={toolbar}>
+      {selection && editable && showJointLocks && <div className="joint-toolbar" ref={toolbar}>
         {selection.index === 6 ? <div className="gripper-drag-control" title="Drag either finger or this slider to open and close the gripper. Travel per finger, 0–50 mm.">
           <span aria-hidden="true">↔</span>
           <input type="range" min="0" max="0.05" step="0.0005" value={q[6]}

@@ -30,13 +30,13 @@ class DeadlineTests(unittest.TestCase):
                 self.waits.append(seconds)
                 self.now += seconds + min(.004, seconds * .2)
         e = Event()
-        wait_control_deadline(e, .02, lambda: e.now)
+        wait_control_deadline(e, .02, lambda: e.now, sleep=e.wait)
         self.assertGreaterEqual(e.now, .02)
         self.assertLess(e.now, .0202)
         self.assertLessEqual(max(e.waits[1:]), .001)
         e.stopped = True
         count = len(e.waits)
-        wait_control_deadline(e, 99, lambda: e.now)
+        wait_control_deadline(e, 99, lambda: e.now, sleep=e.wait)
         self.assertEqual(len(e.waits), count)
         self.assertEqual(next_control_tick(0, .061, .02), .08)
         with self.assertRaisesRegex(RuntimeError, 'overrun'):

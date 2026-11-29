@@ -52,7 +52,10 @@ class JogStream:
                 'state': [list(x) for x in state], 'direction': direction, 'jog_speed': speed}
 
     def _sample(self, now):
-        at, plan = next((entry for entry in reversed(self.timeline) if entry[0] <= now), self.timeline[0])
+        # Writers replace the timeline; published curves are immutable. Capture
+        # one reference so the CAN reader can also sample without taking a lock.
+        timeline = self.timeline
+        at, plan = next((entry for entry in reversed(timeline) if entry[0] <= now), timeline[0])
         return sample_jog(plan, now - at), now >= at + plan['duration']
 
     def _cancel(self, now, *, require_neutral=False):
@@ -88,10 +91,18 @@ class JogStream:
             if sequence <= self.sequence:
                 return  # Reordered HTTP replies cannot replay or renew old input.
             now = time.monotonic()
+            direction = {k: v for k, v in direction.items() if v}
+            if (not cancel and not self.needs_neutral and not self.replay and not self.history_request
+                    and not self.error and not self.blocked_reason and not self.notice
+                    and now - self.input_at <= INPUT_TIMEOUT
+                    and direction == self.direction and speed == self.speed):
+                # A held button is a lease renewal. History is already recorded
+                # by sampling/planning; do not rebuild it on every HTTP poll.
+                self.sequence, self.input_at = sequence, now
+                return
             self._record(now)
             if (self.direction or self.replay) and now - self.input_at > INPUT_TIMEOUT:
                 self._interrupt(now, 'Controller input stopped arriving; movement has been paused.')
-            direction = {k: v for k, v in direction.items() if v}
             self.sequence, self.input_at = sequence, now
             if not direction:
                 if self.direction or cancel and (self.replay or self.history_request):
@@ -116,16 +127,25 @@ class JogStream:
             self.direction, self.speed = dict(direction), speed
 
     def sample(self, now, measured=None):
-        with self.lock:
+        if not self.lock.acquire(blocking=False):
+            # Input/history/planning must not stall CAN. The already approved
+            # curve includes its bounded stop; never extrapolate or wait for a
+            # new curve. The writer records history before pruning the timeline.
+            return self._sample(now)
+        try:
             if measured is not None:
                 self.measured = list(measured)
             self._record(now)
             if (self.direction or self.replay) and now - self.input_at > INPUT_TIMEOUT:
                 self._interrupt(now, 'Controller input stopped arriving; movement has been paused.')
             return self._sample(now)
+        finally:
+            self.lock.release()
 
     def status(self):
         with self.lock:
+            now = time.monotonic()
+            at, plan = next((entry for entry in reversed(self.timeline) if entry[0] <= now), self.timeline[0])
             return {'sequence': self.sequence, 'neutral_required': self.needs_neutral,
                     'error': self.error, 'collision_checking': False, 'accepted': self.accepted, 'missed_deadlines': self.missed,
                     'deferred_blends': self.deferred,
@@ -134,7 +154,7 @@ class JogStream:
                     'planning_ms': round(self.last_plan_seconds * 1000, 1),
                     'undo_count': self.history_cursor, 'redo_count': len(self.history) - self.history_cursor,
                     'replay': self.replay['action'] if self.replay else self.history_request,
-                    'stopped': self._sample(time.monotonic())[1]}
+                    'stopped': now >= at + plan['duration']}
 
     def retrace(self, action, speed, sequence):
         if action not in ('rewind', 'redo'):
@@ -351,7 +371,7 @@ class JogStream:
         if self.closed.is_set():
             raise ValueError('Jog session closed')
 
-    def close(self):
+    def close(self, *, wait=True):
         self.closed.set()
-        if self.thread:
+        if wait and self.thread:
             self.thread.join(timeout=3)

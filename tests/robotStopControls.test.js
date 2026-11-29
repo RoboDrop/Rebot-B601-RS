@@ -93,10 +93,34 @@ test('Pose library keeps measured capture enabled during a stable teaching hold'
     const save = html.match(/<button[^>]*>⌖ Save robot pose<\/button>/)[0];
     assert.doesNotMatch(save, /disabled/);
     assert.doesNotMatch(html.match(/<input[^>]*aria-label="Pose name"[^>]*>/)[0], /disabled/);
-    assert.match(html.match(/<button[^>]*>＋ Save editor pose<\/button>/)[0], /disabled/);
+    assert.doesNotMatch(html, /Save editor pose/);
+    const editor = renderToStaticMarkup(React.createElement(PosePanel, {...props, showPoseEditor:true}));
+    assert.match(editor.match(/<button[^>]*>＋ Save editor pose<\/button>/)[0], /disabled/);
     const unsettled = renderToStaticMarkup(React.createElement(PosePanel, {...props,
       hardware:{...hardware,teaching_capture_ready:false}}));
     assert.match(unsettled.match(/<button[^>]*>⌖ Save robot pose<\/button>/)[0], /disabled/);
+  } finally { await server.close(); }
+});
+
+test('timing hold stays explicit and cannot offer a motion resume', async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false}, appType:'custom'});
+  try {
+    const {default:Controls} = await server.ssrLoadModule('/web/src/RobotStopControls.jsx');
+    for (const teaching of [false, true]) {
+      const hardware = {phase:'support_hold', teaching, jog:!teaching, timing_hold_latched:true,
+        teaching_resume_ready:false, gravity:{active:true}, support_reason:'Control timing interrupted; motion cancelled.'};
+      const tree = Controls({hardware, setHardware:()=>{}, message:assert.fail});
+      assert.match(text(tree), /Control timing interrupted/);
+      assert.match(text(tree), /Motion cannot resume in this session/);
+      assert.match(text(tree), /Fixed position hold requested/);
+      const degraded = Controls({hardware:{...hardware, support_health:{verified:false, issues:['J3 feedback missing']}}, setHardware:()=>{}, message:()=>{}});
+      assert.match(text(degraded), /support is unverified/);
+      assert.match(text(degraded), /J3 feedback missing/);
+      assert.doesNotMatch(text(tree), /Resume gravity mode/);
+      const release = elements(tree, 'button').find(button => text(button).startsWith('Release motors'));
+      assert.equal(release.props.onClick, undefined);
+      assert.equal(typeof release.props.onDoubleClick, 'function');
+    }
   } finally { await server.close(); }
 });
 

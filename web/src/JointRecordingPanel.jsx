@@ -1,3 +1,4 @@
+import Help from "./Help.jsx";
 import React, { useEffect, useRef, useState } from "react";
 
 const degrees = value => value == null ? "—" : (value * 180 / Math.PI).toFixed(1);
@@ -59,8 +60,8 @@ export function JointRecordingPanel({ hardware, locked, online, api, task, setHa
   }
   return <section className="recording-setup">
     <h3>Record joint limits</h3>
-    <p>Record the full travel of all {joints.length} installed joints, then apply it to planning and the
-      3D model. Support the arm and move it by hand with motors off.</p>
+    <Help label="Recording guide">Record the full travel of all {joints.length} installed joints, then apply it to planning and the
+      3D model. Support the arm and move it by hand with motors off.</Help>
     {!hardware.recording_setup_supported && <p>Reload after starting the updated Motion Studio to use recorded setup.</p>}
     {!recording && !proposal && <button className="full" disabled={locked || !connected}
       onClick={() => run(async () => {
@@ -88,7 +89,7 @@ export function JointRecordingPanel({ hardware, locked, online, api, task, setHa
           J{j} {complete(j - 1) ? "✓" : "· move through travel"}
         </span>)}
       </div>
-      <p>A check means movement was recorded; you confirm that it covered the full travel.</p>
+      <Help label="Recorded travel">A check means movement was recorded; confirm that it covered the full travel.</Help>
       {!recording && !proposal && !hardware.recording_applied && <button className="primary full"
         disabled={locked || !setupAvailable || !allRecorded || !hardware.recording_current}
         onClick={() => run(() => prepare())}>2 · Review and apply limits</button>}
@@ -100,8 +101,8 @@ export function JointRecordingPanel({ hardware, locked, online, api, task, setHa
           <tbody>{joints.map((j, i) => <tr key={j}><th>J{j}</th>
             <td>{degrees(survey.raw_min_rad[i])}</td><td>{degrees(survey.latest?.raw_rad[i])}</td>
             <td>{degrees(survey.raw_max_rad[i])}</td></tr>)}</tbody></table>
-        <p>Raw motor angles for installed motors. Only fresh, healthy, motors-off samples with
-          new encoder reports are used to propose limits.</p>
+        <Help label="Sample details">Raw motor angles for installed motors. Only fresh, healthy, motors-off samples with
+          new encoder reports are used to propose limits.</Help>
         <a className="full" href="/api/recording/download" download>Download full recording</a>
         <button className="full" disabled={!online} onClick={() => run(async () => {
           download(`rebot-joint-limits-${survey.id}.json`, await api("recording/summary"));
@@ -133,8 +134,8 @@ export function JointRecordingPanel({ hardware, locked, online, api, task, setHa
       <p>Keep the arm still until saved. Review expires after five minutes.</p>
     </div>}
     {!recording && !proposal && <details><summary>Motor zeros · optional</summary>
-      <p>After applying limits, zero any installed joint or all {joints.length} at the current supported pose.
-        This is optional; applying the recording already sets the software references.</p>
+      <Help label="About zeroing">After applying limits, zero any installed joint or all {joints.length} at the current supported pose.
+        This is optional; applying the recording already sets the software references.</Help>
       <div className="zero-buttons">{joints.map(j => <button key={j}
         disabled={locked || !setupAvailable || !hardware.calibrated}
         onClick={() => run(() => prepare([j]))}>Zero J{j}</button>)}</div>
