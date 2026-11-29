@@ -5,6 +5,24 @@ from rebot_planner.model import HOME
 
 
 class CollisionMonitorTests(unittest.TestCase):
+    def test_wingman_worker_tolerates_shallow_contact_but_blocks_deeper_contact(self):
+        q = [0.036389431450515985, -0.007925568672362715, -0.010482193101779558,
+             0.0008436493517365307, -0.012578641122672707, -2.670624751597643, 0.0]
+        monitor = CollisionMonitor([], lambda: None, tool="wingman")
+        try:
+            monitor.initial(q, lambda: None)  # About 0.045 mm modeled overlap.
+            q[4] -= .02
+            monitor.check(q)  # About 0.305 mm; same tolerance during live checks.
+            monitor._wait(5, lambda: None)
+            monitor.pending_since = None
+            q[4] -= .08
+            monitor.check(q)  # About 1.205 mm; retained pair must still block.
+            with self.assertRaisesRegex(CollisionMonitorError, "link2 / link5") as caught:
+                monitor._wait(5, lambda: None)
+            self.assertEqual(caught.exception.pose, q)
+        finally:
+            monitor.close()
+
     def test_recorded_restart_pose_is_clear_with_corrected_geometry(self):
         q = [0.01840776950120926, -0.0023009711876511574, -0.00882038939744234,
              0.04065198823809624, -0.023777451366186142, -0.0003834952076431364,

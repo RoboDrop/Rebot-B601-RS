@@ -41,10 +41,15 @@ class RecordedProfileTests(unittest.TestCase):
                     vector(q)
 
     def test_corrected_hulls_preserve_historical_geometry_checks(self):
+        from tesseract_robotics.tesseract_common import CollisionMarginData
+
         before = json.loads((ROOT / 'docs/hardware/collision-before-recorded-profile.json').read_text())
         evidence = json.loads((ROOT / PROFILE['home_reference']['evidence']).read_text())
         correction = np.radians(evidence['effective_model_angle_corrections_deg'][:3])
         model = RobotModel()
+        # Audit the original geometry at zero tolerance. The application's
+        # operator-selected 0.5 mm tolerance is tested in test_collision_queries.
+        model.manager.setCollisionMarginData(CollisionMarginData(0.0))
         for pair in ('link3 / link5', 'link2 / link4', 'link4 / link6',
                      'gripper_end / link4', 'floor / link4', 'link2 / link5'):
             with self.subTest(pair=pair):
@@ -54,7 +59,8 @@ class RecordedProfileTests(unittest.TestCase):
                 q[1:4] -= correction
                 self.assertIsNone(model.collision(q))
         # The same historical encoder pose now has a small wrist intersection.
-        # Preserve its rejection: never waive a collision to accommodate a fit.
+        # Preserve the geometric intersection even when the default tolerance
+        # accepts it; the threshold change must not change the underlying CAD.
         q = before['pairs']['link3 / link5']['worst_pose']
         self.assertIn('link3 / link5', model.collision(q))
         from rebot_planner.planning import plan_sequence

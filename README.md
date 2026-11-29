@@ -439,7 +439,11 @@ the robot. J7's physical jaw spacing remains unmeasured: the displayed travel is
 nominal per-finger URDF travel, not jaw gap.
 
 Collision meshes preserve disconnected CAD shells and selected concave patches.
-Self-contact has no added margin; configured obstacles have 2 mm clearance.
+Modeled self-contact uses a 0.5 mm overlap threshold: smaller overlaps do not
+block planning, startup, or live collision monitoring. Reported blocking overlaps
+retain their full penetration depth. This operator-selected tolerance allows
+shallow CAD intersections; it does not establish physical clearance. Configured
+obstacles retain 2 mm clearance, including when self-contact is tolerated.
 Discrete checks and nominal CAD cannot account for unmodeled cables, payloads,
 fixtures, or tracking errors. The source geometry and license records remain in
 `public/robot/`; `docs/hardware/link2-link5-alignment.json` records the earlier

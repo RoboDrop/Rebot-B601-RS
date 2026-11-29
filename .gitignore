@@ -10,3 +10,10 @@ __pycache__/
 .DS_Store
 .runtime/
 config/hardware.local.json
+
+# Local analysis and duplicate CAD export bundles.
+/scratch.runtime/
+/docs/cad/triplea-wingman 2/
+/docs/cad/rebot-wingman-adapter-v1.zip
+/docs/cad/rebot-wingman-adapter-v2.zip
+/docs/cad/triplea-wingman-STL-and-STEP.zip

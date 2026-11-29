@@ -15,6 +15,7 @@ UPPER = np.array(PROFILE["upper"], dtype=float)
 VELOCITY = np.array([0.25] * 6 + [0.01])
 ACCELERATION = np.array([0.5] * 6 + [0.02])
 HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025]
+SELF_COLLISION_TOLERANCE_M = 0.0005
 TOOLS = {"gripper": {"name": "Parallel gripper", "motor_count": 7, "tcp": "gripper_end"},
          "wingman": {"name": "Wingman · adapter v2 + robot side", "motor_count": 6, "tcp": "wingman_tcp"}}
 
@@ -268,20 +269,20 @@ class RobotModel:
             + (["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])
         )
         margins = CollisionMarginData(0.002)
-        # Assembly clearances below 2 mm are real and present in the recorded
-        # travel sweep. Self-collision tests use contact, not an extra inflated
-        # shell. Explicit workcell obstacles retain their 2 mm margin.
+        # Operator-selected tolerance for shallow modeled self-contact. Apply
+        # it in the native query so FIRST and ALL contacts, including isolated
+        # workers, use the same threshold. Workcell obstacles retain 2 mm clearance.
         robot_links = ["base_link", *[f"link{i}" for i in range(1, 7)],
                        *(["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])]
         for i, first in enumerate(robot_links):
             for second in robot_links[i + 1:]:
-                margins.setPairCollisionMargin(first, second, 0.0)
+                margins.setPairCollisionMargin(first, second, -SELF_COLLISION_TOLERANCE_M)
         self.manager.setCollisionMarginData(margins)
         self.request = ContactRequest(ContactTestType_ALL)
         self.request.calculate_distance = True
         self.request.calculate_penetration = True
         self.collision_request = ContactRequest(ContactTestType_FIRST)
-        # Every robot/robot pair has zero margin. With no workcell objects,
+        # Every robot/robot pair has a negative penetration margin. With no workcell objects,
         # computing distances between separated CAD shells cannot affect the
         # collision decision and dominates dense Cartesian validation time.
         # Positive workcell margins DO require distance queries, even when the
@@ -363,7 +364,7 @@ class RobotModel:
         return report["detail"]
 
     def collision_report(self, q):
-        """Structured signed clearance: positive margin is not penetration."""
+        """Blocking contact with its full signed depth, after the self-contact tolerance."""
         from tesseract_robotics.tesseract_collision import (
             ContactResultMap,
             ContactResultVector,
