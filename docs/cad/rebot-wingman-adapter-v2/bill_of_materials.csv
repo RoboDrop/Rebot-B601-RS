@@ -1,0 +1,10 @@
+item,quantity,description,standard_or_file,nominal_dimensions_mm,purpose,notes
+1,1,PLA receiver-to-WINGMAN adapter,rebot_wingman_adapter_v2_PROTOTYPE.stl,"Barrel OD 56.8; flange OD 74; height 22.2",Replace removable female connector receiver,"Fit-check prototype; no physical load or tightening-torque rating"
+2,1,PLA connector fit-test piece,connector_fit_test.stl,"Same retained-connector socket and radial screw geometry",Verify interface before full print,"Print first; formerly called a coupon; do not force onto retained connector"
+3,3,M3 x 10 socket-head screw,ISO 4762,"M3; length under head 10",Retain printed receiver on existing metal rotor,"Verify actual existing screws before reuse; nominal engagement approximately 4 mm with specified washer"
+4,3,M3 small-series flat washer,ISO 7092 / DIN 433,"ID 3.2; OD 6; thickness 0.5",Spread radial screw-head load on PLA,"Fits Ø6.4 counterbore; v1 7 mm-OD washers do not fit"
+5,4,M6 x 20 countersunk screw,ISO 10642,"M6; total length including head 20; 90 degree head",Fasten WINGMAN robot part to adapter nuts,"Insert from changer coupling side; supplied M6 x 12 screws are too short; verify actual tip clearance"
+6,4,M6 full hex nut,ISO 4032 or DIN 934,"Across flats 10; model nominal thickness 5.2",Provide metal threads in side-entry tunnels,"Measure actual nut thickness; tunnels are 10.4 mm wide and 5.6 mm high; align flats with channel walls"
+7,1,Existing WINGMAN locating dowel,DIN 6325,"Diameter 6 h6; length 10",Locate WINGMAN angular orientation,"Install in robot-side changer per manufacturer; expected projection approximately 3.5 mm"
+8,1,Existing metal rotor connector retained on J6,Rebot 2-M6-ROTOR,"Main diameter 32.8; keyed envelope reaches radius 17.8",Retained arm-side mounting interface,"Leave installed; no J6 motor mounting screws are removed"
+9,1,Existing WINGMAN robot-side changer with pass-through,WM1-P-01-01-01,"Four mounting holes on PCD 50",Tool-changing interface,"Original hardware; CAD dimensions require physical fit confirmation"

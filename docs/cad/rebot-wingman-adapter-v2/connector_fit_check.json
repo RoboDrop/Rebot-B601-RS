@@ -1,0 +1,149 @@
+{
+  "status": "CAD FIT CHECK PASSED; PHYSICAL FIT AND LOAD CAPACITY UNVERIFIED",
+  "units": "mm",
+  "coordinate_frame": {
+    "origin": "J6 rotating output face center; Seeed link6 mesh frame",
+    "adapter_local_to_installed": "x=x; y=y; z=z-0.2",
+    "male_source_to_installed": "x=-source_z; y=source_x; z=5-source_y",
+    "stock_receiver_source_to_installed": "x=-source_y; y=-source_x; z=9-source_z"
+  },
+  "source_evidence": {
+    "retained_male": {
+      "url": "https://github.com/Seeed-Projects/reBot-DevArm/blob/main/hardware/reBot_B601_RS/Metal_Parts/2-M6-ROTOR.step",
+      "sha256": "4ab5974394e870f0f07c59c0aca703b85a90d9a2fd3bdd40ec298bac3467c8bc"
+    },
+    "stock_receiver": {
+      "url": "https://github.com/Seeed-Projects/reBot-DevArm/blob/main/hardware/reBot_B601_RS/Metal_Parts/2-M7-STATOR.step",
+      "sha256": "ee5c2f9aa285ff9b306514a9f2aaef65d441c4ced69c6f0a4b9fa08355390609"
+    },
+    "motor_mesh": {
+      "path": "public/robot/meshes/visual/motor_6.STL",
+      "sha256": "a488f0f5d5727b2086f1511570f06a722b6e6312894ba12d7eacd0614208d527",
+      "transform": "x=48-source_z*1000; y=source_y*1000; z=source_x*1000-36.5"
+    },
+    "adapter_step_sha256": "42acd15876bcbc6624df876bb8f6319125c721e33bd2884f227f57f58a092b7a",
+    "fit_test_step_sha256": "0cec17ea71df81a050a535e29910f3f7b901df5aa5f55bc8fa72cd9ed50d5fbd",
+    "parameters_sha256": "29f21dded909e6c8defbdd6d0ade959c75a64e9e8bcecd36a24e0debaf951377"
+  },
+  "solid_checks": {
+    "adapter_valid": true,
+    "fit_test_valid": true,
+    "adapter_male_interference_mm3": 0.0,
+    "fit_test_male_interference_mm3": 0.0,
+    "stock_receiver_male_interference_mm3": 0.0
+  },
+  "motor_clearance_check": {
+    "method": "Exact OCC distance to triangular faces from front motor-mesh subset; remaining triangles excluded by a conservative axial bound. No triangle decimation.",
+    "total_motor_triangles": 73594,
+    "checked_front_triangles": 2028,
+    "excluded_triangles_z_max": -1.1,
+    "excluded_triangles_min_clearance_bound": 0.9,
+    "minimum_surface_distance_mm": 0.6664190962190445,
+    "global_minimum_proven_by_subset_bound": true,
+    "nearest_positions": [
+      {
+        "adapter_xyz": [
+          -17.646195329700863,
+          -4.027628382316753,
+          -0.2
+        ],
+        "motor_xyz": [
+          -17.03566966226858,
+          -3.8882799017893768,
+          -0.42793600458568914
+        ]
+      },
+      {
+        "adapter_xyz": [
+          -17.646195329700863,
+          4.027628382316758,
+          -0.2
+        ],
+        "motor_xyz": [
+          -17.03566966226858,
+          3.8882799017893768,
+          -0.4279360045856895
+        ]
+      },
+      {
+        "adapter_xyz": [
+          -17.646195329700863,
+          -4.027628382316753,
+          -0.2
+        ],
+        "motor_xyz": [
+          -17.03566966226858,
+          -3.8882799017893768,
+          -0.42793600458568926
+        ]
+      },
+      {
+        "adapter_xyz": [
+          -17.646195329700863,
+          4.027628382316758,
+          -0.2
+        ],
+        "motor_xyz": [
+          -17.03566966226858,
+          3.8882799017893768,
+          -0.42793600458568953
+        ]
+      }
+    ],
+    "motor_max_z": -5.364418029785156e-07,
+    "motor_max_z_outside_radius18p1": -0.9999988377094269,
+    "mouth_radius": 18.1,
+    "mouth_roof_installed_z": 0.8,
+    "receiver_rear_installed_z": -0.2
+  },
+  "connector_comparison": {
+    "retained_male_height": 6.0,
+    "retained_male_body_diameter": 32.8,
+    "retained_male_key_max_radius": 17.8,
+    "retained_male_narrow_key_width": 2.5938933436,
+    "retained_male_wide_key_width": 5.631144585018,
+    "stock_receiver_floor_z": 6.0,
+    "new_receiver_floor_z": 6.0,
+    "stock_receiver_mouth_z": -0.5,
+    "new_receiver_mouth_z": -0.2,
+    "stock_mouth_nominal_diameter": 36.0,
+    "new_mouth_relief_diameter": 36.2,
+    "new_keyed_section_base_diameter": 33.2,
+    "new_keyed_section_axial_length": 5.2,
+    "new_narrow_key_slot_width": 3.0,
+    "new_wide_key_slot_width": 6.1,
+    "new_key_slots_max_coordinate": 18.0
+  },
+  "radial_fasteners": {
+    "nominal_thread": "M3 x 0.5, inferred from detailed source CAD; verify physical screws",
+    "outward_axes_deg": [
+      180.0,
+      60.0,
+      300.0
+    ],
+    "installed_axis_z": 3.0,
+    "shank_clearance_diameter": 3.5,
+    "head_bearing_radius": 21.9,
+    "specified_screw_under_head_length": 10.0,
+    "specified_washer_thickness": 0.5,
+    "nominal_thread_entry_radius": 16.4,
+    "nominal_engagement": 4.0,
+    "nominal_tip_radius": 12.399999999999999,
+    "nominal_male_material_length_to_center_bore": 9.4,
+    "usable_thread_depth_verified": false,
+    "u_recess": {
+      "diameter_and_tangential_width": 6.4,
+      "opens_to_rear": true,
+      "inner_radius": 21.9,
+      "outer_cut_radius": 30.4,
+      "installed_top_z": 6.2,
+      "shank_lower_edge_above_mouth_roof": 0.4500000000000002
+    }
+  },
+  "limits": [
+    "CAD nominal fit only; no physical fitting, material testing, torque qualification, or payload rating.",
+    "Motor mesh is nominal visualization geometry. Whole-arm motion, wrist fork, wiring, external screw heads, and tool envelopes are not checked here.",
+    "Original motor screws remain untouched. Exact existing connector hardware dimensions and condition require inspection.",
+    "Radial material length9.4 is not an approved screw insertion depth."
+  ]
+}

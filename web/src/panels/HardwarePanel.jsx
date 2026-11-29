@@ -1,14 +1,29 @@
 import React from "react";
 import { api, degrees, download } from "../utils.js";
+import { TOOLS } from "../document.js";
 import { JointRecordingPanel } from "../JointRecordingPanel.jsx";
 const motorState = (state) => state === 0 ? "off" : state === 2 ? "on" :
   Number.isFinite(state) ? `state ${state}` : "unknown";
 
 export default function HardwarePanel({
-  hardware, setHardware, locked, online, busy, active, recording, plan, startMatches, startSource, buildPlan, executePlan, task, message, replacePose, invalidatePlan,
+  docTool, selectTool, hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, obstacles, recordingPreview, setRecordingPreview,
 }) {
   return (
     <>
+      <label className="section-label">INSTALLED TOOL
+        <select aria-label="Installed tool" value={hardware.tool ?? "gripper"}
+          disabled={locked || !online || hardware.phase !== "disconnected"}
+          onChange={e => selectTool(e.target.value)}>
+          {Object.entries(TOOLS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <p className="validation">Select the assembly fitted to the wrist while disconnected.
+        {hardware.tool === "wingman" ? " J7 is absent. TCP: robot-side coupling face. Bare mechanical changer; no attached tool." : " J7 controls finger travel."}</p>
+      {docTool !== (hardware.tool ?? "gripper") && <p className="error-text">
+        Project uses {TOOLS[docTool]}. Installed tool uses {TOOLS[hardware.tool ?? "gripper"]}.
+        <button className="full" disabled={locked || !online || hardware.phase !== "disconnected"}
+          onClick={() => selectTool(hardware.tool ?? "gripper")}>Use installed tool for this project</button>
+      </p>}
       <div className="section-label">
         PHYSICAL REBOT{" "}
         <span className="hardware-phase">{hardware.phase}</span>
@@ -21,18 +36,18 @@ export default function HardwarePanel({
             ? "Enabled at launch"
             : "Locked at launch"}
         </dd>
-        <dt>Calibration & profile</dt>
+        <dt>Joint setup</dt>
         <dd>
           {hardware.calibrated
             ? "Ready · Seeed baseline"
-            : "Needs verification"}
+            : "Record and apply limits"}
         </dd>
         <dt>Interface</dt>
-        <dd>RobStride · CAN IDs 1–7</dd>
+        <dd>RobStride · CAN IDs 1–{hardware.motor_count ?? 7}</dd>
         <dt>Adapter</dt>
         <dd>{hardware.adapter || "Not configured"}</dd>
         <dt>CAN watchdog</dt>
-        <dd>{hardware.parameters?.length === 7 && hardware.parameters.every(p => p.run_mode === 0 && p.watchdog_ms === 300)
+        <dd>{hardware.parameters?.length === (hardware.motor_count ?? 7) && hardware.parameters.every(p => p.run_mode === 0 && p.watchdog_ms === 300)
           ? "300 ms · readback verified"
           : "Verified before each run"}</dd>
       </dl>
@@ -40,7 +55,7 @@ export default function HardwarePanel({
         COMMAND UPDATES
         <select aria-label="Command update rate" value={hardware.control_hz ?? 50}
           disabled={locked || !online || hardware.phase !== "ready" || !hardware.feedback_valid ||
-            hardware.motor_states?.length !== 7 || hardware.motor_states.some(Boolean)}
+            hardware.motor_states?.length !== (hardware.motor_count ?? 7) || hardware.motor_states.some(Boolean)}
           onChange={e => {
             const control_hz = Number(e.target.value);
             task(async () => {
@@ -82,7 +97,7 @@ export default function HardwarePanel({
             setHardware(h);
             if (!h.actual)
               throw Error(
-                "Verify the motor-to-model calibration first",
+                "Record and apply joint limits first",
               );
             if (h.pose_warning) throw Error(h.pose_warning);
             replacePose(h.actual);
@@ -98,15 +113,22 @@ export default function HardwarePanel({
         className="full"
         disabled={locked || hardware.phase === "disconnected"}
         onClick={() => task(async () => {
-          setHardware(await api("disconnect", {}));
-          message("Motors disabled and CAN adapter released.");
+          const state = await api("disconnect", {});
+          setHardware(state);
+          message(state.phase !== "disconnected"
+            ? "Disconnect is still finishing; wait for the adapter to be released."
+            : state.error?.startsWith("Disable failed:")
+              ? "Adapter released, but motor disable failed. Torque state is unknown; support the arm."
+              : "CAN adapter released.");
         })}
       >Disconnect & release adapter</button>
       <JointRecordingPanel hardware={hardware} locked={locked} online={online}
         api={api} task={task} setHardware={setHardware}
-        invalidatePlan={invalidatePlan} download={download} message={message} />
+        invalidatePlan={invalidatePlan} download={download} message={message}
+        {...{ obstacles, recordingPreview, setRecordingPreview }} />
       {hardware.raw && (
         <>
+        <div className="section-label">RAW ENCODER ANGLES</div>
         {hardware.feedback_valid === false && <p className="telemetry-stale">Last sampled positions · feedback is stale</p>}
         <div className="telemetry">
           {hardware.raw.map((n, i) => (
@@ -122,48 +144,6 @@ export default function HardwarePanel({
         </div>
         </>
       )}
-      {!recording && <div className="planning-note">
-        <p title="Plan from the captured pose, preview it, then execute. The arm holds its final pose until stopped.">
-          Stop or loss of contact disables torque; support the arm if it may fall.
-        </p>
-      </div>}
-      {plan && !active && (
-        <div className="planning-note">
-          <p>{startMatches
-            ? "Robot position matches this plan’s start."
-            : "Robot position differs from this plan’s start. Replan from the live robot before executing."}</p>
-          {!startMatches && <button disabled={locked || startSource !== "live"} onClick={buildPlan}>
-            Replan from live pose
-          </button>}
-        </div>
-      )}
-      <button
-        className="primary full"
-        disabled={
-          !plan ||
-          !startMatches ||
-          locked ||
-          !online ||
-          !hardware.allowed ||
-          !hardware.calibrated ||
-          hardware.phase !== "ready"
-        }
-        title="Double-click to execute on Rebot"
-        onDoubleClick={executePlan}
-      >
-        Execute on Rebot ↗
-      </button>
-      <button
-        className="danger full"
-        disabled={hardware.phase === "disconnected" || recording}
-        onClick={() =>
-          api("stop", {})
-            .then(setHardware)
-            .catch((e) => message(e.message, true))
-        }
-      >
-        ■ Stop & disable torque
-      </button>
       {hardware.error && (
         <p className="error-text">{hardware.error}</p>
       )}

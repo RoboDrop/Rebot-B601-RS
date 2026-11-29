@@ -1,0 +1,32 @@
+{
+  "source": "docs/cad/triplea-wingman/source/8411/8411/8411.STEP",
+  "stl": "docs/cad/triplea-wingman/stl/WM1-P-01-01-01_robot-side.stl",
+  "units": "mm",
+  "transferred_roots": 1,
+  "triangles": 103602,
+  "bytes": 5180184,
+  "bounds_mm": [
+    [
+      -39.01552963256836,
+      -12.254883766174316,
+      -34.73804473876953
+    ],
+    [
+      35.48447036743164,
+      14.245116233825684,
+      34.73630905151367
+    ]
+  ],
+  "size_mm": [
+    74.5,
+    26.5,
+    69.47434997558594
+  ],
+  "conversion": {
+    "engine": "OpenCascade/OCP 7.9.3.1.1",
+    "linear_deflection_mm": 0.05,
+    "angular_deflection_radians": 0.1,
+    "relative_deflection": false,
+    "coordinates": "preserved from source STEP"
+  }
+}

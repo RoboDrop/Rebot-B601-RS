@@ -6,7 +6,7 @@ from bisect import bisect_left
 import numpy as np
 from scipy.spatial.transform import Rotation
 from .model import (
-    LOWER, UPPER, RobotModel, bounded, cartesian_target, tool_offset_vector, vector,
+    LOWER, UPPER, RobotModel, bounded, cartesian_target, tool_offset_vector, vector, tool_name, tool_pose,
 )
 from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale
 from .cartesian_motion import build_cartesian_motion, sample_cartesian_piece
@@ -42,7 +42,6 @@ def plan_start_alignment(start, plan):
     return {"start": start.tolist(), "duration": duration, "interpolation": "septic",
             "pieces": [{"start": 0., "end": duration, "q0": start.tolist(), "q1": target.tolist()}],
             "limits": dict(zip(("velocity", "acceleration", "jerk"), [x.tolist() for x in limits]))}
-
 
 
 def route(model, start, goal, seed=7, timeout=5.0):
@@ -253,7 +252,10 @@ def linear_xy_target(model, start, offset, raw_delta):
 
 
 def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S):
-    start = vector(payload.get("start"))
+    tool = tool_name(payload.get("tool", getattr(model, "tool", "gripper")))
+    if model is not None and getattr(model, "tool", "gripper") != tool:
+        raise ValueError("Plan and collision model must use the same tool")
+    start = tool_pose(payload.get("start"), tool)
     steps = payload.get("steps", [])
     if not isinstance(steps, list) or not 1 <= len(steps) <= 60:
         raise ValueError("A sequence needs 1–60 steps")
@@ -261,7 +263,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
     limits = motion_limits(speed, ramp)
     plan_limits = list(limits)
-    model = model or RobotModel(payload.get("obstacles", []))
+    model = model or RobotModel(payload.get("obstacles", []), tool=tool)
     offset = tool_offset_vector(payload.get("tool_offset"))
 
     def frame_tcp(q):
@@ -281,6 +283,8 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         if not isinstance(step, dict):
             raise ValueError("Invalid sequence step")
         kind = step.get("kind", "move")
+        if kind == "gripper" and tool != "gripper":
+            raise ValueError(f"Step {index + 1} requires the removed gripper; remove the action or switch tools")
         if kind not in ("move", "wait", "gripper", "cartesian", "linear_xy"):
             raise ValueError("Unknown step type")
         if "speed" in step and kind in ("wait", "gripper"):
@@ -308,7 +312,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             )
             method = "Dwell"
         else:
-            goal = vector(step.get("q")) if kind == "move" else current.copy()
+            goal = tool_pose(step.get("q"), tool) if kind == "move" else current.copy()
             if is_cartesian:
                 if cartesian_remaining is None:
                     cartesian_budget = bounded(cartesian_budget_seconds, 1, 60, "Cartesian time budget")
@@ -451,6 +455,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             plan_limits = [np.maximum(a, b) for a, b in zip(plan_limits, step_limits)]
         segments.append(segment)
     plan = {
+        "tool": tool,
         "id": uuid.uuid4().hex,
         "frames": frames,
         "interpolation": "septic-spline" if cartesian_waypoints else "septic",

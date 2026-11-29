@@ -15,6 +15,61 @@ UPPER = np.array(PROFILE["upper"], dtype=float)
 VELOCITY = np.array([0.25] * 6 + [0.01])
 ACCELERATION = np.array([0.5] * 6 + [0.02])
 HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025]
+TOOLS = {"gripper": {"name": "Parallel gripper", "motor_count": 7, "tcp": "gripper_end"},
+         "wingman": {"name": "Wingman · adapter v2 + robot side", "motor_count": 6, "tcp": "wingman_tcp"}}
+
+
+def tool_name(value="gripper"):
+    if not isinstance(value, str) or value not in TOOLS:
+        raise ValueError("Choose gripper or wingman tool configuration")
+    return value
+
+
+def tool_pose(q, tool):
+    """Keep the legacy pose slot for saved projects; absent J7 has no motion."""
+    q = vector(q).copy()
+    if tool_name(tool) == "wingman":
+        q[6] = 0.
+    return q
+
+
+def robot_root(tool="gripper"):
+    root = ET.parse(URDF).getroot()
+    if tool_name(tool) == "wingman":
+        for element in list(root):
+            if element.get("name") in ("gripper_end", "gripper_left", "gripper_right",
+                    "j_gripper_end", "gripper_joint1", "gripper_joint2"):
+                root.remove(element)
+        link = root.find("link[@name='link6']")
+        root.remove(link)
+        # Complete rigid output assembly, including the retained J6 rotor.
+        assembly = ET.parse(ROOT / "public/robot/tools/wingman/assembly.urdf").getroot()
+        root.extend(list(assembly))
+    return root
+
+
+def validate_limits(limits):
+    """Local measured travel overrides; CAD origins remain commissioned."""
+    try:
+        lower, upper = np.asarray(limits["lower"], dtype=float), np.asarray(limits["upper"], dtype=float)
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Joint limits need seven lower and upper values") from None
+    if (lower.shape != (7,) or upper.shape != (7,) or not np.all(np.isfinite([lower, upper]))
+            or np.any(lower >= upper) or np.any(np.abs([lower[:6], upper[:6]]) > 8 * np.pi)
+            or lower[6] != 0 or upper[6] != .05):
+        raise ValueError("Invalid measured joint limits; J7 is nominal 0–50 mm finger travel")
+    return lower, upper
+
+
+def active_limits():
+    return {"lower": LOWER.tolist(), "upper": UPPER.tolist()}
+
+
+def configure_limits(limits=None):
+    # Update in place: planner modules hold references to these arrays. The
+    # application owns the planning lock and rebuilds geometry after changes.
+    lower, upper = validate_limits(PROFILE if limits is None else limits)
+    LOWER[:], UPPER[:] = lower, upper
 
 
 def vector(raw):
@@ -42,7 +97,7 @@ def bounded(value, low, high, label):
 
 
 def tool_offset_vector(raw):
-    """Offset in meters along gripper_end's local axes."""
+    """Offset in meters along the selected TCP frame's local axes."""
     if raw is None:
         return np.zeros(3)
     try:
@@ -80,16 +135,17 @@ def cartesian_target(target):
     return xyz, Rotation.from_quat(quaternion)
 
 
-def model_xml(obstacles):
-    tree = ET.parse(URDF)
-    root = tree.getroot()
-    # Keep motor/encoder coordinates unchanged. Register the CAD elbow datum
-    # to the recorded folded endpoint in the joint's fixed parent transform.
+def model_xml(obstacles, tool="gripper"):
+    root = robot_root(tool)
+    # Keep motor/encoder and saved-pose coordinates unchanged. Apply the
+    # measured model references in the joints' fixed parent transforms.
     for name, alignment in PROFILE.get("cad_joint_origins", {}).items():
         origin = root.find(f"joint[@name='{name}']/origin")
         origin.set("rpy", " ".join(map(str, alignment["rpy"])))
     for i, name in enumerate(NAMES):
         limit = root.find(f"joint[@name='{name}']/limit")
+        if limit is None:
+            continue
         index = min(i, 6)
         limit.set("lower", str(LOWER[index]))
         limit.set("upper", str(UPPER[index]))
@@ -105,6 +161,8 @@ def model_xml(obstacles):
     parts_dir = ROOT / "public/robot/collision_parts"
     for name, record in json.loads((parts_dir / "manifest.json").read_text()).items():
         link = root.find(f"link[@name='{name}']")
+        if link is None or (tool == "wingman" and name == "link6"):
+            continue
         original = link.find("collision")
         link.remove(original)
         for filename in record["parts"]:
@@ -120,7 +178,7 @@ def model_xml(obstacles):
         (j.find("parent").get("link"), j.find("child").get("link"))
         for j in root.findall("joint")
     ]
-    pairs += [
+    pairs += [] if tool == "wingman" else [
         ("link6", "gripper_left"),
         ("link6", "gripper_right"),
     ]
@@ -176,7 +234,7 @@ def model_xml(obstacles):
 
 
 class RobotModel:
-    def __init__(self, obstacles=None):
+    def __init__(self, obstacles=None, tool="gripper"):
         from tesseract_robotics import ensure_configured
         from tesseract_robotics.tesseract_common import (
             GeneralResourceLocator,
@@ -193,7 +251,9 @@ class RobotModel:
 
         ensure_configured()
         self.locator = GeneralResourceLocator()
-        xml, semantic = model_xml(obstacles or [])
+        self.tool = tool_name(tool)
+        self.tcp_link = TOOLS[self.tool]["tcp"]
+        xml, semantic = model_xml(obstacles or [], self.tool)
         graph = parseURDFString(xml, self.locator)
         srdf = SRDFModel()
         srdf.initString(graph, semantic, self.locator)
@@ -205,14 +265,14 @@ class RobotModel:
             raise RuntimeError("Tesseract collision manager unavailable")
         self.manager.setActiveCollisionObjects(
             ["link" + str(i) for i in range(1, 7)]
-            + ["gripper_end", "gripper_left", "gripper_right"]
+            + (["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])
         )
         margins = CollisionMarginData(0.002)
         # Assembly clearances below 2 mm are real and present in the recorded
         # travel sweep. Self-collision tests use contact, not an extra inflated
         # shell. Explicit workcell obstacles retain their 2 mm margin.
         robot_links = ["base_link", *[f"link{i}" for i in range(1, 7)],
-                       "gripper_end", "gripper_left", "gripper_right"]
+                       *(["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])]
         for i, first in enumerate(robot_links):
             for second in robot_links[i + 1:]:
                 margins.setPairCollisionMargin(first, second, 0.0)
@@ -233,14 +293,15 @@ class RobotModel:
 
     def state(self, q):
         return self.env.getStateByNamesAndValues(
-            NAMES, np.array([*q[:6], q[6], q[6]], dtype=np.float64)
+            NAMES if self.tool == "gripper" else NAMES[:6],
+            np.array([*q[:6], q[6], q[6]] if self.tool == "gripper" else q[:6], dtype=np.float64)
         )
 
     def tcp(self, q):
-        return self.state(q).link_transforms["gripper_end"].translation().tolist()
+        return self.state(q).link_transforms[self.tcp_link].translation().tolist()
 
     def _tcp_transform(self, q, offset):
-        frame = self.state(q).link_transforms["gripper_end"]
+        frame = self.state(q).link_transforms[self.tcp_link]
         rotation = frame.rotation()
         return frame.translation() + rotation @ offset, Rotation.from_matrix(rotation)
 
@@ -259,7 +320,7 @@ class RobotModel:
         target_xyz, target_rotation = cartesian_target(target)
         inverse_target_rotation = target_rotation.inv()
         offset = tool_offset_vector(tool_offset)
-        seed = vector(seed)
+        seed = tool_pose(seed, self.tool)
         position_tolerance = bounded(position_tolerance, 1e-7, 0.005, "Position tolerance")
         angular_tolerance = bounded(angular_tolerance, 1e-6, 0.05, "Angular tolerance")
         max_joint_delta = bounded(max_joint_delta, 1e-5, 0.5, "Maximum joint step")
@@ -339,7 +400,7 @@ class RobotModel:
             or np.linalg.norm(target) > 2
         ):
             raise ValueError("Enter a finite XYZ target within 2 meters")
-        seed = vector(seed)
+        seed = tool_pose(seed, self.tool)
         rng = np.random.default_rng(42)
         for attempt in range(12):
             start = seed[:6] if attempt == 0 else rng.uniform(LOWER[:6], UPPER[:6])

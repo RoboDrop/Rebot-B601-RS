@@ -1,0 +1,128 @@
+{
+  "created_date": "2026-11-26",
+  "title": "Rebot J6 to WINGMAN adapter v1",
+  "status": "PLA fit-check prototype; no payload or torque rating",
+  "units": "mm",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 7542,
+      "sha256": "7a60b9fb215b2a317283309104650409f8c532dbd14c337ac2d753cf4215a06f"
+    },
+    {
+      "path": "adapter_preview.png",
+      "bytes": 228511,
+      "sha256": "fb4ece19b0638e495d1f4c813bb412b79a50e9a43e69d8766b09abb9debdd04c"
+    },
+    {
+      "path": "assembly_preview.png",
+      "bytes": 200713,
+      "sha256": "e8446669b6bb0d5ecd7ddfa77ba5ab0931f3b7371bae22840cd2b858f2924767"
+    },
+    {
+      "path": "bill_of_materials.csv",
+      "bytes": 1725,
+      "sha256": "0ff2dd266b645188963672f891a4963397f591e48471bec813d83638c0da65d0"
+    },
+    {
+      "path": "build_adapter.py",
+      "bytes": 9334,
+      "sha256": "4e515c0fe3c9948bef9f4d599cff6bd7fcceaeec2357201eb80a69bb11e9de5f"
+    },
+    {
+      "path": "dimensions.svg",
+      "bytes": 12616,
+      "sha256": "a83f286e49e6d152ef3fd447b6d43e369cf7e1b272db76a2d789aa3968a12d38"
+    },
+    {
+      "path": "fit_check.json",
+      "bytes": 8525,
+      "sha256": "edbc8cb51f0c6529300391434ecfdbc324d7c916c41cc8e3d916cdd6056b2fcd"
+    },
+    {
+      "path": "fit_coupon_RS00_wrist.step",
+      "bytes": 31635,
+      "sha256": "623a72de7740902efb7419774f452afb768ccf4f688c590a3222f1f8dcccc645"
+    },
+    {
+      "path": "fit_coupon_RS00_wrist.stl",
+      "bytes": 254084,
+      "sha256": "64d7412b4480a581e2c26956df84bf58e145dc0f62f2899d03d7263292012ebd"
+    },
+    {
+      "path": "fit_coupon_WINGMAN.step",
+      "bytes": 34767,
+      "sha256": "147986af21b2c8b00109f68da69906928489e4b6de3016cc16347ee27c13b539"
+    },
+    {
+      "path": "fit_coupon_WINGMAN.stl",
+      "bytes": 269484,
+      "sha256": "2877f996158950e634c8f8bb3019428775893de17e86fe92ccc66f7bf8619aeb"
+    },
+    {
+      "path": "parameters.json",
+      "bytes": 1141,
+      "sha256": "e12f90a4c6d2e6c00a84e414c76a62daf6ea78a09a99b5afc614b33a429f56a5"
+    },
+    {
+      "path": "rebot_wingman_adapter_v1_PROTOTYPE.step",
+      "bytes": 273255,
+      "sha256": "766892864542afea3fbab9d9d9681df8f184ef981b86fbb701c802d3c09a160f"
+    },
+    {
+      "path": "rebot_wingman_adapter_v1_PROTOTYPE.stl",
+      "bytes": 1334784,
+      "sha256": "2127826953bd027ec99d0e331a6ac05bb9dd903091c570419c20998877b6ae2a"
+    },
+    {
+      "path": "references/Rebot-source-LICENSE",
+      "bytes": 14392,
+      "sha256": "e258a9c6833bfd17fb90252df8c33e29d13fabc2768508248927824c17878db7"
+    },
+    {
+      "path": "references/WINGMAN-source-license.txt",
+      "bytes": 1287,
+      "sha256": "afd61735adf854dd677a70436b5bdeeb73aa9979b88b0b69447dca50a9ae2761"
+    },
+    {
+      "path": "references/rs00-mounting.png",
+      "bytes": 298535,
+      "sha256": "31ce2442e29f0cc22658e2df1febc9f1e2dd2c6c64e5b4c21e1d94d5c6496b27"
+    },
+    {
+      "path": "references/wingman-mounting.png",
+      "bytes": 845176,
+      "sha256": "38749e5022f2b078ec5f42f33b3c55d13a9562ea9bab9ae03cf13044d8eb3efa"
+    },
+    {
+      "path": "references/wingman_interface_evidence.json",
+      "bytes": 3394,
+      "sha256": "1abc2ef0ea939c0073dd8d9cc771428036067373985d7f74ad52d8be4d32b49a"
+    },
+    {
+      "path": "references/wrist_interface_evidence.json",
+      "bytes": 3588,
+      "sha256": "608f70b2e3707fb87500d67c466007b22b41122641bebb2ae16ff3b8954078a6"
+    },
+    {
+      "path": "render_preview.py",
+      "bytes": 6278,
+      "sha256": "9bf68ae91b2d6da7e2801e3c189e588def779f34d38c79c9e1f40d6552ba5129"
+    },
+    {
+      "path": "requirements-cad.txt",
+      "bytes": 52,
+      "sha256": "e23f1b9d17b542bd5d20a198ffbba14cdc6742e9d8ccf2e1f47f768096ef4e0b"
+    },
+    {
+      "path": "validation.json",
+      "bytes": 2042,
+      "sha256": "2b6ff364dfee2326eb40a14d8b0c799aed5522b74c55c213174d13425d87a60d"
+    },
+    {
+      "path": "wrist_fit_check.json",
+      "bytes": 1070,
+      "sha256": "48228cbeb35f344bf99fe223ab67b5c10ade9c067418aea038c4482a46f25d7a"
+    }
+  ]
+}

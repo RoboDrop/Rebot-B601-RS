@@ -1,0 +1,207 @@
+{
+  "title": "TripleA Robotics WINGMAN CAD and converted STL models",
+  "retrieved_date": "2026-11-26",
+  "catalog_url": "https://www.emicorp.com/eoat-cad-file-download",
+  "manufacturer_url": "https://triplea-robotics.com/tool-changer/",
+  "part_number_reference": {
+    "title": "EMI CR22 EOAT for Cobots catalog, page 28",
+    "mirror_url": "https://manuals.plus/m/872d6f137c47204c505edbea9d52f4b34d1690cae9439226596fd50df903a754"
+  },
+  "format_note": "Downloads contain STEP, not native STL. STL files were converted locally from those STEP files.",
+  "stl_units": "millimeters (STL itself has no unit metadata)",
+  "conversion": {
+    "engine": "OpenCascade/OCP 7.9.3.1.1",
+    "linear_deflection_mm": 0.05,
+    "angular_deflection_radians": 0.1,
+    "relative_deflection": false,
+    "coordinates": "preserved from source STEP"
+  },
+  "usage_note": "The supplier license restricts use to digital simulation mockups and prohibits alteration and recreation/copying/reverse-engineering of its products. See the unmodified license supplied inside each archive. Source internal interfaces may be simplified or differ from the physical product.",
+  "alignment_note": "Each source file uses its own original coordinate frame. No assembly positioning or robot integration was performed.",
+  "validation": "Each exported file was checked for binary STL length, nonzero triangle count, finite coordinates, and bounding dimensions. Geometry has not been validated against physical hardware.",
+  "parts": [
+    {
+      "part_number": "WM1-A-01-01-01",
+      "description": "electrical-robot-side-M8",
+      "emi_quick_number": "8421",
+      "archive_url": "https://www.emicorp.com/pub/media/assets/product/cad/8421.zip",
+      "original_archive": "source/8421.zip",
+      "original_step": "source/8421/8421/8421.STEP",
+      "stl": "stl/WM1-A-01-01-01_electrical-robot-side-M8.stl",
+      "archive_sha256": "50839a70bdbf84d3cde515369f4c1d98337deb1c7194f5084fd097c327de0f7a",
+      "stl_sha256": "18df55f40006df46de9b4f2932c1651014fc5adf50b8a7a87fb16451d171b8c1",
+      "triangles": 85669,
+      "size_mm": [
+        26.0,
+        21.600000381469727,
+        31.100000381469727
+      ],
+      "bounds_mm": [
+        [
+          -22.40545082092285,
+          -7.730915069580078,
+          -15.550000190734863
+        ],
+        [
+          3.5945491790771484,
+          13.869085311889648,
+          15.550000190734863
+        ]
+      ]
+    },
+    {
+      "part_number": "WM1-A-01-02-01",
+      "description": "electrical-tool-side-M8-male",
+      "emi_quick_number": "8422",
+      "archive_url": "https://www.emicorp.com/pub/media/assets/product/cad/8422.zip",
+      "original_archive": "source/8422.zip",
+      "original_step": "source/8422/8422/8422.STEP",
+      "stl": "stl/WM1-A-01-02-01_electrical-tool-side-M8-male.stl",
+      "archive_sha256": "072d0a53a824e33916b2e30ccd192adc287db05989d2cdf3592326563dc68506",
+      "stl_sha256": "21eba2800516f5bdb65da6a9af1c1d39f70e52d8c6577589771a720ba24fb171",
+      "triangles": 76872,
+      "size_mm": [
+        26.0,
+        21.799999237060547,
+        31.600000381469727
+      ],
+      "bounds_mm": [
+        [
+          -16.306352615356445,
+          -1.9506075382232666,
+          -15.800000190734863
+        ],
+        [
+          9.693647384643555,
+          19.84939193725586,
+          15.800000190734863
+        ]
+      ]
+    },
+    {
+      "part_number": "WM1-P-01-01-01",
+      "description": "robot-side",
+      "emi_quick_number": "8411",
+      "archive_url": "https://www.emicorp.com/pub/media/assets/product/cad/8411.zip",
+      "original_archive": "source/8411.zip",
+      "original_step": "source/8411/8411/8411.STEP",
+      "stl": "stl/WM1-P-01-01-01_robot-side.stl",
+      "archive_sha256": "fbcc6a300bdad38b59751e8f7c3e5c3bfc8543450c52a7dbdd713f3e29753b58",
+      "stl_sha256": "faa8b9e89604ca74d6d98c64191b948fd55408297adefc2e4185344eccbdc09c",
+      "triangles": 103602,
+      "size_mm": [
+        74.5,
+        26.5,
+        69.47434997558594
+      ],
+      "bounds_mm": [
+        [
+          -39.01552963256836,
+          -12.254883766174316,
+          -34.73804473876953
+        ],
+        [
+          35.48447036743164,
+          14.245116233825684,
+          34.73630905151367
+        ]
+      ]
+    },
+    {
+      "part_number": "WM1-P-02-01-01",
+      "description": "tool-side",
+      "emi_quick_number": "8412",
+      "archive_url": "https://www.emicorp.com/pub/media/assets/product/cad/8412.zip",
+      "original_archive": "source/8412.zip",
+      "original_step": "source/8412/8412/8412.STEP",
+      "stl": "stl/WM1-P-02-01-01_tool-side.stl",
+      "archive_sha256": "b257c6322bcf7af17b1bdffe327adcc759e7758aebb56ec5f3e6de0f3698f62e",
+      "stl_sha256": "b00ca8fde14d09c0f36208eef581dc9076e3044e02a4c8f9aa177a051e5bad79",
+      "triangles": 193747,
+      "size_mm": [
+        74.5,
+        22.0,
+        69.47434997558594
+      ],
+      "bounds_mm": [
+        [
+          -44.293052673339844,
+          -6.923215389251709,
+          -38.94549560546875
+        ],
+        [
+          30.206947326660156,
+          15.07678508758545,
+          30.52885627746582
+        ]
+      ]
+    },
+    {
+      "part_number": "WM1-P-03-01",
+      "description": "tool-holder",
+      "emi_quick_number": "8413",
+      "archive_url": "https://www.emicorp.com/pub/media/assets/product/cad/8413.zip",
+      "original_archive": "source/8413.zip",
+      "original_step": "source/8413/8413/8413.STEP",
+      "stl": "stl/WM1-P-03-01_tool-holder.stl",
+      "archive_sha256": "619f6c53da5ba7e4f7146257f80ce2add6ca1c9b59a63231e72c3ce3fe914e64",
+      "stl_sha256": "409dc3241ed6797c7804846dad6400d6ed53550e77812b014f774393c228c4ec",
+      "triangles": 28908,
+      "size_mm": [
+        89.0,
+        5.0,
+        125.0
+      ],
+      "bounds_mm": [
+        [
+          -53.327640533447266,
+          1.120553731918335,
+          -62.5
+        ],
+        [
+          35.672359466552734,
+          6.120553970336914,
+          62.5
+        ]
+      ]
+    }
+  ],
+  "additional_catalog_downloads_not_included": [
+    {
+      "part_number": "WM1-A-01-02-02",
+      "description": "Tool-side M8 female electrical module",
+      "url": "https://www.emicorp.com/pub/media/assets/product/cad/8423.zip",
+      "status": "Link verified in the public CAD catalog; archive contents not retrieved or converted."
+    },
+    {
+      "part_number": "WM1-A-03-01",
+      "description": "Robot-side pneumatic module",
+      "url": "https://www.emicorp.com/pub/media/assets/product/cad/8431.zip",
+      "status": "Link verified in the public CAD catalog; archive contents not retrieved or converted."
+    },
+    {
+      "part_number": "WM1-A-03-02",
+      "description": "Tool-side pneumatic module",
+      "url": "https://www.emicorp.com/pub/media/assets/product/cad/8432.zip",
+      "status": "Link verified in the public CAD catalog; archive contents not retrieved or converted."
+    },
+    {
+      "part_number": "WM1-A-02-01-01",
+      "description": "Electrical cable",
+      "url": "https://www.emicorp.com/pub/media/assets/product/cad/8441.zip",
+      "status": "Link verified in the public CAD catalog; archive contents not retrieved or converted."
+    },
+    {
+      "part_number": "WM1-A-02-01-02",
+      "description": "Electrical cable",
+      "url": "https://www.emicorp.com/pub/media/assets/product/cad/8442.zip",
+      "status": "Link verified in the public CAD catalog; archive contents not retrieved or converted."
+    },
+    {
+      "part_number": "WM1-A-02-01-03",
+      "description": "Electrical cable",
+      "url": "https://www.emicorp.com/pub/media/assets/product/cad/8443.zip",
+      "status": "Link verified in the public CAD catalog; archive contents not retrieved or converted."
+    }
+  ]
+}

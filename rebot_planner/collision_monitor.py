@@ -2,7 +2,7 @@
 
 import multiprocessing
 import time
-from .model import RobotModel
+from .model import RobotModel, active_limits, configure_limits
 
 
 class CollisionMonitorError(RuntimeError):
@@ -13,10 +13,11 @@ class CollisionMonitorError(RuntimeError):
         self.pose = list(pose) if pose is not None else None
 
 
-def _serve(pipe, obstacles):
+def _serve(pipe, obstacles, limits, tool="gripper"):
     q = None
     try:
-        model = RobotModel(obstacles)
+        configure_limits(limits)
+        model = RobotModel(obstacles, tool=tool)
         pipe.send({"ready": True})
         while True:
             q = pipe.recv()
@@ -37,11 +38,11 @@ def _serve(pipe, obstacles):
 
 
 class CollisionMonitor:
-    def __init__(self, obstacles, check_abort):
+    def __init__(self, obstacles, check_abort, tool="gripper"):
         context = multiprocessing.get_context("spawn")
         self.pipe, child = context.Pipe()
         self.process = context.Process(
-            target=_serve, args=(child, obstacles), daemon=True
+            target=_serve, args=(child, obstacles, active_limits(), tool), daemon=True
         )
         self.pending_since = None
         self.process.start()

@@ -30,6 +30,11 @@ try:
     state = json.load(urllib.request.urlopen(request, timeout=15))
 except urllib.error.HTTPError as exc:
     raise SystemExit(json.load(exc).get('error', str(exc)))
+deadline = time.monotonic() + 120
+while state['phase'] != 'disconnected' and time.monotonic() < deadline:
+    time.sleep(0.5)
+    with urllib.request.urlopen('http://127.0.0.1:8776/api/status', timeout=5) as response:
+        state = json.load(response)
 if state['phase'] != 'disconnected' or state.get('error', '').startswith('Disable failed:'):
     raise SystemExit('Could not confirm shutdown: ' + state.get('error', state['phase']))
 os.kill(pid, signal.SIGTERM)

@@ -1,0 +1,61 @@
+{
+  "status": "GEOMETRY CHECKED; PHYSICAL FIT AND STRENGTH UNVERIFIED",
+  "units": "mm",
+  "models": [
+    {
+      "name": "rebot_wingman_adapter_v2_PROTOTYPE",
+      "cad_valid": true,
+      "solids": 1,
+      "closed_manifold_mesh": true,
+      "triangles": 34120,
+      "volume_mm3": 66728.40481663868,
+      "pla_mass_g_at_1_24_g_cm3_solid": 82.74322197263196,
+      "bounds_mm": [
+        [
+          -37.0,
+          -36.9926872253418,
+          0.0
+        ],
+        [
+          37.0,
+          36.9926872253418,
+          22.200000762939453
+        ]
+      ],
+      "sha256_stl": "e189866ac57fde74f61f047b62fd42d0f66e0c2d71d043b0fb4b79e9c3b6d4c8"
+    },
+    {
+      "name": "connector_fit_test",
+      "cad_valid": true,
+      "solids": 1,
+      "closed_manifold_mesh": true,
+      "triangles": 6230,
+      "volume_mm3": 15890.185592126018,
+      "pla_mass_g_at_1_24_g_cm3_solid": 19.703830134236263,
+      "bounds_mm": [
+        [
+          -28.399999618530273,
+          -28.39755630493164,
+          0.0
+        ],
+        [
+          28.399999618530273,
+          28.39755630493164,
+          9.0
+        ]
+      ],
+      "sha256_stl": "64c670066c8ad9946454495dd4beaaca923066a171c57bd22d7f588f5a448251"
+    }
+  ],
+  "retained_arm_part": "2-M6-ROTOR; leave its motor mounting screws untouched",
+  "replaced_part": "2-M7-STATOR receiver; remove intact with gripper/motor assembly",
+  "nominal_radial_M3_engagement_mm": 4.0,
+  "nominal_M6_tip_local_z_mm": 8.1,
+  "nominal_seated_nut_bottom_local_z_mm": 9.0,
+  "M6_projection_beyond_nut_mm": 0.9000000000000004,
+  "installed_socket_floor_wrist_z_mm": 6.0,
+  "installed_radial_screw_axes_wrist_z_mm": 3.0,
+  "installed_WINGMAN_plane_wrist_z_mm": 22.0,
+  "payload_rating": null,
+  "structural_analysis_or_load_test_performed": false
+}

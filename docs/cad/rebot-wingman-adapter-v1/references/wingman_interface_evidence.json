@@ -1,0 +1,112 @@
+{
+  "part": "WM1-P-01-01-01",
+  "units": "mm",
+  "evidence": {
+    "primary_drawing": "https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure.pdf",
+    "drawing_sections": [
+      "E-2",
+      "E-3",
+      "E-9",
+      "F-2"
+    ],
+    "installation": "https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_User-Guide.pdf",
+    "installation_section": "6.3",
+    "step": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/docs/cad/triplea-wingman/source/8411/8411/8411.STEP"
+  },
+  "mount": {
+    "bolt_pcd": 50,
+    "bolt_clearance_diameter": 6.5,
+    "bolt_centers_xy": [
+      [
+        -17.677669529663685,
+        -17.677669529663685
+      ],
+      [
+        -17.677669529663685,
+        17.677669529663685
+      ],
+      [
+        17.677669529663685,
+        -17.677669529663685
+      ],
+      [
+        17.677669529663685,
+        17.677669529663685
+      ]
+    ],
+    "screw_standard": "ISO10642",
+    "provided_screw": "M6x12",
+    "fastening_direction": "From coupling side through changer into wrist/adapter metal thread",
+    "pilot_male_diameter": 31.5,
+    "pilot_projection": 2.5,
+    "pilot_root_fillet_radius": 0.2,
+    "pilot_root_envelope_diameter": 31.9,
+    "dowel_hole_xy": [
+      0,
+      -25
+    ],
+    "dowel_hole_diameter": 6,
+    "dowel_hole_depth": 6.5,
+    "provided_dowel": "D6 h6 x10",
+    "fully_seated_pin_projection": 3.5,
+    "provided_pin_installed_into": "WINGMAN robot part"
+  },
+  "step_alignment": {
+    "mount_center": [
+      -1.7655282967567456,
+      11.745115870779284,
+      -0.2636924750705305
+    ],
+    "mapping": "x=X-Cx; y=Z-Cz; z=Cy-Y; body extends outward +z, pilot into wrist -z",
+    "extent_z": [
+      -2.5,
+      24
+    ]
+  },
+  "screw_geometry": {
+    "mount_face_Y": 11.745115870779284,
+    "counterbore_seat_mouth_Y": 5.745115870779284,
+    "seat_mouth_diameter": 12.2,
+    "cone_included_angle_deg": 90,
+    "cone_small_diameter": 6.5,
+    "cone_small_end_Y": 8.595115870779283,
+    "nominal_length_consumed": 6,
+    "approx_M6x12_projection": 6.1,
+    "note": "Actual screw head diameter/seat tolerance shifts protrusion by tenths of mm. Measure physical projection before final fastener selection."
+  },
+  "clearance": {
+    "module_station_angles_deg": [
+      -45,
+      -135,
+      90
+    ],
+    "photo_module_station_angle_deg": -45,
+    "M5_air_port_radial_side": "same side as dowel, y negative",
+    "air_port_centers_relative_mount": [
+      [
+        5.25,
+        -33.8,
+        5.1
+      ],
+      [
+        -5.25,
+        -33.8,
+        5.1
+      ]
+    ],
+    "air_port_direction": "radial, toward negative y",
+    "electrical_module_max_radial_reach": 62.1,
+    "electrical_connector_base_min_radius": 43.6,
+    "bare_electrical_connector_projection_toward_wrist": 11.4,
+    "official_right_angle_cable_inner_radius": 45.4,
+    "official_right_angle_cable_projection_toward_wrist": 37.5
+  },
+  "adapter_inferences": {
+    "pilot_recess_diameter_prototype": 31.9,
+    "pilot_recess_depth_prototype": 2.8,
+    "pilot_recess_entry_chamfer": 0.4,
+    "dowel_clearance_hole_diameter_prototype": 6.2,
+    "dowel_clearance_hole_depth_prototype": 4.0,
+    "prototype_notes": "These are printable clearance choices, not supplier interface tolerances. Calibrate printer or use fit coupon. Printed adapter is a separate new part. No structural payload validation was performed."
+  }
+}

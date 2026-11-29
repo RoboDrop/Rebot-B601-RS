@@ -1,0 +1,49 @@
+<robot name="wingman_assembly">
+  <link name="link6">
+    <visual>
+      <geometry>
+        <mesh filename="../tools/wingman/rotor.stl" />
+      </geometry>
+      <material name="wingman_rotor">
+        <color rgba=".72 .76 .73 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="../tools/wingman/rotor_collision.stl" />
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <mesh filename="../tools/wingman/adapter.stl" />
+      </geometry>
+      <material name="wingman_adapter">
+        <color rgba=".725 .835 .118 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="../tools/wingman/adapter_collision.stl" />
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <mesh filename="../tools/wingman/robot_side.stl" />
+      </geometry>
+      <material name="wingman_robot_side">
+        <color rgba=".35 .38 .40 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="../tools/wingman/robot_side_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="wingman_tcp" />
+  <joint name="wingman_tcp_fixed" type="fixed">
+    <parent link="link6" />
+    <child link="wingman_tcp" />
+    <origin xyz="0 0 0.046" rpy="0 0 -2.548786073923111" />
+  </joint>
+</robot>

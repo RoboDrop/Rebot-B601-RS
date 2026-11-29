@@ -1,0 +1,32 @@
+{
+  "source": "docs/cad/triplea-wingman/source/8412/8412/8412.STEP",
+  "stl": "docs/cad/triplea-wingman/stl/WM1-P-02-01-01_tool-side.stl",
+  "units": "mm",
+  "transferred_roots": 1,
+  "triangles": 193747,
+  "bytes": 9687434,
+  "bounds_mm": [
+    [
+      -44.293052673339844,
+      -6.923215389251709,
+      -38.94549560546875
+    ],
+    [
+      30.206947326660156,
+      15.07678508758545,
+      30.52885627746582
+    ]
+  ],
+  "size_mm": [
+    74.5,
+    22.0,
+    69.47434997558594
+  ],
+  "conversion": {
+    "engine": "OpenCascade/OCP 7.9.3.1.1",
+    "linear_deflection_mm": 0.05,
+    "angular_deflection_radians": 0.1,
+    "relative_deflection": false,
+    "coordinates": "preserved from source STEP"
+  }
+}

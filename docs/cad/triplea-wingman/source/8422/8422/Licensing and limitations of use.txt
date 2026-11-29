@@ -1,0 +1,22 @@
+LICENSING AND LIMITATIONS OF USE OF 3D CAD FILES PROVIDED BY TRIPLEA ROBOTICA APS
+
+The WINGMAN Tool Changer system is a PATENTED tool changer device.
+
+3D CAD files are provided by TripleA robotics ApS to customers, partners and others solely with 
+the purpose to allow these to create mockup of robotics applications in a digital simulation 
+environment such as Autodesk Inventor or SolidWorks.
+
+TripleA robotics does not permit 3D CAD files provided by TripleA robotics to be altered and 
+TripleA robotics does not permit 3D CAD files to be used for other purposes such as, but not 
+limited to, recreating, copying or the reverse engineering of products from TripleA robotics ApS.
+
+TriplA robotics ApS does not assume any responsibility in the correctness (true to nature) in the
+provided 3D CAD files provided by TripleA robotics ApS. Minor differences between the 3D CAD files
+and the physical products may exist. The internal interfaces between TripleA robotics products may
+have been simplified or altered in the 3D CAD files compared to the physical product.
+
+The ownership and all intellectual property rights of 3D CAD files provided by TriplA robotics ApS 
+shall remain vested in TipleA robotics ApS at all times.
+
+
+All rights reserved TripleA robotics ApS.

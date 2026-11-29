@@ -1,0 +1,32 @@
+{
+  "source": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/docs/cad/triplea-wingman/source/8413/8413/8413.STEP",
+  "stl": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/docs/cad/triplea-wingman/stl/WM1-P-03-01_tool-holder.stl",
+  "units": "mm",
+  "transferred_roots": 1,
+  "triangles": 28908,
+  "bytes": 1445484,
+  "bounds_mm": [
+    [
+      -53.327640533447266,
+      1.120553731918335,
+      -62.5
+    ],
+    [
+      35.672359466552734,
+      6.120553970336914,
+      62.5
+    ]
+  ],
+  "size_mm": [
+    89.0,
+    5.0,
+    125.0
+  ],
+  "conversion": {
+    "engine": "OpenCascade/OCP 7.9.3.1.1",
+    "linear_deflection_mm": 0.05,
+    "angular_deflection_radians": 0.1,
+    "relative_deflection": false,
+    "coordinates": "preserved from source STEP"
+  }
+}

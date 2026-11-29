@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { URDFRobot, URDFJoint } from 'urdf-loader/src/URDFClasses.js';
 import { applyPose, solvePose, rotationError, jointGuide, gripperPose } from '../web/src/poseInteraction.js';
-import { applyJointProfile } from '../web/src/jointProfile.js';
-import { HOME, LOW, HIGH } from '../web/src/document.js';
+import { applyJointProfile, applyJointLimits } from '../web/src/jointProfile.js';
+import { HOME, HOME_REFERENCE, LOW, HIGH, setJointLimits } from '../web/src/document.js';
 
 // Use the real model's joint transforms and Three/URDF kinematics without loading meshes.
 function robotModel() {
@@ -133,19 +133,41 @@ test('measured poses display outside planner bounds without relaxing editable li
   assert.equal(joint.jointValue[0], 0);
 });
 
- test('CAD elbow datum registers the recorded fold without changing encoder angles', () => {
-  const robot = robotModel(), q = [...HOME];
-  q[2] = LOW[2]; applyPose(robot, q);
-  assert.ok(robot.joints.joint3.quaternion.angleTo(new THREE.Quaternion()) < 1e-8);
-  assert.equal(robot.joints.joint3.jointValue[0], LOW[2]);
-  q[2] = 0; applyPose(robot, q);
-  assert.ok(Math.abs(robot.joints.joint3.quaternion.angleTo(new THREE.Quaternion()) - Math.abs(LOW[2])) < 1e-10);
+ test('measured home matches physical heights while retaining recorded angles', () => {
+  const robot = robotModel(), q = [...HOME_REFERENCE.q];
+  applyPose(robot, q, true);
+  q.slice(0,6).forEach((value,index)=>assert.equal(robot.joints[`joint${index+1}`].jointValue[0],value));
+  const link=robot.links.link4;
+  const center=link.getWorldPosition(new THREE.Vector3());
+  const left=link.localToWorld(new THREE.Vector3(.05600297,-.055,.0105));
+  const right=link.localToWorld(new THREE.Vector3(.00173205,-.055,.0105));
+  assert.ok(Math.abs(center.z-.010-.20955)<1e-9);
+  assert.ok(Math.abs(left.z-.010-.26035)<1e-9);
+  assert.ok(right.z-.010>=10.375*.0254 && right.z-.010<=10.4375*.0254);
+  assert.equal(robot.joints.joint1.position.z,.075);
  });
 
  test('browser TCP matches the calibrated planner reference', () => {
   const robot = robotModel();
   const tcp = robot.links.gripper_end.getWorldPosition(new THREE.Vector3());
-  // Planner reference after the operator-authorized folded J3 datum update.
-  const expected = new THREE.Vector3(.38027356712642896, .000001804827342002436, .6380677897293788);
+  // Independent Python/Tesseract FK with the measured home angle references.
+  const expected = new THREE.Vector3(.4113905344070474, .00000170309767617122, .6103727214882496);
   assert.ok(tcp.distanceTo(expected) < 1e-10);
  });
+
+
+test('new recorded limits reach existing 3D joints without changing CAD transforms', () => {
+ const robot=robotModel(), before={lower:[...LOW],upper:[...HIGH]};
+ const rotation=robot.joints.joint3.quaternion.clone();
+ try {
+  const limits={lower:[...LOW],upper:[...HIGH]};limits.upper[0]=.2;
+  setJointLimits(limits);applyJointLimits(robot);
+  assert.equal(robot.joints.joint1.limit.upper,.2);
+  assert.ok(robot.joints.joint3.quaternion.angleTo(rotation)<1e-8);
+  robot.joints.joint1.ignoreLimits=false;
+  applyPose(robot,[.5,...HOME.slice(1)]);
+  assert.equal(robot.joints.joint1.jointValue[0],.2);
+  applyPose(robot,[.5,...HOME.slice(1)],true);
+  assert.equal(robot.joints.joint1.jointValue[0],.5);
+ } finally {setJointLimits(before);}
+});

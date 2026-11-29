@@ -3,6 +3,7 @@ import json
 import unittest
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from rebot_planner.hardware import Hardware
 from rebot_planner.model import HOME, LOWER, UPPER, PROFILE, ROOT, RobotModel, vector
@@ -39,13 +40,26 @@ class RecordedProfileTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     vector(q)
 
-    def test_corrected_assembly_hulls_and_unmeasured_floor_do_not_block_sweep(self):
+    def test_corrected_hulls_preserve_historical_geometry_checks(self):
         before = json.loads((ROOT / 'docs/hardware/collision-before-recorded-profile.json').read_text())
+        evidence = json.loads((ROOT / PROFILE['home_reference']['evidence']).read_text())
+        correction = np.radians(evidence['effective_model_angle_corrections_deg'][:3])
         model = RobotModel()
         for pair in ('link3 / link5', 'link2 / link4', 'link4 / link6',
                      'gripper_end / link4', 'floor / link4', 'link2 / link5'):
             with self.subTest(pair=pair):
-                self.assertIsNone(model.collision(before['pairs'][pair]['worst_pose']))
+                # Reproduce the old CAD configuration, not a new physical pose.
+                # These geometry fixtures intentionally bypass travel validation.
+                q = np.array(before['pairs'][pair]['worst_pose'])
+                q[1:4] -= correction
+                self.assertIsNone(model.collision(q))
+        # The same historical encoder pose now has a small wrist intersection.
+        # Preserve its rejection: never waive a collision to accommodate a fit.
+        q = before['pairs']['link3 / link5']['worst_pose']
+        self.assertIn('link3 / link5', model.collision(q))
+        from rebot_planner.planning import plan_sequence
+        with self.assertRaisesRegex(ValueError, 'Start collides'):
+            plan_sequence({'start': q, 'steps': [{'kind': 'wait'}]}, model)
         obstacle = {'center': [0.383, 0, 0.634], 'size': [0.1, 0.1, 0.1]}
         self.assertIn('obstacle_1', RobotModel([obstacle]).collision(HOME))
 
@@ -55,7 +69,10 @@ class RecordedProfileTests(unittest.TestCase):
         q[2] = LOWER[2]
         state = model.state(q)
         relative = np.linalg.inv(state.link_transforms['link2'].matrix()) @ state.link_transforms['link3'].matrix()
-        np.testing.assert_allclose(relative[:3, :3], np.eye(3), atol=1e-12)
+        # The measured bracket fit changed the CAD rest angle by 0.368919°;
+        # it did not move the encoder's existing mechanical zero.
+        expected = Rotation.from_euler('z', -0.36891948159219723, degrees=True).as_matrix()
+        np.testing.assert_allclose(relative[:3, :3], expected, atol=1e-12)
         hw = Hardware(ROOT / 'config/hardware.rebot.json')
         raw = hw.to_motor(q)
         np.testing.assert_allclose(hw.to_model(raw), q, atol=1e-14)

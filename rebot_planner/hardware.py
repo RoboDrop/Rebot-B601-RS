@@ -24,14 +24,17 @@ import numpy as np
 
 from .collision_monitor import CollisionMonitor
 from .command_limits import motor_position_window
-from .model import LOWER, ROOT, UPPER, bounded, vector
+from .model import LOWER, ROOT, UPPER, PROFILE, bounded, vector, validate_limits, tool_name, TOOLS
 from .motion import MAX_VELOCITY
 from .planning import plan_start_alignment, sample_plan_state
 from .trace import MotionTrace
 from .joint_recording import JointRecording
+from . import joint_recording
 
 
 TORQUE_FEEDBACK_NOTE = "Reported motor output torque estimate in N·m. Jaw force is unmeasured."
+
+
 # Existing running-controller cutoff, also used when authorizing a continuation.
 # Initial motor enable has a separate, tighter start-pose check below.
 TRACKING_TOLERANCE = np.array([0.18] * 6 + [0.004])
@@ -43,9 +46,9 @@ HOLD_RANGE_LIMIT = np.array([0.003] * 6 + [0.0003])
 class _HoldPositionWindow:
     """Confirm rest from unique encoder reports, independent of noisy firmware velocity."""
 
-    def __init__(self):
-        self.samples = [deque(maxlen=64) for _ in range(7)]
-        self.sequences = [None] * 7
+    def __init__(self, count=7):
+        self.samples = [deque(maxlen=64) for _ in range(count)]
+        self.sequences = [None] * count
 
     def update(self, sequences, ages, positions, sampled_at):
         slopes, ranges, spans, counts = [], [], [], []
@@ -81,8 +84,8 @@ class _HoldPositionWindow:
             spans.append(float(timestamps[-1] - timestamps[0]))
             counts.append(len(history))
         complete = all(value is not None for value in slopes)
-        settled = bool(complete and np.all(np.abs(slopes) <= HOLD_SLOPE_LIMIT)
-                       and np.all(np.asarray(ranges) <= HOLD_RANGE_LIMIT))
+        settled = bool(complete and np.all(np.abs(slopes) <= HOLD_SLOPE_LIMIT[:len(slopes)])
+                       and np.all(np.asarray(ranges) <= HOLD_RANGE_LIMIT[:len(ranges)]))
         return {"settled": settled, "reason": ("stable encoder window" if settled else
                 "encoder motion exceeds hold limit" if complete else "collecting fresh encoder window"),
                 "slope_rad_m_s": slopes, "range_rad_m": ranges,
@@ -116,7 +119,9 @@ class Hardware:
         self, config_path=None, allow_execution=False, controller_factory=None
     ):
         self.config = json.loads(config_path.read_text()) if config_path else None
+        self.tool = tool_name((self.config or {}).get("tool", "gripper"))
         self.control_hz = (self.config or {}).get("control_hz", 50)
+        self.setup_fingerprint = joint_recording.fingerprint(self.config)
         self.config_path = config_path
         self.allow_execution = allow_execution
         self.factory = controller_factory
@@ -125,12 +130,17 @@ class Hardware:
         self.abort = threading.Event()
         self.lock = threading.RLock()
         self.worker = None
+        self.stop_lock = threading.RLock()
+        self.disconnect_worker = None
+        self.disconnect_requested = False
         self.last_heartbeat = 0.0
         self.lease = None
         self.phase = "disconnected"
         self.error = ""
         self.pose_warning = ""
         self.last_fault = None
+        self.recording_draft = None
+        self.setup_generation = 0
         self.actual = None
         self.raw = None
         self.measured = None
@@ -168,10 +178,13 @@ class Hardware:
             "source_sha256": {name: hashlib.sha256((ROOT / "rebot_planner" / name).read_bytes()).hexdigest()
                               for name in ("hardware.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "trace.py", "command_limits.py", "model.py")},
             "joint_profile_sha256": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
+            "tool_assets_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted((ROOT / "public/robot/tools/wingman").iterdir()) if p.suffix in (".stl", ".urdf", ".json")},
             "motorbridge_version": importlib.metadata.version("motorbridge"),
             "hardware_config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest() if config_path else None,
         }
         if self.config:
+            validate_limits(self.config.get("joint_limits", PROFILE))
             c = self.config
             for key in ("model_sign", "model_offset", "kp", "kd"):
                 values = c.get(key)
@@ -194,19 +207,52 @@ class Hardware:
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
             bounded(c.get("max_temperature_c"), 20, 80, "Temperature cutoff")
 
+    @property
+    def motor_count(self):
+        return TOOLS[self.tool]["motor_count"]
+
+    def set_tool(self, tool):
+        tool = tool_name(tool)
+        with self.lock:
+            if self.phase != "disconnected" or self.controller or (self.worker and self.worker.is_alive()):
+                raise ValueError("Disconnect the robot before changing its installed tool")
+            if tool == self.tool:
+                return self.status()
+            if self.config is not None:
+                if json.loads(self.config_path.read_text()) != self.config:
+                    raise ValueError("Hardware configuration changed on disk; reload before changing tools")
+                config = {**deepcopy(self.config), "tool": tool}
+                joint_recording.atomic_json(self.config_path, config)
+                self.config = config
+                self.setup_fingerprint = joint_recording.fingerprint(config)
+                self.software = {**self.software, "hardware_config_sha256": hashlib.sha256(self.config_path.read_bytes()).hexdigest()}
+            self.tool = tool
+            self.recording_draft = None
+            self.setup_generation += 1
+            self.actual = self.measured = self.raw = self.actual_velocity = None
+            self.feedback_ages = self.motor_states = self.parameters = []
+            self.feedback_sample_at = None
+            return self.status()
+
+    def _check_plan_tool(self, plan):
+        if plan.get("tool", "gripper") != self.tool:
+            raise ValueError("Plan tool differs from the installed tool; replan")
+
     def status(self):
         sample_elapsed = (time.monotonic() - self.feedback_sample_at
                           if self.feedback_sample_at is not None else None)
         current_ages = ([age + sample_elapsed for age in self.feedback_ages]
                         if sample_elapsed is not None else [])
-        feedback_valid = bool(len(current_ages) == 7 and max(current_ages) <= 0.3)
+        feedback_valid = bool(len(current_ages) == self.motor_count and max(current_ages) <= 0.3)
         return {
             "configured": bool(self.config),
+            "tool": self.tool, "motor_count": self.motor_count,
+            "tool_name": TOOLS[self.tool]["name"],
             "software": self.software,
             "control_hz": self.control_hz,
             "configured_control_hz": (self.config or {}).get("control_hz", 50),
             "loaded_profile": {key: deepcopy(self.config.get(key)) for key in
-                ("kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
+                ("tool", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
                  "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c")} if self.config else None,
             "allowed": self.allow_execution,
             "calibrated": bool(
@@ -214,6 +260,11 @@ class Hardware:
                 and self.config.get("calibration_verified") is True
                 and self.config.get("profile_verified") is True
             ),
+            "recording_setup_supported": True,
+            "joint_limits": deepcopy(self.config.get("joint_limits")) if self.config and self.config.get("joint_limits") else
+                {"lower": list(PROFILE["lower"]), "upper": list(PROFILE["upper"])},
+            "setup_revision": self.software["hardware_config_sha256"],
+            "profile_verified": bool(self.config and self.config.get("profile_verified") is True),
             "phase": self.phase,
             "error": self.error,
             "pose_warning": self.pose_warning,
@@ -233,6 +284,10 @@ class Hardware:
             "actual_velocity": self.actual_velocity,
             "trace_available": self.trace is not None,
             "survey": self.survey.summary() if self.survey else None,
+            "recording_current": bool(self.survey and
+                self.survey.metadata.get("setup_config_sha256") == self.setup_fingerprint),
+            "recording_applied": bool(self.survey and self.config and self.config.get("calibration_verified")
+                and self.config.get("recording_setup", {}).get("recording_id") == self.survey.id),
             "recording_warning": self.recording_warning,
             "adapter": self.config.get("adapter_label") if self.config else None,
             "profile": self.config.get("profile_name") if self.config else None,
@@ -249,18 +304,23 @@ class Hardware:
                                       if self.run_deadline is not None else None),
         }
 
-    def to_model(self, raw, check_limits=True):
+    def to_model(self, raw, check_limits=True, *, config=None):
+        config = self.config if config is None else config
         raw = np.asarray(raw, dtype=float)
-        if raw.shape != (7,) or not np.all(np.isfinite(raw)):
-            raise ValueError("Motor feedback must contain seven finite positions")
-        q = raw * self.config["model_sign"] + self.config["model_offset"]
-        q[6] *= self.config["gripper_m_per_rad"]
+        count = TOOLS[tool_name(config.get("tool", "gripper"))]["motor_count"]
+        if raw.shape != (count,) or not np.all(np.isfinite(raw)):
+            raise ValueError("Motor feedback must contain " + ("six" if count == 6 else "seven") + " finite positions")
+        q = np.zeros(7)
+        q[:count] = raw * config["model_sign"][:count] + config["model_offset"][:count]
+        if count == 7:
+            q[6] *= config["gripper_m_per_rad"]
         if not check_limits:
             return q
+        lower, upper = validate_limits(config.get("joint_limits", PROFILE))
         # Feedback noise allowance around the operator-confirmed recorded endpoints.
         # Command limits remain the exact measured profile bounds.
         tolerance = np.array([0.002, 0.003, 0.002, 0.002, 0.002, 0.002, 0.00005])
-        outside = np.flatnonzero((q < LOWER - tolerance) | (q > UPPER + tolerance))
+        outside = np.flatnonzero((q < lower - tolerance) | (q > upper + tolerance))
         if len(outside):
             details = []
             for i in outside:
@@ -274,15 +334,17 @@ class Hardware:
                     details.append(
                         f"J{i + 1} is {q[i]:.5f} rad "
                         f"({math.degrees(q[i]):.2f}°); expected "
-                        f"{LOWER[i]:.5f}–{UPPER[i]:.5f} rad"
+                        f"{lower[i]:.5f}–{upper[i]:.5f} rad"
                     )
             raise ValueError("Live pose outside model limits: " + "; ".join(details))
-        return vector(np.clip(q, LOWER, UPPER))
+        return np.clip(q, lower, upper)
 
     def to_motor(self, q):
         q = vector(q).copy()
+        if self.motor_count == 6 and q[6] != 0:
+            raise ValueError("Wingman targets must have zero in the unused J7 slot")
         q[6] /= self.config["gripper_m_per_rad"]
-        return (q - self.config["model_offset"]) * self.config["model_sign"]
+        return ((q - self.config["model_offset"]) * self.config["model_sign"])[:self.motor_count]
 
     def to_motor_velocity(self, velocity):
         velocity = np.asarray(velocity, dtype=float)
@@ -290,24 +352,27 @@ class Hardware:
             raise ValueError("Command velocity must contain seven finite values")
         if np.any(np.abs(velocity) > MAX_VELOCITY + 1e-9):
             raise ValueError("Command velocity exceeds motion limits")
+        if self.motor_count == 6 and velocity[6] != 0:
+            raise ValueError("Wingman cannot command gripper velocity")
         raw = velocity.copy()
         raw[6] /= self.config["gripper_m_per_rad"]
         # Offsets calibrate position only; signs and units also apply to speed.
-        return raw * self.config["model_sign"]
+        return (raw * self.config["model_sign"])[:self.motor_count]
 
     def position_commands(self, target, velocity, ramp=1.0):
-        """Convert a checked model target into seven MIT position commands."""
+        """Convert a checked model target into commands for installed motors."""
         raw, speed = self.to_motor_command_position(target), self.to_motor_velocity(velocity)
         return [(float(raw[i]), float(speed[i]),
                  self.config["kp"][i] * ramp,
                  self.config["kd"][i], 0.)
-                for i in range(7)]
+                for i in range(self.motor_count)]
 
     def to_motor_command_position(self, target):
         raw = self.to_motor(target)
+        lower, upper = validate_limits(self.config.get("joint_limits", PROFILE))
         low, high = motor_position_window(tuple(self.config['model_sign']),
-            tuple(self.config['model_offset']), self.config['gripper_m_per_rad'], tuple(LOWER), tuple(UPPER))
-        return np.clip(raw, low, high)
+            tuple(self.config['model_offset']), self.config['gripper_m_per_rad'], tuple(lower), tuple(upper))
+        return np.clip(raw, low[:self.motor_count], high[:self.motor_count])
 
     def motion_trace(self):
         trace = self.trace
@@ -372,11 +437,13 @@ class Hardware:
                 raise ValueError("Connect with torque disabled and no active execution before changing command rate")
             self._feedback(check_limits=False)
             if any(self.motor_states) or not self.status()["feedback_valid"]:
-                raise ValueError("Fresh feedback must confirm all seven motors disabled")
+                raise ValueError("Fresh feedback must confirm all installed motors disabled")
             self.control_hz = int(hz)
             return self.status()
 
     def connect(self):
+        if self.disconnect_requested:
+            raise ValueError("Disconnect is still finishing; wait before reconnecting")
         with self.lock:
             if self.phase not in ("disconnected", "ready", "fault"):
                 raise ValueError("Controller is busy")
@@ -406,7 +473,7 @@ class Hardware:
                     self.controller.add_robstride_motor(
                         i, self.config["host_id"], "rs-06" if i <= 3 else "rs-00"
                     )
-                    for i in range(1, 8)
+                    for i in range(1, self.motor_count + 1)
                 ]
                 self.phase = "ready"
                 self.error = ""
@@ -417,6 +484,8 @@ class Hardware:
 
     def read(self):
         with self.lock:
+            if self.disconnect_requested:
+                raise ValueError("Disconnect is still finishing; wait before reconnecting")
             if self.worker and self.worker.is_alive():
                 return self.status()
             if not self.controller:
@@ -497,77 +566,238 @@ class Hardware:
                     "firmware_note": "Type 26 version query is not exposed by installed MotorBridge 0.6.0; no alternative controller opened.",
                     "calibration_note": "zero_range_flag is a power-on angle-range setting, not encoder calibration quality or completion."}
 
-    def zero_joint3_reference(self, expected_raw):
-        """Explicit maintenance only: mechanical zero, never encoder calibration.
+    def _setup_idle(self, allow_pending=False):
+        if not self.allow_execution or not self.config_path:
+            raise ValueError("Saving setup requires the hardware launcher")
+        if not self.config.get("profile_verified"):
+            raise ValueError("The manufacturer control profile needs verification")
+        if (not self.controller or self.phase != "ready"
+                or (self.worker and self.worker.is_alive())):
+            raise ValueError("Connect with motors off and finish the current recording first")
+        if json.loads(self.config_path.read_text()) != self.config:
+            raise ValueError("Hardware configuration changed on disk; reconnect using the updated configuration")
+        if self.config.get("zero_pending") and not allow_pending:
+            raise ValueError("A motor zero was interrupted. Inspect its receipt, then record full travel again before motion.")
 
-        Persistently disarm execution before the write. A caller must reconcile
-        the saved coordinate mapping and recorded stop before re-verification.
-        """
-        with self.lock:
-            if (not self.allow_execution or not self.config_path or not self.controller
-                    or self.phase not in ("ready", "fault")
-                    or (self.worker and self.worker.is_alive())):
-                raise ValueError("J3 zero requires an idle, connected maintenance session")
-            expected_raw = bounded(expected_raw, -0.05, 0.05, "Expected folded J3 raw position")
-            samples = []
-            for _ in range(6):
-                self._feedback(check_limits=False)
-                if any(s != 0 for s in self.motor_states) or max(self.feedback_ages) > .1:
-                    raise ValueError("J3 zero requires fresh all-motors-off feedback")
+    def _setup_feedback(self, generation):
+        if self.abort.is_set() or generation != self.setup_generation:
+            raise ValueError("Setup cancelled by Stop; review again")
+        try:
+            self._feedback(check_limits=False)
+            if any(self.motor_states) or max(self.feedback_ages) > .1:
+                raise RuntimeError("Support the arm with all motors off; fresh feedback is required")
+            if any(type(n) is not int for n in self.feedback_sequence):
+                raise RuntimeError("Setup needs sequenced encoder feedback")
+        except Exception as exc:
+            self.error = str(exc)
+            self._disable_all()
+            raise
+
+    def _setup_samples(self, generation):
+        samples, previous = [], None
+        deadline = time.monotonic() + 2
+        while len(samples) < 6 and time.monotonic() < deadline:
+            self._setup_feedback(generation)
+            sequences = list(self.feedback_sequence)
+            if previous is None or all(a > b for a, b in zip(sequences, previous)):
                 samples.append(list(self.raw))
-                time.sleep(.1)
-            if (np.ptp(np.asarray(samples)[:, 2]) > .001
-                    or abs(samples[-1][2] - expected_raw) > .001):
-                raise ValueError("J3 moved or differs from the authorized zero reference")
-            motor = self.motors[2]
-            if motor.robstride_get_param_i8(0x7005, timeout_ms=150) != 0:
-                raise ValueError("J3 must already be in disabled MIT mode")
-            if motor.robstride_get_param_u8(0x7029, timeout_ms=150) != 1:
-                raise ValueError("J3 zero would change the existing range flag; refusing")
-            before = float(motor.robstride_get_param_f32(0x7019, timeout_ms=150))
-            if abs(before - expected_raw) > .001:
-                raise ValueError("J3 changed before zero command")
-            backup = ROOT / ".runtime" / "joint3-zero" / str(time.time_ns())
+                previous = sequences
+            if len(samples) < 6:
+                self.abort.wait(.05)
+        if len(samples) < 6:
+            self.error = "Not enough new encoder reports; check the connection"
+            self._disable_all()
+            raise RuntimeError(self.error)
+        if np.any(np.ptp(samples, axis=0) > .001):
+            raise ValueError("The arm moved. Support every joint and review again.")
+        return np.median(samples, axis=0).tolist()
+
+    def _setup_pose(self, config, raw, check_pose):
+        measured = self.to_model(raw, check_limits=False, config=config).tolist()
+        try:
+            bounded_q = self.to_model(raw, config=config).tolist()
+            check_pose(measured, bounded_q)
+            warning = ""
+        except ValueError as exc:
+            warning = str(exc)
+        return {"measured": measured, "warning": warning}
+
+    def prepare_recorded_setup(self, check_pose, obstacles, joints=None):
+        with self.lock:
+            generation = self.setup_generation
+            self._setup_idle(allow_pending=joints is None)
+            self.recording_draft = None
+            self.abort.clear()
+            raw = self._setup_samples(generation)
+            if joints is None:
+                survey = self.survey_snapshot()
+                proposed = joint_recording.propose_setup(self.config, survey)
+                evidence = joint_recording.fingerprint(survey)
+                kind = "limits"
+            else:
+                if (not isinstance(joints, list) or not joints or len(set(joints)) != len(joints)
+                        or any(type(j) is not int or not 1 <= j <= self.motor_count for j in joints)):
+                    raise ValueError("Choose installed joints to zero")
+                if not self.status()["calibrated"]:
+                    raise ValueError("Apply your recorded limits before zeroing motors")
+                proposed, evidence, kind = deepcopy(self.config), None, "zero"
+                # Check the complete rebased command range before any write.
+                for joint in joints:
+                    proposed["model_offset"][joint-1] += proposed["model_sign"][joint-1] * raw[joint-1]
+                joint_recording.check_command_window(proposed)
+                proposed = deepcopy(self.config)
+            pose = self._setup_pose(proposed, raw, check_pose)
+            self._setup_feedback(generation)
+            if np.any(np.abs(np.array(self.raw) - raw) > .001):
+                raise ValueError("The arm moved during review. Support it and review again.")
+            public = {"id": secrets.token_urlsafe(24), "kind": kind, "joints": joints,
+                      "raw_rad": raw, "limits": deepcopy(proposed.get("joint_limits", {
+                          "lower": list(PROFILE["lower"]), "upper": list(PROFILE["upper"])})),
+                      "pose": pose, "expires_in_seconds": 300}
+            self.recording_draft = {"public": public, "config": proposed,
+                "before": joint_recording.fingerprint(self.config),
+                "disk": hashlib.sha256(self.config_path.read_bytes()).hexdigest(),
+                "profile": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
+                "generation": generation, "expires": time.monotonic() + 300,
+                "evidence": evidence, "obstacles": deepcopy(obstacles)}
+            return deepcopy(public)
+
+    def apply_recorded_setup(self, draft_id, kind, check_pose):
+        with self.lock:
+            self._setup_idle(allow_pending=kind == "limits")
+            draft = self.recording_draft
+            if not draft or draft["public"]["id"] != draft_id or draft["public"]["kind"] != kind:
+                raise ValueError("Review expired; review again before applying")
+            self.recording_draft = None
+            if (time.monotonic() > draft["expires"] or self.abort.is_set()
+                    or draft["generation"] != self.setup_generation):
+                raise ValueError("Review expired or was stopped; review again")
+            if (draft["before"] != joint_recording.fingerprint(self.config)
+                    or draft["disk"] != hashlib.sha256(self.config_path.read_bytes()).hexdigest()
+                    or draft["profile"] != hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest()):
+                raise ValueError("Configuration changed after review; review again")
+            if kind == "limits" and draft["evidence"] != joint_recording.fingerprint(self.survey_snapshot()):
+                raise ValueError("Recording changed after review; review again")
+            raw = self._setup_samples(draft["generation"])
+            if np.any(np.abs(np.array(raw) - draft["public"]["raw_rad"]) > .001):
+                raise ValueError("The arm moved after review; review its new pose before applying")
+            proposed = deepcopy(draft["config"])
+            pose = self._setup_pose(proposed, raw,
+                lambda measured, bounded_q: check_pose(measured, bounded_q, draft["obstacles"]))
+            backup = self.survey_directory / ("setup-" + str(time.time_ns()))
             backup.mkdir(parents=True, exist_ok=False)
-            receipt = {"joint": 3, "before_raw_rad": before, "samples_before": samples,
-                       "config_before": deepcopy(self.config), "status_before": self.status(),
-                       "operation": "MotorBridge set_zero_position: type 6, then existing zero_sta=1",
-                       "authorization": "User removed J3 bumper pad and explicitly requested J3 zero and continuation",
-                       "other_motor_writes": False, "firmware_or_magnetic_calibration": False}
+            receipt_path = backup / "receipt.json"
+            receipt = {"kind": kind, "state": "prepared", "proposal": draft["public"],
+                       "config_before": deepcopy(self.config), "config_after": proposed,
+                       "recording": self.survey_snapshot() if kind == "limits" else None,
+                       "profile_sha256": draft["profile"], "motion_commanded": False,
+                       "motor_zero_written": False, "zero_attempts": [], "zero_results": [], "pose": pose}
             try:
-                receipt["mechanical_offset_before"] = motor.robstride_get_param_f32(0x2005, timeout_ms=150)
-            except Exception as exc:
-                receipt["mechanical_offset_read_error"] = str(exc)
-            (backup / "before.json").write_text(json.dumps(receipt, indent=2) + "\n")
-            # A process restart must not permit old coordinates after a partly
-            # successful zero write. Keep disarmed until explicit reconciliation.
-            self.config["calibration_verified"] = False
-            self.config_path.write_text(json.dumps(self.config, indent=2) + "\n")
-            try:
-                motor.set_zero_position()
-                after = []
-                for _ in range(10):
-                    time.sleep(.1)
-                    after.append(float(motor.robstride_get_param_f32(0x7019, timeout_ms=150)))
-                    self._feedback(check_limits=False)
-                    if any(s != 0 for s in self.motor_states):
-                        raise RuntimeError("Unexpected enabled motor after J3 zero")
-                if max(abs(x) for x in after[-5:]) > .002:
-                    raise RuntimeError("J3 zero readback is not within 0.002 rad of zero")
-                receipt.update(after_raw_rad=after, zero_verified=True,
-                               coordinate_shift_rad=before-float(np.median(after[-5:])))
-            except Exception as exc:
-                receipt.update(zero_verified=False, error=str(exc))
-                self.phase = "fault"
-                self.error = "J3 reference change requires inspection: " + str(exc)
+                joint_recording.atomic_json(backup / "before.json", self.config)
+                joint_recording.atomic_json(receipt_path, receipt)
+            except OSError as exc:
+                self.error = "Cannot save setup evidence: " + str(exc)
+                self._disable_all()
                 raise
-            finally:
-                receipt["status_after"] = self.status()
-                (backup / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
-            self.phase = "ready"
-            self.error = ""
-            return {**receipt, "backup_directory": str(backup),
-                    "execution_disarmed": True, "status_after": self.status()}
+            self._setup_feedback(draft["generation"])
+            if np.any(np.abs(np.array(self.raw) - raw) > .001):
+                raise ValueError("The arm moved during verification; review again")
+            try:
+                if kind == "zero":
+                    self._zero_recorded_motors(draft, raw, proposed, receipt, receipt_path)
+                else:
+                    proposed["recording_setup"] = {"recording_id": self.survey.id,
+                        "receipt": str(receipt_path), "full_travel_and_pose_confirmed": True}
+                if self.abort.is_set() or draft["generation"] != self.setup_generation:
+                    raise ValueError("Setup cancelled by Stop")
+                joint_recording.atomic_json(self.config_path, proposed)
+                self.config = proposed
+                self.setup_fingerprint = joint_recording.fingerprint(proposed)
+                self.active_plan_id = None
+                self.software = {**self.software,
+                    "hardware_config_sha256": hashlib.sha256(self.config_path.read_bytes()).hexdigest()}
+                self._feedback(check_limits=False)
+            except Exception as exc:
+                self.error = "Setup did not finish: " + str(exc)
+                self._disable_all()
+                receipt.update(state="failed", error=self.error, config_after=deepcopy(self.config))
+                try:
+                    joint_recording.atomic_json(receipt_path, receipt)
+                except OSError:
+                    pass  # Prepared evidence and the persistent disarm remain.
+                raise
+            receipt.update(state="applied", config_after=deepcopy(self.config))
+            warning = pose["warning"]
+            try:
+                joint_recording.atomic_json(receipt_path, receipt)
+            except OSError:
+                warning += " Setup saved; the receipt remains marked prepared."
+            return {"status": self.status(), "receipt": receipt, "warning": warning,
+                    "receipt_path": str(receipt_path)}
+
+    def _zero_recorded_motors(self, draft, raw, proposed, receipt, receipt_path):
+        """Zero disabled motors and preserve geometry through measured offsets.
+
+        Disarm on disk BEFORE the first hardware write. Ambiguous/partial writes
+        leave execution locked across restart; never automatically retry a zero.
+        """
+        joints = draft["public"]["joints"]
+        for joint in joints:
+            motor = self.motors[joint-1]
+            if (motor.robstride_get_param_i8(0x7005, timeout_ms=150) != 0
+                    or motor.robstride_get_param_u8(0x7029, timeout_ms=150) != 1):
+                raise ValueError(f"J{joint} must be disabled in MIT mode with its existing zero range set to 1")
+        disarmed = deepcopy(self.config)
+        disarmed.update(calibration_verified=False, zero_pending=str(receipt_path))
+        joint_recording.atomic_json(self.config_path, disarmed)
+        self.config = disarmed
+        self.setup_fingerprint = joint_recording.fingerprint(disarmed)
+        self.software = {**self.software,
+            "hardware_config_sha256": hashlib.sha256(self.config_path.read_bytes()).hexdigest()}
+        expected = np.array(raw)
+        for joint in joints:
+            i, motor = joint-1, self.motors[joint-1]
+            current = self._setup_samples(draft["generation"])
+            if np.any(np.abs(np.array(current) - expected) > .001):
+                raise ValueError("The arm moved before zeroing; inspect the saved receipt")
+            before = float(motor.robstride_get_param_f32(0x7019, timeout_ms=150))
+            if not math.isfinite(before) or abs(before - current[i]) > .001:
+                raise ValueError(f"J{joint} zero reference changed")
+            attempt = {"joint": joint, "before_raw_rad": before, "state": "unverified"}
+            receipt["zero_attempts"].append(attempt)
+            # A timeout may occur AFTER the hardware accepted the write.
+            # Persist the ambiguous operation before sending, not just successes.
+            receipt["motor_zero_written"] = None
+            joint_recording.atomic_json(receipt_path, receipt)
+            self._setup_feedback(draft["generation"])
+            if np.any(np.abs(np.array(self.raw) - expected) > .001):
+                raise ValueError("The arm moved before the motor zero command")
+            motor.set_zero_position()
+            # Wait for new broadcasts in the new coordinate system. Stop is
+            # checked throughout; no motion, torque enable or gain changes.
+            self.abort.wait(.15)
+            after = self._setup_samples(draft["generation"])
+            direct = float(motor.robstride_get_param_f32(0x7019, timeout_ms=150))
+            if (not math.isfinite(direct) or abs(direct) > .002 or abs(after[i]) > .002
+                    or abs(direct - after[i]) > .001):
+                raise RuntimeError(f"J{joint} motor zero readback failed")
+            other = [n for n in range(self.motor_count) if n != i]
+            if np.any(np.abs(np.array(after)[other] - expected[other]) > .001):
+                raise ValueError("Another joint moved during zeroing")
+            shift = before - after[i]
+            attempt["state"] = "verified"
+            receipt["motor_zero_written"] = True
+            proposed["model_offset"][i] += proposed["model_sign"][i] * shift
+            expected[i] = after[i]
+            receipt["zero_results"].append({"joint": joint, "before_raw_rad": before,
+                                            "after_raw_rad": after[i], "coordinate_shift_rad": shift})
+            receipt["config_after"] = deepcopy(proposed)
+            joint_recording.atomic_json(receipt_path, receipt)
+        joint_recording.check_command_window(proposed)
+        proposed["motor_zero_receipt"] = str(receipt_path)
+        final = self._setup_samples(draft["generation"])
+        if np.any(np.abs(np.array(final) - expected) > .001):
+            raise ValueError("The arm moved while saving motor zeros")
 
     def refresh(self):
         # Active-report CAN frames are received by MotorBridge's own RX thread.
@@ -575,7 +805,7 @@ class Hardware:
         if not self.lock.acquire(blocking=False):
             return self.status()
         try:
-            if self.controller and not (self.worker and self.worker.is_alive()):
+            if self.controller and not self.disconnect_requested and not (self.worker and self.worker.is_alive()):
                 try:
                     self._feedback(check_limits=False)
                 except Exception as exc:
@@ -611,7 +841,7 @@ class Hardware:
                 raise ValueError("Held planning belongs to a different execution session")
             state = self.status()
             if (self.abort.is_set() or not self.worker or not self.worker.is_alive()
-                    or not state["hold_settled"] or state["motor_states"] != [2] * 7
+                    or not state["hold_settled"] or state["motor_states"] != [2] * self.motor_count
                     or state["pose_warning"] or state["error"]
                     or state["hold_target"] is None):
                 raise ValueError("Wait for a healthy settled hold before continuing")
@@ -627,6 +857,7 @@ class Hardware:
 
     def continue_plan(self, plan, lease):
         """Queue a checked plan; only the existing CAN worker may apply it."""
+        self._check_plan_tool(plan)
         state = self.held_state(lease)
         if plan.get("simulation_only"):
             raise ValueError("Only ordinary physical plans can continue a hold")
@@ -650,6 +881,9 @@ class Hardware:
 
     def execute(self, plan, max_run_seconds=None):
         with self.lock:
+            if self.disconnect_requested:
+                raise ValueError("Disconnect is still finishing; wait before reconnecting")
+            self._check_plan_tool(plan)
             if max_run_seconds is not None:
                 if (type(max_run_seconds) not in (int, float)
                         or not math.isfinite(max_run_seconds) or not 1 <= max_run_seconds <= 1800):
@@ -662,7 +896,7 @@ class Hardware:
                 )
             if not self.status()["calibrated"]:
                 raise ValueError(
-                    "Verify the Rebot calibration and manufacturer control profile first"
+                    "Record and apply joint limits before executing; the manufacturer profile must also be verified"
                 )
             if not self.controller:
                 raise ValueError("Connect the CAN adapter first")
@@ -671,6 +905,8 @@ class Hardware:
             # Clear a previous stop before any setup/model/preflight work. A Stop
             # arriving during that work must remain set through motor enable.
             self.abort.clear()
+            self.setup_generation += 1
+            self.recording_draft = None
             self.read()
             # Communication is allowed at any measured pose; motion is not.
             self.to_model(self.raw)
@@ -706,7 +942,7 @@ class Hardware:
             self.trace.metadata["torque_feedback_note"] = TORQUE_FEEDBACK_NOTE
             self.trace.metadata["hardware"] = {
                 key: self.config.get(key) for key in
-                ("profile_name", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
+                ("tool", "profile_name", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
                  "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c")
             }
             self.phase = "preparing"
@@ -724,10 +960,14 @@ class Hardware:
 
     def start_recording(self):
         with self.lock:
+            if self.disconnect_requested:
+                raise ValueError("Disconnect is still finishing; wait before reconnecting")
             if not self.controller:
                 raise ValueError("Connect the CAN adapter first")
             if self.worker and self.worker.is_alive():
                 raise ValueError("Stop the current run or recording first")
+            self.setup_generation += 1
+            self.recording_draft = None
             # No execution permission/calibration/pose checks: this is a logger.
             # Do not call read(), enable(), disable(), ensure_mode(), or send_mit().
             self.survey = JointRecording(self.config, self.survey_directory)
@@ -766,18 +1006,20 @@ class Hardware:
         try:
             while not self.record_stop.is_set():
                 tick = time.monotonic()
-                raw, measured, ages, fresh, states, faults, temperatures, errors = ([] for _ in range(8))
+                raw, measured, ages, fresh, states, faults, temperatures, errors, sequences = ([] for _ in range(9))
                 for i, motor in enumerate(self.motors):
                     position = age = state = fault = temperature = None
                     error = ""
+                    sequence = None
                     try:
                         snap = motor.get_state_snapshot()
                         feedback = motor.get_state()
                         if snap is not None and math.isfinite(snap.feedback_age_s):
                             age = float(snap.feedback_age_s)
+                            sequence = getattr(snap, "feedback_sequence", None)
                         if feedback is not None:
                             if math.isfinite(feedback.pos):
-                                position = float(feedback.pos)
+                                position = float(snap.state.pos if sequence is not None else feedback.pos)
                             state, fault = int(feedback.status_code), int(feedback.fault_code)
                             if math.isfinite(feedback.t_mos) and math.isfinite(feedback.t_rotor):
                                 temperature = max(float(feedback.t_mos), float(feedback.t_rotor))
@@ -792,14 +1034,16 @@ class Hardware:
                     faults.append(fault)
                     temperatures.append(temperature)
                     errors.append(error)
+                    sequences.append(sequence)
                 self.survey.append({'raw_rad': raw, 'measured': measured, 'feedback_age_s': ages,
                                     'fresh': fresh, 'motor_states': states, 'motor_faults': faults,
-                                    'temperatures_c': temperatures, 'read_errors': errors})
+                                    'temperatures_c': temperatures, 'read_errors': errors,
+                                    'feedback_sequence': sequences, 'temperature_limit_c': self.config['max_temperature_c']})
                 self.recording_warning = "" if all(fresh) else "Telemetry gap recorded; waiting for fresh readings. Recording continues."
                 # Partial samples remain in the file; don't feed nulls to the UI's 3D renderer.
                 if all(fresh):
                     self.raw = raw
-                    self.measured = self.actual = measured
+                    self.measured = self.actual = measured + ([0.] if self.motor_count == 6 else [])
                 self.motor_states = states
                 self.elapsed = tick - began
                 if tick - checkpoint >= 1:
@@ -888,8 +1132,10 @@ class Hardware:
         self.raw = raw
         self.measured = measured.tolist() if measured is not None else None
         self.actual = q.tolist() if q is not None else None
-        velocity = np.array(raw_velocity) * self.config["model_sign"]
-        velocity[6] *= self.config["gripper_m_per_rad"]
+        velocity = np.zeros(7)
+        velocity[:self.motor_count] = np.array(raw_velocity) * self.config["model_sign"][:self.motor_count]
+        if self.motor_count == 7:
+            velocity[6] *= self.config["gripper_m_per_rad"]
         self.actual_velocity = velocity.tolist() if q is not None else None
         self.temperatures = temperatures
         self.feedback_sample_at = time.monotonic()
@@ -923,11 +1169,11 @@ class Hardware:
 
         monitor = None
         last_target = None
-        hold_window = _HoldPositionWindow()
+        hold_window = _HoldPositionWindow(self.motor_count)
         tolerance = np.array([0.035] * 6 + [0.001])
         plan_start = np.asarray(plan["start"])
         try:
-            monitor = CollisionMonitor(plan.get("obstacles", []), self._check_abort)
+            monitor = CollisionMonitor(plan.get("obstacles", []), self._check_abort, tool=self.tool)
             # RobStride request_feedback() is a no-op. Explicit mechPos reads
             # prove all IDs respond; active-report timestamps prove live status.
             for motor in self.motors:
@@ -1035,7 +1281,7 @@ class Hardware:
                             self.active_plan_id = plan.get("id")
                             self.hold_generation += 1
                             self.hold_target = None
-                            hold_window = _HoldPositionWindow()
+                            hold_window = _HoldPositionWindow(self.motor_count)
                             hold_check = {"settled": False, "reason": "new trajectory"}
                             self.phase = "running"
                 # Only the initial run aligns the target. Holding gains stay at
@@ -1080,7 +1326,7 @@ class Hardware:
                     "temperatures_c": list(self.temperatures),
                     "motor_states": list(self.motor_states),
                     # _feedback rejects any nonzero fault before commanding.
-                    "fault_codes": [0] * 7,
+                    "fault_codes": [0] * self.motor_count,
                     "tracking_error": (measured - last_target).tolist(),
                     "feedback_age": list(self.feedback_ages),
                     "torque_nm": list(self.torque_nm),
@@ -1139,6 +1385,7 @@ class Hardware:
                 "checked_q": getattr(exc, "pose", None),
                 "latest_feedback_q": list(self.actual) if self.actual is not None else None,
                 "last_commanded_q": last_target.tolist() if last_target is not None else None,
+                "torque_nm": list(self.torque_nm),
             }
             if self.trace is not None:
                 self.trace.metadata["fault"] = deepcopy(self.last_fault)
@@ -1161,26 +1408,46 @@ class Hardware:
                     errors.append(str(exc))
             if errors:
                 self.error = "Disable failed: " + "; ".join(errors)
-            self.phase = "fault" if self.error else "ready"
+            self.phase = "stopping" if self.disconnect_requested else ("fault" if self.error else "ready")
 
     def stop(self):
+        self.setup_generation += 1
+        self.recording_draft = None
         if self.recording_active:
             return self.stop_recording()
         self.abort.set()
-        if self.controller and not (self.worker and self.worker.is_alive()):
-            self.phase = "stopping"
-            self.worker = threading.Thread(target=self._disable_all, daemon=True)
-            self.worker.start()
+        # Serialize worker creation without waiting on the motor/planner lock.
+        with self.stop_lock:
+            if self.disconnect_worker and self.disconnect_worker.is_alive():
+                return self.status()
+            if self.controller and not (self.worker and self.worker.is_alive()):
+                self.phase = "stopping"
+                self.worker = threading.Thread(target=self._disable_all, daemon=True)
+                self.worker.start()
         return self.status()
 
     def disconnect(self):
-        self.stop()
-        if self.worker:
-            self.worker.join(timeout=5)
-            if self.worker.is_alive():
-                raise ValueError("Still stopping the motor worker")
-        with self.lock:
-            self._close()
+        # Keep the request alive past the HTTP wait. A retry must join the same
+        # shutdown, not start another expensive round of CAN reconnect attempts.
+        with self.stop_lock:
+            if not (self.disconnect_worker and self.disconnect_worker.is_alive()):
+                if not self.controller:
+                    return self.status()
+                self.disconnect_requested = True
+                self.stop()
+                worker = self.worker
+
+                def finish():
+                    if worker:
+                        worker.join()
+                    with self.lock:
+                        self._close()
+
+                self.disconnect_worker = threading.Thread(
+                    target=finish, daemon=True, name="rebot-disconnect")
+                self.disconnect_worker.start()
+            pending = self.disconnect_worker
+        pending.join(timeout=5)
         return self.status()
 
     def _close(self):
@@ -1205,6 +1472,7 @@ class Hardware:
         self.feedback_sequence = []
         self.pose_warning = ""
         self.phase = "disconnected"
+        self.disconnect_requested = False
 
     def shutdown(self):
         self.record_stop.set()

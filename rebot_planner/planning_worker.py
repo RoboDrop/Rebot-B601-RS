@@ -7,7 +7,7 @@ import time
 
 
 def _serve(pipe):
-    from .model import RobotModel
+    from .model import RobotModel, configure_limits
     from .planning import plan_sequence
 
     models = OrderedDict()
@@ -19,9 +19,10 @@ def _serve(pipe):
                 return
             try:
                 payload = job["payload"]
-                key = json.dumps(payload.get("obstacles", []), sort_keys=True, allow_nan=False)
+                configure_limits(job["joint_limits"])
+                key = json.dumps([payload.get("obstacles", []), job["joint_limits"], payload.get("tool", "gripper")], sort_keys=True, allow_nan=False)
                 if key not in models:
-                    models[key] = RobotModel(payload.get("obstacles", []))
+                    models[key] = RobotModel(payload.get("obstacles", []), tool=payload.get("tool", "gripper"))
                     if len(models) > 3:
                         models.popitem(last=False)
                 models.move_to_end(key)
@@ -80,7 +81,9 @@ class PlanningWorker:
                 if self._receive(deadline, check_state) != {"ready": True}:
                     raise RuntimeError("Planning worker did not initialize")
             self.job_id += 1
-            self.pipe.send({"id": self.job_id, "payload": payload, "measured": measured})
+            from .model import active_limits
+            self.pipe.send({"id": self.job_id, "payload": payload, "measured": measured,
+                            "joint_limits": active_limits()})
             result = self._receive(deadline, check_state)
             if result.get("id") != self.job_id:
                 raise RuntimeError("Planning worker returned a mismatched job")

@@ -1,0 +1,262 @@
+{
+  "status": "NOMINAL CAD GEOMETRIC CHECK; physical fit and structural capacity unverified",
+  "units": "mm",
+  "intersection_volume_tolerance_mm3": 1e-05,
+  "adapter_step_sha256": "42acd15876bcbc6624df876bb8f6319125c721e33bd2884f227f57f58a092b7a",
+  "parameters_sha256": "29f21dded909e6c8defbdd6d0ade959c75a64e9e8bcecd36a24e0debaf951377",
+  "adapter_cad_valid": true,
+  "wingman_cad_valid": true,
+  "wingman_mount_plane_local_z": 22.2,
+  "pilot_entry_chamfer_from_parameters": 0.5,
+  "checks": {
+    "wingman_8411": {
+      "intersection_volume_mm3": 0.0,
+      "minimum_distance_mm": 0.0
+    },
+    "electrical_module_8421": {
+      "intersection_volume_mm3": 5.531342832122434e-07,
+      "minimum_distance_mm": 3.552713678800501e-15
+    },
+    "index_pin_D6x10": {
+      "intersection_volume_mm3": 0.0,
+      "minimum_distance_mm": 0.14999999999999838
+    },
+    "pilot_D31_5_projection2_5": {
+      "intersection_volume_mm3": 0.0,
+      "minimum_distance_mm": 0.1999999999999979
+    }
+  },
+  "hardware_envelopes": [
+    {
+      "type": "M6_nut_AF10_height5_2",
+      "index": 0,
+      "center_xy": [
+        17.67766952966369,
+        17.677669529663685
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_D6",
+      "index": 0,
+      "center_xy": [
+        17.67766952966369,
+        17.677669529663685
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_head_D12_90degree",
+      "index": 0,
+      "center_xy": [
+        17.67766952966369,
+        17.677669529663685
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_AF10_height5_2",
+      "index": 1,
+      "center_xy": [
+        -17.677669529663685,
+        17.67766952966369
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_D6",
+      "index": 1,
+      "center_xy": [
+        -17.677669529663685,
+        17.67766952966369
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_head_D12_90degree",
+      "index": 1,
+      "center_xy": [
+        -17.677669529663685,
+        17.67766952966369
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_AF10_height5_2",
+      "index": 2,
+      "center_xy": [
+        -17.677669529663692,
+        -17.677669529663685
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_D6",
+      "index": 2,
+      "center_xy": [
+        -17.677669529663692,
+        -17.677669529663685
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_head_D12_90degree",
+      "index": 2,
+      "center_xy": [
+        -17.677669529663692,
+        -17.677669529663685
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_AF10_height5_2",
+      "index": 3,
+      "center_xy": [
+        17.677669529663685,
+        -17.677669529663692
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_D6",
+      "index": 3,
+      "center_xy": [
+        17.677669529663685,
+        -17.677669529663692
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    },
+    {
+      "type": "M6_head_D12_90degree",
+      "index": 3,
+      "center_xy": [
+        17.677669529663685,
+        -17.677669529663692
+      ],
+      "intersection_with_adapter_mm3": 0.0,
+      "intersection_with_wingman_mm3": 0.0,
+      "intersection_with_electrical_module_mm3": 0.0
+    }
+  ],
+  "nut_insertion_paths": [
+    {
+      "index": 0,
+      "angle_deg": 45.0,
+      "center_start_radius_mm": 25.0,
+      "center_end_radius_mm": 50,
+      "hex_across_flats_mm": 10,
+      "orientation": "vertex points radially outward",
+      "path_method": "Exact convex swept prism for full straight translation, not sampled positions",
+      "seated_bottom_z_mm": 9.0,
+      "seated_sweep_intersection_mm3": 0.0,
+      "loose_bottom_z_mm": 8.799999999999999,
+      "loose_sweep_intersection_mm3": 0.0,
+      "loose_sweep_min_clearance_mm": 0.19999999999664622,
+      "seated_nut_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_electrical_module_mm3": 0.0,
+      "path_cad_valid": true
+    },
+    {
+      "index": 1,
+      "angle_deg": 135.0,
+      "center_start_radius_mm": 25.0,
+      "center_end_radius_mm": 50,
+      "hex_across_flats_mm": 10,
+      "orientation": "vertex points radially outward",
+      "path_method": "Exact convex swept prism for full straight translation, not sampled positions",
+      "seated_bottom_z_mm": 9.0,
+      "seated_sweep_intersection_mm3": 0.0,
+      "loose_bottom_z_mm": 8.799999999999999,
+      "loose_sweep_intersection_mm3": 0.0,
+      "loose_sweep_min_clearance_mm": 0.1999999999956938,
+      "seated_nut_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_electrical_module_mm3": 0.0,
+      "path_cad_valid": true
+    },
+    {
+      "index": 2,
+      "angle_deg": 225.0,
+      "center_start_radius_mm": 25.0,
+      "center_end_radius_mm": 50,
+      "hex_across_flats_mm": 10,
+      "orientation": "vertex points radially outward",
+      "path_method": "Exact convex swept prism for full straight translation, not sampled positions",
+      "seated_bottom_z_mm": 9.0,
+      "seated_sweep_intersection_mm3": 0.0,
+      "loose_bottom_z_mm": 8.799999999999999,
+      "loose_sweep_intersection_mm3": 0.0,
+      "loose_sweep_min_clearance_mm": 0.19999999999909926,
+      "seated_nut_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_electrical_module_mm3": 0.0,
+      "path_cad_valid": true
+    },
+    {
+      "index": 3,
+      "angle_deg": 315.0,
+      "center_start_radius_mm": 25.0,
+      "center_end_radius_mm": 50,
+      "hex_across_flats_mm": 10,
+      "orientation": "vertex points radially outward",
+      "path_method": "Exact convex swept prism for full straight translation, not sampled positions",
+      "seated_bottom_z_mm": 9.0,
+      "seated_sweep_intersection_mm3": 0.0,
+      "loose_bottom_z_mm": 8.799999999999999,
+      "loose_sweep_intersection_mm3": 0.0,
+      "loose_sweep_min_clearance_mm": 0.19999999999568624,
+      "seated_nut_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_wingman_mm3": 0.0,
+      "sweep_intersection_with_electrical_module_mm3": 78.15417642191677,
+      "path_cad_valid": true
+    }
+  ],
+  "calculated_clearances_mm": {
+    "pilot_nominal_radial": 0.1999999999999993,
+    "pilot_axial_floor": 0.2999999999999998,
+    "index_pin_nominal_radial": 0.1499999999999999,
+    "index_pin_axial_floor": 1.0,
+    "nut_tunnel_width_total": 0.40000000000000036,
+    "nut_tunnel_vertical_total": 0.39999999999999947,
+    "M6_tip_z_local": 8.1,
+    "M6_tip_to_blind_bore_floor": 0.8999999999999995,
+    "M6_projection_beyond_nut_rear": 0.9000000000000004,
+    "module_collar_to_outer_adapter_radial": 6.600000000000001
+  },
+  "notes": [
+    "No modifications made to adapter geometry.",
+    "Nominal envelopes only: print shrinkage, bridging/roof sag, screw head tolerance, real nut dimensions and helical threads are unverified.",
+    "Insert side-entry nuts with M6 bolts removed/backed out of the lateral insertion route. Nut rotation must match the radial-vertex orientation.",
+    "Seated nut faces intentionally touch tunnel roofs; zero distance at seating faces is not interference.",
+    "Module placement follows official drawing envelope and matching CAD clip locations. Cable is not modeled.",
+    "This check does not test the retained robot connector, its radial M3 fasteners, or strength. Those are separate reviews.",
+    "The nut-path pass result concerns adapter geometry. Any electrical-module sweep interference requires inserting nuts before mounting the WINGMAN/electrical module."
+  ],
+  "pass_no_positive_volume_interference": true,
+  "pass_assembled_hardware_vs_electrical_module": true,
+  "pass_full_nut_paths_with_electrical_module_installed": false,
+  "assembly_sequence_requirement": "Insert all four side-entry M6 nuts BEFORE mounting the WINGMAN/electrical module. The 315-degree path is obstructed by the installed module connector; seated hardware is clear."
+}

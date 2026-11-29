@@ -1,0 +1,99 @@
+{
+  "tool": "wingman",
+  "adapter_version": 2,
+  "units": "m",
+  "robot_side_rotation_relative_adapter_deg": 0,
+  "assembly_yaw_rad": -2.548786073923111,
+  "alignment_evidence": "docs/hardware/wingman-mount-alignment.json",
+  "pneumatic_port_direction_link6": [
+    -0.5586909298696587,
+    0.8293759370040682,
+    0.0
+  ],
+  "mounting_note": "Rotor, adapter and changer share a photo-based fixed alignment to link6; their CAD screw/key/dowel fit is unchanged. Whole-wrist turns remain joint6 motion.",
+  "tcp": {
+    "link": "wingman_tcp",
+    "xyz": [
+      0,
+      0,
+      0.046
+    ],
+    "rpy": [
+      0,
+      0,
+      -2.548786073923111
+    ],
+    "description": "Nominal robot-side coupling face center, +Z outward"
+  },
+  "notes": [
+    "J7 motor, gripper and 2-M7-STATOR removed; 2-M6-ROTOR retained.",
+    "Bare mechanical robot side only; no tool-side plate, electrical module, cable or payload.",
+    "Adapter is the unqualified PLA fit-check prototype; no inertial/load rating claimed.",
+    "Conservative convex collision hulls enclose all source triangles."
+  ],
+  "sources": {
+    "rotor": {
+      "path": "public/robot/meshes/shared/link6.STL",
+      "sha256": "29a7809bde57f21b536588e78e66bec137f1fbe50308b71ffa842b6efbb109fd"
+    },
+    "adapter": {
+      "path": "docs/cad/rebot-wingman-adapter-v2/rebot_wingman_adapter_v2_PROTOTYPE.stl",
+      "sha256": "e189866ac57fde74f61f047b62fd42d0f66e0c2d71d043b0fb4b79e9c3b6d4c8"
+    },
+    "robot_side": {
+      "path": "docs/cad/triplea-wingman/stl/WM1-P-01-01-01_robot-side.stl",
+      "sha256": "faa8b9e89604ca74d6d98c64191b948fd55408297adefc2e4185344eccbdc09c"
+    }
+  },
+  "parts": {
+    "rotor": {
+      "bounds_m": [
+        [
+          -0.016372986231495006,
+          -0.016400134230206323,
+          1.1175876890590075e-10
+        ],
+        [
+          0.016389067734281865,
+          0.016372986231495003,
+          0.006000000052154064
+        ]
+      ],
+      "visual_triangles": 22584,
+      "collision_triangles": 516
+    },
+    "adapter": {
+      "bounds_m": [
+        [
+          -0.0369997465253474,
+          -0.036995154369765575,
+          -0.0002
+        ],
+        [
+          0.0369997465253474,
+          0.036995154369765575,
+          0.022000000762939453
+        ]
+      ],
+      "visual_triangles": 34120,
+      "collision_triangles": 1694
+    },
+    "robot_side": {
+      "bounds_m": [
+        [
+          -0.03676158561842648,
+          -0.03676158651710254,
+          0.019499999636953598
+        ],
+        [
+          0.03676158635964736,
+          0.03676158757568954,
+          0.0459999996369536
+        ]
+      ],
+      "visual_triangles": 103602,
+      "collision_triangles": 11124
+    }
+  },
+  "geometry_revision": "8fec82dad00f83649447e0d9e8c603cc41aefcc75516fbe2b9cf2d473277db01"
+}

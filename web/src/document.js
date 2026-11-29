@@ -1,12 +1,29 @@
 import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
+export const TOOLS = { gripper: "Parallel gripper · 7 motors", wingman: "Wingman v2 + robot side · 6 motors" };
+export const poseForTool = (q, tool) => tool === "wingman" ? [...q.slice(0, 6), 0] : [...q];
 export const MAX_SPEED = 60;
 export const speedPercent = speed => 100 * speed / MAX_SPEED;
 export const HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025];
-export const LOW = jointProfile.lower, HIGH = jointProfile.upper;
-// Preserve existing projects authored against earlier bounds. Planning still
-// validates against the active measured profile; never silently discard a library.
-const LEGACY_LOW = [-2.8, 0, 0, -1.57, -1.57, -3.14, 0];
-const LEGACY_HIGH = [2.8, 3.14, 3.14, 1.57, 1.57, 3.14, .05];
+// UI zero only. Project/API angles keep their commissioned coordinates.
+export const HOME_REFERENCE = jointProfile.home_reference;
+export const homePose = tool => [...(tool === HOME_REFERENCE?.tool ? HOME_REFERENCE.q : HOME)];
+export const displayJointAngle = (value, index, tool) =>
+  value - (tool === HOME_REFERENCE?.tool && index < 6 ? HOME_REFERENCE.q[index] : 0);
+export const storedJointAngle = (value, index, tool) =>
+  value + (tool === HOME_REFERENCE?.tool && index < 6 ? HOME_REFERENCE.q[index] : 0);
+export const isReferenceHome = (q, tool) => tool === HOME_REFERENCE?.tool &&
+  q.every((value, index) => Math.abs(value - HOME_REFERENCE.q[index]) < 1e-12);
+export const LOW = [...jointProfile.lower], HIGH = [...jointProfile.upper];
+export function setJointLimits(limits) {
+  if (!limits || !Array.isArray(limits.lower) || !Array.isArray(limits.upper) ||
+      limits.lower.length !== 7 || limits.upper.length !== 7 ||
+      limits.lower.some((v, i) => !Number.isFinite(v) || !Number.isFinite(limits.upper[i]) || v >= limits.upper[i]))
+    throw Error("Invalid joint limits from Motion Studio");
+  LOW.splice(0, 7, ...limits.lower);
+  HIGH.splice(0, 7, ...limits.upper);
+}
+// Retain saved poses even when a new recording narrows travel. Active limits
+// are enforced when editing/planning, never by silently dropping user projects.
 export const uid = () => crypto.randomUUID();
 export const linearXYStep = (delta = [0.02, 0], name = "Linear XY move") => ({
   id: uid(), kind: "linear_xy", name, delta_xy: [...delta],
@@ -25,9 +42,40 @@ export function matchesPlanStart(plan, actual) {
     actual.every((n, i) => Number.isFinite(n) &&
       Math.abs(n - plan.start[i]) <= (i === 6 ? 0.001 : 0.035)));
 }
+export function capturedRobotPose(hardware, tool) {
+  // A click reads /api/read first. Never substitute the editor pose or the
+  // bounded planning representation for measured encoder coordinates.
+  if (hardware.phase === "disconnected" || !hardware.phase)
+    throw Error("Connect / read positions in Settings before saving a robot pose.");
+  if (hardware.phase !== "ready" || hardware.error)
+    throw Error("Finish the active run or recording and resolve any robot fault before saving a robot pose.");
+  if (!hardware.calibrated)
+    throw Error("Apply the robot’s joint setup before saving a robot pose.");
+  if (!Object.hasOwn(TOOLS, tool) || hardware.tool !== tool)
+    throw Error("Match the project and installed tool in Settings before saving a robot pose.");
+  const count = tool === "wingman" ? 6 : 7;
+  if (hardware.motor_count !== count || hardware.feedback_valid !== true ||
+      !Array.isArray(hardware.feedback_ages_ms) || hardware.feedback_ages_ms.length !== count ||
+      hardware.feedback_ages_ms.some(age => !Number.isFinite(age) || age < 0 || age > 300))
+    throw Error("Fresh feedback from every installed motor is required to save a robot pose.");
+  if (!Array.isArray(hardware.motor_states) || hardware.motor_states.length !== count ||
+      hardware.motor_states.some(state => state !== 0))
+    throw Error("Support the arm and stop the motors before positioning it by hand and saving.");
+  const q = hardware.measured;
+  if (!Array.isArray(q) || q.length !== 7 || q.some(value => !Number.isFinite(value)) ||
+      (tool === "wingman" && q[6] !== 0))
+    throw Error("A complete measured robot pose is required; nothing was saved.");
+  const { lower, upper } = hardware.joint_limits ?? { lower: LOW, upper: HIGH };
+  if (!Array.isArray(lower) || !Array.isArray(upper) || lower.length !== 7 || upper.length !== 7 ||
+      q.some((value, i) => !Number.isFinite(lower[i]) || !Number.isFinite(upper[i]) ||
+        lower[i] >= upper[i] || value < lower[i] || value > upper[i]))
+    throw Error("Measured pose is outside the planning limits. Move within the recorded travel before saving; the pose is not clipped.");
+  return [...q];
+}
 export const defaultDocument = () => ({
   schema: 1,
   model: "B601-RS",
+  tool: "gripper",
   name: "My first sequence",
   speed: 0.5,
   ramp: 1,
@@ -44,12 +92,13 @@ export function validateDocument(d) {
   const qOk = (q) =>
     Array.isArray(q) &&
     q.length === 7 &&
-    q.every((n, i) => Number.isFinite(n) && n >= Math.min(LOW[i], LEGACY_LOW[i]) && n <= Math.max(HIGH[i], LEGACY_HIGH[i]));
+    q.every((n, i) => Number.isFinite(n) && (i === 6 ? n >= 0 && n <= .05 : Math.abs(n) <= 8 * Math.PI));
   const name = (n) => typeof n === "string" && n.length <= 80;
   if (
     !d ||
     d.schema !== 1 ||
     d.model !== "B601-RS" ||
+    !Object.hasOwn(TOOLS, d.tool ?? "gripper") ||
     !name(d.name) ||
     !qOk(d.q) ||
     !Number.isFinite(d.speed) ||
@@ -102,6 +151,7 @@ export function validateDocument(d) {
     throw Error("Invalid scene obstacles");
   return {
     ...d,
+    tool: d.tool ?? "gripper",
     ramp: d.ramp ?? 1,
     poses: d.poses.map((p) => ({ ...p, id: uid() })),
     steps: d.steps.map((s) => ({ ...s, id: uid() })),

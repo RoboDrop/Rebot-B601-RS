@@ -32,6 +32,32 @@ background services without a new explicit request.
 - `projects/` contains user exports and examples; never execute them automatically.
   `docs/cad/` contains separate design work, not app runtime assets.
 
+# Model references and installed tools
+
+- `cad_joint_origins` in the shared profile adjusts only fixed model transforms.
+  Keep Python `model_xml` and browser `applyJointProfile` consistent; do not also
+  apply these corrections to encoder mappings or saved pose coordinates.
+- Wingman's `home_reference.q` is the measured folded Home. The editor, pose
+  cards, and sequence summaries display J1–J6 relative to it; stored/API angles
+  retain their existing coordinates. Raw encoder telemetry is a separate
+  coordinate system. Loading Home must never send a motor-zero or motion command.
+- Preserve `docs/hardware/model-home-reference-2026-11-28.json` and its previous
+  references. The angle-only fit matches the retained heights and green-bumper
+  contact, but leaves a 2.23 mm J4/J2 gap and about 0.74° docked-face tilt.
+  Do not describe it as full contact agreement or validated encoder accuracy.
+  Heights use the base-plate top; no 2.17 mm spacer was added. The operator
+  withdrew the “touching table” constraint. New fits need new physical evidence.
+- Active recorded limits come from the local hardware profile. Propagate them
+  to the editor, planner, and isolated geometry workers without rewriting the
+  immutable recording or clipping saved/measured poses to make them pass.
+- Keep the installed tool explicit across hardware, plans, geometry, and traces.
+  Wingman has six motors: never query or command J7. Model arrays retain the
+  legacy seventh slot as zero during Wingman planning; retain J7 calibration
+  for returning to the gripper. Tool selection requires disconnection.
+- Promote reviewed Wingman CAD through `scripts/build_wingman_assets.py` into
+  `public/robot/tools/wingman/`, retaining source hashes and licenses. Do not add
+  CAD dependencies to the live controller or use gripper inertials for Wingman.
+
 # Working on this project
 
 - Read README.md for setup, operation, module responsibilities, and units.

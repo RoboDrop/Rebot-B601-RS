@@ -1,0 +1,10 @@
+item,quantity,description,standard_or_file,nominal_dimensions_mm,purpose,notes
+1,1,PLA adapter print,rebot_wingman_adapter_v1_PROTOTYPE.stl,"OD 74; height 16",Connect J6 rotating output to WINGMAN,"Fit-check prototype; no payload or tightening-torque rating"
+2,1,PLA wrist fit coupon,fit_coupon_RS00_wrist.stl,"OD 34; thickness 4; six holes on PCD 27",Verify J6 interface before full print,"Check bare rotating output after removing stock connectors"
+3,1,PLA WINGMAN fit coupon,fit_coupon_WINGMAN.stl,"OD 65; thickness 6",Verify pilot and index-pin fit,"Hand-fit coupon only; no captive-nut pockets"
+4,6,M3 x 8 socket-head screw,ISO 4762,"M3; length under head 8",Fasten adapter to J6 output,"With specified washer nominal insertion is 3.5 mm; actual insertion must stay below 5 mm blind-thread depth"
+5,6,M3 flat washer,ISO 7089,"ID 3.2; OD 7; thickness 0.5",Spread load below M3 screw heads,"Required for stated screw-insertion calculation"
+6,4,M6 x 20 countersunk screw,ISO 10642,"M6; total length including head 20; 90 degree head",Fasten WINGMAN to adapter nuts,"Insert from changer coupling side; supplied M6 x 12 screws are too short; check actual tip clearance"
+7,4,M6 hex nut,ISO 4032,"Across flats 10; nominal thickness 5.2",Provide metal M6 threads,"Rear-open anti-rotation pockets need temporary retention during assembly; verify actual nuts fit"
+8,1,Existing WINGMAN locating dowel,DIN 6325,"Diameter 6 h6; length 10",Locate WINGMAN angular orientation,"Install in changer as specified by manufacturer; expected projection approximately 3.5 mm"
+9,1,Small amount of removable tape,Assembly aid,As needed,Temporarily retain M6 nuts,"Keep tabs away from central wrist contact pad; tape is not structural retention"

@@ -1,0 +1,27 @@
+{
+  "source": "public/robot/meshes/visual/motor_6.STL",
+  "sha256": "a488f0f5d5727b2086f1511570f06a722b6e6312894ba12d7eacd0614208d527",
+  "transform_to_wrist_mm": "x=48-source_z*1000; y=source_y*1000; z=source_x*1000-36.5",
+  "motor_bounds_mm": [
+    [
+      -31.392634332180023,
+      -40.85315763950348,
+      -55.00000023841858
+    ],
+    [
+      31.392633497714996,
+      40.950942784547806,
+      -5.364418029785156e-07
+    ]
+  ],
+  "motor_max_z_mm": -5.364418029785156e-07,
+  "motor_max_z_outside_r17_5_mm": -0.9999988377094269,
+  "adapter_min_z_mm": 0,
+  "adapter_outer_underside_z_mm": 2,
+  "nominal_pad_radius_mm": 17,
+  "output_face_outer_chamfer_radius_mm": 17.318014,
+  "nominal_m3_thread_engagement_mm": 3.5,
+  "manual_blind_thread_depth_mm": 5,
+  "motor_below_adapter_datum": true,
+  "note": "Z-bound separation verifies no adapter-body penetration into this nominal motor mesh. Output bolt-hole centers verified separately against CAD/manual. This does not test wrist fork, cables, surrounding robot links, printing error, motion, preload or strength."
+}

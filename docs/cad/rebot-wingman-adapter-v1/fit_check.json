@@ -1,0 +1,349 @@
+{
+  "status": "CAD GEOMETRIC FIT CHECK ONLY; physical fit and load capacity unverified",
+  "units": "mm",
+  "adapter_sha256": "766892864542afea3fbab9d9d9681df8f184ef981b86fbb701c802d3c09a160f",
+  "adapter_cad_valid": true,
+  "wingman_cad_valid": true,
+  "mount_plane_z": 16.0,
+  "checks": {
+    "wingman_8411": {
+      "common_volume_mm3": 0.0,
+      "minimum_distance_mm": 0.0
+    },
+    "electrical_module_8421": {
+      "common_volume_mm3": 5.531342832122493e-07,
+      "minimum_distance_mm": 1.7763568394002505e-15
+    },
+    "index_pin_D6x10": {
+      "common_volume_mm3": 0.0,
+      "minimum_distance_mm": 0.14999999999999702
+    },
+    "pilot_D31_5_projection2_5": {
+      "common_volume_mm3": 0.0,
+      "minimum_distance_mm": 0.19999999998952775
+    }
+  },
+  "hardware_envelopes": [
+    {
+      "type": "shaft_D3",
+      "index": 0,
+      "xy": [
+        13.5,
+        0.0
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "washer_OD7",
+      "index": 0,
+      "xy": [
+        13.5,
+        0.0
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "head_D6_height3_conservative",
+      "index": 0,
+      "xy": [
+        13.5,
+        0.0
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "shaft_D3",
+      "index": 1,
+      "xy": [
+        6.750000000000002,
+        11.69134295108992
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "washer_OD7",
+      "index": 1,
+      "xy": [
+        6.750000000000002,
+        11.69134295108992
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "head_D6_height3_conservative",
+      "index": 1,
+      "xy": [
+        6.750000000000002,
+        11.69134295108992
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "shaft_D3",
+      "index": 2,
+      "xy": [
+        -6.749999999999997,
+        11.691342951089922
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "washer_OD7",
+      "index": 2,
+      "xy": [
+        -6.749999999999997,
+        11.691342951089922
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "head_D6_height3_conservative",
+      "index": 2,
+      "xy": [
+        -6.749999999999997,
+        11.691342951089922
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "shaft_D3",
+      "index": 3,
+      "xy": [
+        -13.5,
+        1.6532731788489269e-15
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "washer_OD7",
+      "index": 3,
+      "xy": [
+        -13.5,
+        1.6532731788489269e-15
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "head_D6_height3_conservative",
+      "index": 3,
+      "xy": [
+        -13.5,
+        1.6532731788489269e-15
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "shaft_D3",
+      "index": 4,
+      "xy": [
+        -6.750000000000006,
+        -11.691342951089919
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "washer_OD7",
+      "index": 4,
+      "xy": [
+        -6.750000000000006,
+        -11.691342951089919
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "head_D6_height3_conservative",
+      "index": 4,
+      "xy": [
+        -6.750000000000006,
+        -11.691342951089919
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "shaft_D3",
+      "index": 5,
+      "xy": [
+        6.750000000000002,
+        -11.69134295108992
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "washer_OD7",
+      "index": 5,
+      "xy": [
+        6.750000000000002,
+        -11.69134295108992
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "head_D6_height3_conservative",
+      "index": 5,
+      "xy": [
+        6.750000000000002,
+        -11.69134295108992
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_nominal_AF10_t5_2",
+      "index": 0,
+      "xy": [
+        17.67766952966369,
+        17.677669529663685
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "minimum_distance_to_adapter_mm": 0.0
+    },
+    {
+      "type": "M6_head_nominal_D12_90degree",
+      "index": 0,
+      "xy": [
+        17.67766952966369,
+        17.677669529663685
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_nominal_D6",
+      "index": 0,
+      "xy": [
+        17.67766952966369,
+        17.677669529663685
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_nominal_AF10_t5_2",
+      "index": 1,
+      "xy": [
+        -17.677669529663685,
+        17.67766952966369
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "minimum_distance_to_adapter_mm": 0.0
+    },
+    {
+      "type": "M6_head_nominal_D12_90degree",
+      "index": 1,
+      "xy": [
+        -17.677669529663685,
+        17.67766952966369
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_nominal_D6",
+      "index": 1,
+      "xy": [
+        -17.677669529663685,
+        17.67766952966369
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_nominal_AF10_t5_2",
+      "index": 2,
+      "xy": [
+        -17.677669529663692,
+        -17.677669529663685
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "minimum_distance_to_adapter_mm": 0.0
+    },
+    {
+      "type": "M6_head_nominal_D12_90degree",
+      "index": 2,
+      "xy": [
+        -17.677669529663692,
+        -17.677669529663685
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_nominal_D6",
+      "index": 2,
+      "xy": [
+        -17.677669529663692,
+        -17.677669529663685
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_nut_nominal_AF10_t5_2",
+      "index": 3,
+      "xy": [
+        17.677669529663685,
+        -17.677669529663692
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "minimum_distance_to_adapter_mm": 0.0
+    },
+    {
+      "type": "M6_head_nominal_D12_90degree",
+      "index": 3,
+      "xy": [
+        17.677669529663685,
+        -17.677669529663692
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    },
+    {
+      "type": "M6_shaft_nominal_D6",
+      "index": 3,
+      "xy": [
+        17.677669529663685,
+        -17.677669529663692
+      ],
+      "common_with_adapter_mm3": 0.0,
+      "common_with_wingman_mm3": 0.0
+    }
+  ],
+  "notes": [
+    "Collision tests are on CAD solids, not the tessellated STL. Touching flange/head/nut seating faces have zero minimum distance by design.",
+    "Metal hardware is modeled as nominal simplified clearance envelopes; helical threads, tolerances, printing error and preload are not validated.",
+    "M3 head envelope D6 x3 is deliberately conservative; actual head/washer dimensions must fit counterbores.",
+    "WINGMAN pilot recess wall is interrupted by six M3 counterbores, leaving indexing/contact arcs between them.",
+    "Electrical module placement uses the drawing envelope and matching clip features; right-angle cable is not modeled.",
+    "No wrist motor mesh was checked in this task; robot-side fit is a separate check."
+  ],
+  "calculated_clearances": {
+    "pilot_axial_floor": 0.3,
+    "pilot_nominal_radial": 0.2,
+    "pin_nominal_radial": 0.15,
+    "pin_axial_floor": 1.0,
+    "M3_head_top_to_pilot_bottom": 6.0,
+    "M3_washer_radial": 0.2,
+    "M6_nut_flat_side_clearance": 0.2,
+    "M6_tip_above_wrist_datum": 1.9,
+    "M6_tip_below_nut_rear": 0.5,
+    "module_collar_to_adapter_radial": 6.600000000000001
+  },
+  "pass_no_positive_volume_interference": true
+}

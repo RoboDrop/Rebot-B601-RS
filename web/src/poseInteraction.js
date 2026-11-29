@@ -3,7 +3,9 @@ import { LOW, HIGH } from "./document.js";
 
 export function applyPose(robot, q, measured = false) {
   const set = (name, value) => {
-    const joint = robot.joints[name], previous = joint.ignoreLimits;
+    const joint = robot.joints[name];
+    if (!joint) return;
+    const previous = joint.ignoreLimits;
     // Display encoder feedback faithfully without changing editable limits.
     if (measured) joint.ignoreLimits = true;
     try { robot.setJointValue(name, value); }

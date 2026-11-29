@@ -1,12 +1,17 @@
 import React, { useState } from "react";
-import { HOME, LOW, HIGH, uid } from "../document.js";
+import { HOME_REFERENCE, homePose, displayJointAngle, storedJointAngle, LOW, HIGH, uid, capturedRobotPose } from "../document.js";
 import { api, degrees, radians } from "../utils.js";
 
 export default function PosePanel({
-  doc, q, locked, online, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, task, message, edit, addMove,
+  doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, task, message, edit, addMove,
 }) {
   const [poseName, setPoseName] = useState("New pose");
+  const [renaming, setRenaming] = useState(null);
+  let captureReason = "";
+  try { capturedRobotPose(hardware, doc.tool); }
+  catch (error) { captureReason = error.message; }
   const [target, setTarget] = useState(["200", "0", "300"]);
+  const referenceHome = doc.tool === HOME_REFERENCE?.tool;
   return (
     <aside className="left panel">
       <div className="panel-title">
@@ -16,17 +21,56 @@ export default function PosePanel({
           onClick={() => setShowPoseEditor(v => !v)}>⚙ {showPoseEditor ? "Hide" : "Edit"}</button>
       </div>
       <div className="scroll">
+        <div className="save-pose">
+          <input
+            aria-label="Pose name"
+            placeholder="Name this pose"
+            maxLength="80"
+            disabled={locked}
+            value={poseName}
+            onChange={(e) => setPoseName(e.target.value)}
+          />
+          <button
+            className="accent"
+            disabled={locked || !online || Boolean(captureReason) || !poseName.trim() || doc.poses.length >= 200}
+            title={captureReason || "Read fresh motor positions and save them to the pose library. No motion is commanded."}
+            onClick={() => captureRobotPose(poseName)}>
+            ⌖ Save robot pose
+          </button>
+          <small className="capture-help">{!online ? "Motion Studio must be online to read the robot." : captureReason ||
+            "Position the supported arm by hand with motors off, then save. This does not move the robot."}</small>
+          <button
+            className="save-editor-pose"
+            disabled={locked || !poseName.trim() || doc.poses.length >= 200}
+            onClick={() => {
+              edit((d) => ({
+                ...d,
+                poses: [
+                  ...d.poses,
+                  { id: uid(), name: poseName.trim(), q: [...q] },
+                ],
+              }));
+              message(`Saved editor pose “${poseName.trim()}”.`);
+            }}
+          >
+            ＋ Save editor pose
+          </button>
+        </div>
         {showPoseEditor && <div id="pose-editor">
         <div className="section-label">
-          JOINT POSITION{" "}
+          {referenceHome ? "JOINT ANGLES FROM HOME" : "JOINT POSITION"}{" "}
           <button
             className="text-button"
             disabled={locked}
-            onClick={() => replacePose(HOME)}
+            title="Load the reference pose in the editor. Does not move the robot."
+            onClick={() => replacePose(homePose(doc.tool))}
           >
-            Reset ready ↺
+            {referenceHome ? "Home / zero ↺" : "Reset ready ↺"}
           </button>
         </div>
+        {referenceHome && <small className="capture-help">
+          Measured home reads 0°. The fitted model still has a {HOME_REFERENCE.unresolved_J4_J2_gap_mm.toFixed(2)} mm J4/J2 gap.
+        </small>}
         <div className="joint-controls">
           {q.slice(0, 6).map((v, i) => (
             <div className="joint" key={i}>
@@ -49,12 +93,12 @@ export default function PosePanel({
                     aria-label={`Joint ${i + 1} degrees`}
                     type="number"
                     step="1"
-                    min={degrees(LOW[i])}
-                    max={degrees(HIGH[i])}
+                    min={degrees(displayJointAngle(LOW[i], i, doc.tool))}
+                    max={degrees(displayJointAngle(HIGH[i], i, doc.tool))}
                     disabled={locked}
-                    value={Number(degrees(v).toFixed(1))}
+                    value={Number(degrees(displayJointAngle(v, i, doc.tool)).toFixed(1))}
                     onChange={(e) =>
-                      updateJoint(i, radians(Number(e.target.value)))
+                      updateJoint(i, storedJointAngle(radians(Number(e.target.value)), i, doc.tool))
                     }
                   />
                   <span>°</span>
@@ -73,7 +117,7 @@ export default function PosePanel({
             </div>
           ))}
         </div>
-        <div className="gripper joint">
+        {doc.tool === "gripper" && <div className="gripper joint">
           <div className="joint-heading">
             <span className="joint-name">⇔</span>
             <span title="Nominal modeled finger travel. Motor endpoints recorded; physical jaw spacing not measured.">Modeled travel ⓘ</span>
@@ -104,8 +148,8 @@ export default function PosePanel({
             onChange={(e) => updateJoint(6, Number(e.target.value))}
           />
 
-        </div>
-        <div className="tcp" title="Position of the URDF gripper_end origin">
+        </div>}
+        <div className="tcp" title={doc.tool === "wingman" ? "Center of the robot-side coupling face" : "Position of the URDF gripper_end origin"}>
           <span className="section-label">TOOL FRAME · XYZ / MM</span>
           <strong ref={tcpLabel}>— / — / —</strong>
 
@@ -135,6 +179,7 @@ export default function PosePanel({
             onClick={() =>
               task(async () => {
                 const res = await api("ik", {
+                  tool: doc.tool,
                   target: target.map((n) => Number(n) / 1000),
                   seed: q,
                   obstacles: doc.obstacles,
@@ -151,39 +196,40 @@ export default function PosePanel({
           </small>
         </details>
         </div>}
-        <div className="save-pose">
-          <input
-            aria-label="Pose name"
-            placeholder="Name this pose"
-            maxLength="80"
-            value={poseName}
-            onChange={(e) => setPoseName(e.target.value)}
-          />
-          <button
-            className="accent"
-            disabled={locked || !poseName.trim() || doc.poses.length >= 200}
-            onClick={() => {
-              edit((d) => ({
-                ...d,
-                poses: [
-                  ...d.poses,
-                  { id: uid(), name: poseName.trim(), q: [...q] },
-                ],
-              }));
-              message(`Saved “${poseName.trim()}”.`);
-            }}
-          >
-            ＋ Save pose
-          </button>
-        </div>
         <div className="section-label">
           POSE LIBRARY <span>{doc.poses.length} POSES</span>
         </div>
         <div className="pose-list">
-          {doc.poses.map((p, i) => (
+          {doc.poses.map(p => (
             <div className="pose-card" key={p.id}>
+              {renaming?.id === p.id ? (
+                <form className="pose-rename" onSubmit={event => {
+                  event.preventDefault();
+                  const name = renaming.name.trim();
+                  if (locked || !name || name.length > 80) return;
+                  edit(d => ({ ...d, poses: d.poses.map(pose => pose.id === p.id ? { ...pose, name } : pose) }));
+                  setRenaming(null);
+                  message(`Renamed pose to “${name}”.`);
+                }}>
+                  <input autoFocus aria-label={`New name for ${p.name}`} maxLength="80"
+                    value={renaming.name} disabled={locked}
+                    onChange={event => setRenaming({ id: p.id, name: event.target.value })}
+                    onKeyDown={event => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setRenaming(null);
+                      }
+                    }} />
+                  <div className="pose-rename-actions">
+                    <button type="submit" disabled={locked || !renaming.name.trim()}>Save name</button>
+                    <button type="button" disabled={locked} onClick={() => setRenaming(null)}>Cancel</button>
+                  </div>
+                </form>
+              ) : <>
               <button
                 className="pose-load"
+                title={`Load ${p.name}`}
                 disabled={locked}
                 onClick={() => replacePose(p.q)}
               >
@@ -193,11 +239,14 @@ export default function PosePanel({
                   <small>
                     {p.q
                       .slice(0, 3)
-                      .map((n) => `${degrees(n).toFixed(0)}°`)
+                      .map((n, i) => `${degrees(displayJointAngle(n, i, doc.tool)).toFixed(0)}°`)
                       .join(" · ")}
                   </small>
                 </span>
               </button>
+              <button className="icon subtle pose-rename-button"
+                aria-label={`Rename ${p.name}`} title={`Rename ${p.name}`} disabled={locked}
+                onClick={() => setRenaming({ id: p.id, name: p.name })}>Rename</button>
               <button
                 title={`Add ${p.name} to sequence`}
                 aria-label={`Add ${p.name} to sequence`}
@@ -220,6 +269,7 @@ export default function PosePanel({
               >
                 ×
               </button>
+              </>}
             </div>
           ))}
         </div>

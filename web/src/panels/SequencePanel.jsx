@@ -1,10 +1,11 @@
 import React from "react";
-import { MAX_SPEED, speedPercent, uid } from "../document.js";
-import { degrees, download } from "../utils.js";
+import { MAX_SPEED, speedPercent, uid, displayJointAngle } from "../document.js";
+import { api, degrees, download } from "../utils.js";
 import LinearXYFields from "../LinearXYFields.jsx";
 
 export default function SequencePanel({
   doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, addLinearXY, demo, reorder, buildPlan,
+  hardware, setHardware, active, recording, startMatches, startSource, executePlan, message,
 }) {
   return (
     <>
@@ -28,7 +29,7 @@ export default function SequencePanel({
         >
           ＋ Wait
         </button>
-        <button
+        {doc.tool === "gripper" && <button
           disabled={locked || doc.steps.length >= 60}
           onClick={() =>
             edit((d) => ({
@@ -46,10 +47,12 @@ export default function SequencePanel({
           }
         >
           ＋ Gripper
-        </button>
+        </button>}
       </div>
       <button className="text-button linear-xy-example" disabled={locked || doc.steps.length > 58}
         onClick={() => addLinearXY(true)}>＋ Add XY out-and-back example</button>
+      {doc.tool === "wingman" && doc.steps.some(s => s.kind === "gripper") &&
+        <p className="error-text">Gripper actions require J7. Remove those steps before planning with Wingman.</p>}
       {!doc.steps.length ? (
         <div className="empty-sequence" title="Add a saved pose with ＋ to start building your sequence.">
           <span>⌁</span>
@@ -144,7 +147,7 @@ export default function SequencePanel({
                   <span>
                     {s.q
                       .slice(0, 3)
-                      .map((n) => `${degrees(n).toFixed(0)}°`)
+                      .map((n, joint) => `${degrees(displayJointAngle(n, joint, doc.tool)).toFixed(0)}°`)
                       .join(" / ")}
                   </span>
                 ) : (
@@ -213,7 +216,7 @@ export default function SequencePanel({
           MOTION SPEED <b>{speedPercent(doc.speed).toFixed(2).replace(/\.?0+$/, "")}%</b>
         </div>
         <input
-          title={`${degrees(0.25 * doc.speed).toFixed(1)}°/s arm · ${(10 * Math.min(doc.speed, 1) * Math.max(1, doc.speed / 10)).toFixed(1)} mm/s gripper · continuous jerk`}
+          title={`${degrees(0.25 * doc.speed).toFixed(1)}°/s arm${doc.tool === "gripper" ? ` · ${(10 * Math.min(doc.speed, 1) * Math.max(1, doc.speed / 10)).toFixed(1)} mm/s gripper` : ""} · continuous jerk`}
           aria-label="Motion speed"
           type="range"
           min=".05"
@@ -244,6 +247,52 @@ export default function SequencePanel({
       >
         {busy ? "Planning…" : "◇ Plan sequence"}
         <span>↗</span>
+      </button>
+      {!recording && <div className="planning-note">
+        <p title="Plan from the captured pose, preview it, then execute. The arm holds its final pose until stopped.">
+          Stop or loss of contact disables torque; support the arm if it may fall.
+        </p>
+      </div>}
+      {plan && !active && hardware.actual && (
+        <div className="planning-note">
+          <p>{plan.simulation_only
+            ? "Simulation-only plan. Apply recorded limits and plan from the live robot before executing."
+            : startMatches
+            ? "Robot position matches this plan’s start."
+            : "Robot position differs from this plan’s start. Replan from the live robot before executing."}</p>
+          {(plan.simulation_only || !startMatches) && <button disabled={locked || startSource !== "live"} onClick={() =>
+            buildPlan()}>
+            Replan from live pose
+          </button>}
+        </div>
+      )}
+      <button
+        className="primary full"
+        disabled={
+          !plan ||
+          plan.simulation_only ||
+          !startMatches ||
+          locked ||
+          !online ||
+          !hardware.allowed ||
+          !hardware.calibrated ||
+          hardware.phase !== "ready"
+        }
+        title="Double-click to execute on Rebot"
+        onDoubleClick={executePlan}
+      >
+        Physically Execute ↗
+      </button>
+      <button
+        className="danger full"
+        disabled={hardware.phase === "disconnected" || recording}
+        onClick={() =>
+          api("stop", {})
+            .then(setHardware)
+            .catch((e) => message(e.message, true))
+        }
+      >
+        ■ Stop & disable torque
       </button>
       {plan && (
         <>

@@ -1,0 +1,63 @@
+{
+  "design": "Rebot retained-connector to WINGMAN v2",
+  "units": "mm",
+  "status": "PLA fit-check prototype; no load rating",
+  "files": {
+    "README.md": {
+      "bytes": 7772,
+      "sha256": "d4a56e932ca0ad2badb2b739f274d708b3c8f1b49ca59906bf0a5c61cd692570"
+    },
+    "adapter_preview.png": {
+      "bytes": 240485,
+      "sha256": "78c079aaf6d0a148d3e5589b3dcd435e3d882d26697ecbde84baa8caeef7e05e"
+    },
+    "assembly_preview.png": {
+      "bytes": 227954,
+      "sha256": "4b6ac870598f36e622b3ca7a54287c547edaf935f6ac68ee5eed3bed9cba6e97"
+    },
+    "bill_of_materials.csv": {
+      "bytes": 2024,
+      "sha256": "ead6bcde6dc674c69cc5a80e661b7443596ccb56f4323a5b8069b2df8e96d2c4"
+    },
+    "build_adapter.py": {
+      "bytes": 6380,
+      "sha256": "095f4885d12b4503f4f71e3cf1260626bd010b9f4b3f23ab4a508e8c025307f7"
+    },
+    "connector_fit_check.json": {
+      "bytes": 5374,
+      "sha256": "61ffca6d164fb9e5341ceee2b15d536c49f7b42f51db749bb82ebfe2695d4831"
+    },
+    "connector_fit_test.step": {
+      "bytes": 251167,
+      "sha256": "0cec17ea71df81a050a535e29910f3f7b901df5aa5f55bc8fa72cd9ed50d5fbd"
+    },
+    "connector_fit_test.stl": {
+      "bytes": 311584,
+      "sha256": "64c670066c8ad9946454495dd4beaaca923066a171c57bd22d7f588f5a448251"
+    },
+    "dimensions.svg": {
+      "bytes": 3877,
+      "sha256": "08ad95edd5e0d62b47d81fd0e99f14a95d45a482cb6a8aba00b12cb71b3c0c0f"
+    },
+    "parameters.json": {
+      "bytes": 1468,
+      "sha256": "29f21dded909e6c8defbdd6d0ade959c75a64e9e8bcecd36a24e0debaf951377"
+    },
+    "rebot_wingman_adapter_v2_PROTOTYPE.step": {
+      "bytes": 543726,
+      "sha256": "42acd15876bcbc6624df876bb8f6319125c721e33bd2884f227f57f58a092b7a"
+    },
+    "rebot_wingman_adapter_v2_PROTOTYPE.stl": {
+      "bytes": 1706084,
+      "sha256": "e189866ac57fde74f61f047b62fd42d0f66e0c2d71d043b0fb4b79e9c3b6d4c8"
+    },
+    "validation.json": {
+      "bytes": 1792,
+      "sha256": "020ba1645d713bb5d929fadc3c7c663f34360b8257e2feadf8e286221e6865c6"
+    },
+    "wingman_fit_check.json": {
+      "bytes": 9325,
+      "sha256": "607d87ac0442315a928b2790215935590aac7f6dd378250a4c03915208f8f560"
+    }
+  }
+}

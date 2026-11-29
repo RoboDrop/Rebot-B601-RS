@@ -13,8 +13,8 @@ class PlanningTests(unittest.TestCase):
     def test_official_model_fk_and_nominal_pose(self):
         self.assertIsNone(self.model.collision(HOME))
         np.testing.assert_allclose(
-            # Folded J3 datum after the operator-authorized bumper-pad removal.
-            self.model.tcp(HOME), [0.38027356712642896, 0.000001804827342002436, 0.6380677897293788], atol=1e-7
+            # Measured angle-only home alignment; independently checked in Three.
+            self.model.tcp(HOME), [0.4113905344070474, 0.00000170309767617122, 0.6103727214882496], atol=1e-7
         )
 
     def test_closed_fingers_and_factory_fold_are_valid_but_penetration_is_checked(self):

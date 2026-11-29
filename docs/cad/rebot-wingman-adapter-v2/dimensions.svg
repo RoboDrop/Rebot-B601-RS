@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1100" viewBox="0 0 1500 1100">
+<rect width="1500" height="1100" fill="#f6f8fa"/>
+<style>text{font-family:Arial,sans-serif;fill:#1c2a39}.outline{fill:#ffe1bc;stroke:#ac632d;stroke-width:2}.hole{fill:#f6f8fa;stroke:#526b7e;stroke-width:2}.hidden{fill:none;stroke:#69869b;stroke-width:2;stroke-dasharray:7 5}.dim{stroke:#526b7e;stroke-width:1.5;fill:none}</style>
+<text x="50" y="55" font-size="34">V2 dimension reference — millimeters</text>
+<text x="50" y="92" font-size="21">Print at 100% scale. Model-derived dimensions; verify on the actual arm.</text>
+<circle cx="300" cy="335" r="185" class="outline"/>
+<path d="M95,335L505,335" class="hidden"/>
+<path d="M300,130L300,540" class="hidden"/>
+<text x="145" y="585" font-size="26">WINGMAN face</text>
+<circle cx="850" cy="335" r="185" class="outline"/>
+<path d="M645,335L1055,335" class="hidden"/>
+<path d="M850,130L850,540" class="hidden"/>
+<text x="695" y="585" font-size="26">Connector face / rear</text>
+<circle cx="300" cy="335" r="125" class="hidden"/>
+<circle cx="300" cy="335" r="79.75" class="hole"/>
+<circle cx="300" cy="335" r="35" class="hole"/>
+<circle cx="388.3883476483185" cy="246.61165235168158" r="16.5" class="hole"/>
+<circle cx="211.61165235168158" cy="246.61165235168156" r="16.5" class="hole"/>
+<circle cx="211.61165235168153" cy="423.3883476483184" r="16.5" class="hole"/>
+<circle cx="388.3883476483184" cy="423.3883476483185" r="16.5" class="hole"/>
+<circle cx="300" cy="460" r="15.75" class="hole"/>
+<circle cx="850" cy="335" r="142.0" class="outline"/>
+<circle cx="850" cy="335" r="90.5" class="hole"/>
+<circle cx="850" cy="335" r="83.0" class="hidden"/>
+<path d="M857.5,260.0L857.5,245.0L842.5,245.0L842.5,260.0Z" class="hidden"/>
+<path d="M842.5,410.0L842.5,425.0L857.5,425.0L857.5,410.0Z" class="hidden"/>
+<path d="M925.0,350.25L940.0,350.25L940.0,319.75L925.0,319.75Z" class="hidden"/>
+<path d="M757.5,335.0L700.0,335.0" class="dim"/>
+<path d="M896.25,254.8926501499394L925.0,205.0961894323342" class="dim"/>
+<path d="M896.25,415.1073498500606L925.0,464.9038105676658" class="dim"/>
+<text x="1100" y="180" font-size="22">Overall Ø74</text>
+<text x="1100" y="223" font-size="22">Height 22.2</text>
+<text x="1100" y="266" font-size="22">Barrel Ø56.8</text>
+<text x="1100" y="325" font-size="19">Rear datum: z = 0</text>
+<text x="1100" y="360" font-size="19">Installed: z = −0.2</text>
+<text x="50" y="650" font-size="25">WINGMAN interface</text>
+<text x="50" y="690" font-size="20">4 × Ø6.6 on Ø50 PCD; angles 45°, 135°, 225°, 315°</text>
+<text x="50" y="724" font-size="20">Pilot Ø31.9 × 2.8 deep; 0.5 entry chamfer</text>
+<text x="50" y="758" font-size="20">Index pocket Ø6.3 × 4.5 deep at (0, −25)</text>
+<text x="50" y="792" font-size="20">Side nut slots: 10.4 wide; z = 8.6 to 14.2</text>
+<text x="50" y="826" font-size="20">Flange underside: z = 7.2; WINGMAN face: z = 22.2</text>
+<text x="780" y="650" font-size="25">Retained connector interface</text>
+<text x="780" y="690" font-size="20">Socket Ø33.2 × 6.2 deep; central opening Ø14</text>
+<text x="780" y="724" font-size="20">Keys: 3.0 wide at ±Y; 6.1 wide at +X; outer R18</text>
+<text x="780" y="758" font-size="20">Mouth relief: Ø36.2 × 1.0 deep</text>
+<text x="780" y="792" font-size="20">3 × radial Ø3.5; angles 180°, 60°, 300°; z = 3.2</text>
+<text x="780" y="826" font-size="20">Rear-open head recess Ø6.4; bearing seat R21.9</text>
+<path d="M50,880L1450,880" class="dim"/>
+<text x="50" y="925" font-size="22">Fit-test piece: Ø56.8 × 9.0, with the same connector interface.</text>
+<text x="50" y="967" font-size="19">Drawing views are aligned to the local CAD axes; rear view is shown without mirroring.</text>
+<text x="50" y="1008" font-size="20">PLA fit-check prototype. No payload or tightening-torque rating established.</text>
+</svg>

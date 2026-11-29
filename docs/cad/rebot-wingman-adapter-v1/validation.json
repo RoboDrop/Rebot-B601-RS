@@ -1,0 +1,80 @@
+{
+  "status": "GEOMETRY CHECKED; PHYSICAL FIT AND STRENGTH UNVERIFIED",
+  "units": "mm",
+  "models": [
+    {
+      "name": "rebot_wingman_adapter_v1_PROTOTYPE",
+      "cad_valid": true,
+      "solids": 1,
+      "closed_manifold_mesh": true,
+      "triangles": 26694,
+      "volume_mm3": 52184.7313201326,
+      "pla_mass_g_at_1_24_g_cm3_solid": 64.70906683696442,
+      "bounds_mm": [
+        [
+          -37.0,
+          -36.9926872253418,
+          0.0
+        ],
+        [
+          37.0,
+          36.9926872253418,
+          16.0
+        ]
+      ],
+      "sha256_stl": "2127826953bd027ec99d0e331a6ac05bb9dd903091c570419c20998877b6ae2a"
+    },
+    {
+      "name": "fit_coupon_RS00_wrist",
+      "cad_valid": true,
+      "solids": 1,
+      "closed_manifold_mesh": true,
+      "triangles": 5080,
+      "volume_mm3": 2961.390898979884,
+      "pla_mass_g_at_1_24_g_cm3_solid": 3.6721247147350558,
+      "bounds_mm": [
+        [
+          -17.0,
+          -16.996639251708984,
+          0.0
+        ],
+        [
+          17.0,
+          16.996639251708984,
+          4.0
+        ]
+      ],
+      "sha256_stl": "64d7412b4480a581e2c26956df84bf58e145dc0f62f2899d03d7263292012ebd"
+    },
+    {
+      "name": "fit_coupon_WINGMAN",
+      "cad_valid": true,
+      "solids": 1,
+      "closed_manifold_mesh": true,
+      "triangles": 5388,
+      "volume_mm3": 16336.070002962184,
+      "pla_mass_g_at_1_24_g_cm3_solid": 20.256726803673107,
+      "bounds_mm": [
+        [
+          -32.5,
+          -32.49357604980469,
+          0.0
+        ],
+        [
+          32.5,
+          32.49357604980469,
+          6.0
+        ]
+      ],
+      "sha256_stl": "2877f996158950e634c8f8bb3019428775893de17e86fe92ccc66f7bf8619aeb"
+    }
+  ],
+  "nominal_M3_thread_engagement_mm": 3.5,
+  "nominal_M6_tip_z_mm": 1.9000000000000004,
+  "wrist_screw_head_top_z_mm": 7.5,
+  "wingman_pilot_bottom_z_mm": 13.5,
+  "mesh_linear_deflection_mm": 0.03,
+  "mesh_angular_deflection_radians": 0.08,
+  "payload_rating": null,
+  "structural_analysis_or_load_test_performed": false
+}

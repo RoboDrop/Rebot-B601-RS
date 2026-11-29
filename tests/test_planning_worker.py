@@ -72,6 +72,26 @@ class PlanningWorkerTests(unittest.TestCase):
         following = self.worker.plan(self.payload, self.payload["start"], timeout=5)
         self.assertNotEqual(first["worker_pid"], following["worker_pid"])
 
+    def test_real_worker_receives_changed_joint_limits_and_invalidates_its_cache(self):
+        from rebot_planner.model import active_limits, configure_limits
+        before = active_limits()
+        worker = PlanningWorker()
+        try:
+            extended = active_limits()
+            extended['lower'][0] = -3.
+            configure_limits(extended)
+            q = list(self.payload['start'])
+            q[0] = -2.8
+            payload = {**self.payload, 'start': q}
+            plan = worker.plan(payload, q, timeout=15)
+            self.assertEqual(plan['start'], q)
+            configure_limits(before)
+            with self.assertRaisesRegex(ValueError, 'joint limits'):
+                worker.plan(payload, q, timeout=15)
+        finally:
+            worker.close()
+            configure_limits(before)
+
     def test_crash_and_cancel_are_bounded_and_do_not_retain_a_job(self):
         self.worker.plan(self.payload, self.payload["start"], timeout=5)
         with self.assertRaisesRegex(RuntimeError, "disconnected|exited"):

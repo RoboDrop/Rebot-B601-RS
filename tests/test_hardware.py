@@ -1,6 +1,7 @@
 import json
 import plistlib
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -228,129 +229,6 @@ class HardwareTests(unittest.TestCase):
             self.assertEqual(set(c[1] for c in hw.controller.calls if c[0] == "disable"), set(range(7)))
             self.assertTrue(all(not m.enabled for m in hw.motors))
 
-
-    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    def test_loaded_j3_has_position_support_from_enable_through_startup(self):
-        # Illustrative overdamped load, not a validated physical arm model.
-        # The old zero-stiffness ramp lets this 0.15 N.m load cross J3's
-        # existing 2 mrad feedback allowance before the trajectory starts.
-        class LoadedMotor(FakeMotor):
-            def __init__(self, index, owner):
-                super().__init__(index, owner)
-                self.command = (self.pos, 0, 0, 0, 0)
-                self.updated = time.monotonic()
-
-            def get_state(self):
-                now = time.monotonic()
-                remaining = now - self.updated
-                self.updated = now
-                if self.enabled and self.index == 2:
-                    target, _, kp, kd, _ = self.command
-                    while remaining > 0:
-                        dt = min(remaining, .001)
-                        self.pos += dt * (kp * (target - self.pos) - .15) / max(kd, 1)
-                        remaining -= dt
-                return super().get_state()
-
-            def send_mit(self, *command):
-                self.get_state()
-                self.command = command
-                self.owner.calls.append(("command", self.index, *command))
-                if self.index != 2:
-                    self.pos = command[0]
-
-        hw = self.make()
-        hw.connect()
-        motor = LoadedMotor(2, hw.controller)
-        motor.reporting = True
-        hw.motors[2] = hw.controller.motors[2] = motor
-        hw.config["model_offset"][2] = -.010950909636449069
-        motor.pos = .0003834952076431364
-        start = list(HOME)
-        start[2] = float(LOWER[2])
-        plan = {**self.plan(), "start": start,
-                "frames": [{"t": 0, "q": start}, {"t": .05, "q": start}]}
-        hw.execute(plan)
-        deadline = time.monotonic() + 3
-        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
-            hw.heartbeat(hw.lease)
-            time.sleep(.01)
-        self.assertEqual(hw.phase, "holding", hw.error)
-        rows = hw.motion_trace()["samples"]
-        self.assertTrue(rows)
-        self.assertTrue(all(row["actual_position"][2] >= LOWER[2] - .002 for row in rows))
-        for joint in range(7):
-            calls = [c for c in hw.controller.calls if c[1] == joint]
-            enabled = next(i for i, c in enumerate(calls) if c[0] == "enable")
-            command = calls[enabled - 1]
-            self.assertEqual(command[0], "command")
-            self.assertEqual(command[3:], (0., hw.config["kp"][joint], hw.config["kd"][joint], 0.))
-        hw.stop()
-        hw.worker.join(1)
-
-
-    def test_start_alignment_collision_stop_and_new_drift_prevent_enable(self):
-        for failure in ("collision", "stop", "drift"):
-            with self.subTest(failure=failure):
-                hw = self.make()
-                hw.connect()
-                hw.motors[0].pos = .02
-                checked = []
-
-                class AlignmentMonitor(ClearMonitor):
-                    def initial(self, q, check_abort):
-                        check_abort()
-                        checked.append(list(q))
-                        if .009 < q[0] < .011:
-                            if failure == "collision":
-                                raise CollisionMonitorError("Startup path collision", q)
-                            if failure == "stop":
-                                hw.stop()
-                            if failure == "drift":
-                                hw.motors[0].pos += .002
-
-                with patch("rebot_planner.hardware.CollisionMonitor", AlignmentMonitor):
-                    hw.execute(self.plan())
-                    hw.worker.join(2)
-                self.assertFalse(hw.worker.is_alive())
-                self.assertTrue(any(.009 < q[0] < .011 for q in checked))
-                self.assertFalse(any(c[0] in ("command", "enable") for c in hw.controller.calls))
-                self.assertEqual({c[1] for c in hw.controller.calls if c[0] == "disable"}, set(range(7)))
-                if failure == "drift":
-                    self.assertIn("Arm moved during startup checks", hw.error)
-
-
-    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    def test_stop_during_preload_prevents_enable(self):
-        hw = self.make()
-        hw.connect()
-        send = hw.motors[0].send_mit
-        def preload(*args):
-            send(*args)
-            hw.stop()
-        hw.motors[0].send_mit = preload
-        hw.execute(self.plan())
-        hw.worker.join(2)
-        self.assertFalse(hw.worker.is_alive())
-        self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
-        self.assertEqual({c[1] for c in hw.controller.calls if c[0] == "disable"}, set(range(7)))
-
-
-    def test_reported_j3_fault_still_rejects_motion_without_changing_calibration(self):
-        hw = self.make()
-        hw.connect()
-        hw.config["model_offset"][2] = -.010950909636449069
-        hw.motors[2].pos = -.012101395230174065 - hw.config["model_offset"][2]
-        state = hw.read()
-        self.assertAlmostEqual(state["measured"][2], -.012101395230174065)
-        self.assertIn("J3 is -0.01210", state["pose_warning"])
-        with self.assertRaisesRegex(ValueError, "J3 is -0.01210"):
-            hw.execute(self.plan())
-        self.assertEqual(hw.controller.calls, [])
-        self.assertTrue(hw.config["calibration_verified"])
-        self.assertEqual(hw.config["model_offset"][2], -.010950909636449069)
-
-
     def test_diagnostics_read_only_and_unavailable_fields(self):
         hw = self.make()
         hw.connect()
@@ -368,34 +246,6 @@ class HardwareTests(unittest.TestCase):
         hw.phase = "running"
         with self.assertRaisesRegex(ValueError, "idle"):
             hw.diagnostics()
-
-    def test_joint3_zero_disarms_persistently_and_does_not_enable(self):
-        hw = self.make()
-        hw.connect()
-        hw.motors[2].pos = -.00997
-        motor = hw.motors[2]
-        motor.robstride_get_param_u8 = lambda *a, **k: 1
-        def zero():
-            hw.controller.calls.append(("zero", 2))
-            motor.pos = 0
-        motor.set_zero_position = zero
-        with patch("rebot_planner.hardware.ROOT", Path(self.temp.name)), patch("rebot_planner.hardware.time.sleep"):
-            result = hw.zero_joint3_reference(-.00997)
-        self.assertTrue(result["zero_verified"])
-        self.assertAlmostEqual(result["coordinate_shift_rad"], -.00997)
-        self.assertEqual(hw.controller.calls, [("zero", 2)])
-        self.assertFalse(hw.config["calibration_verified"])
-        self.assertFalse(json.loads(self.path.read_text())["calibration_verified"])
-        self.assertTrue((Path(result["backup_directory"])/"before.json").exists())
-
-    def test_joint3_zero_rejects_unexpected_pose_without_writes(self):
-        hw = self.make()
-        hw.connect()
-        with patch("rebot_planner.hardware.time.sleep"):
-            with self.assertRaisesRegex(ValueError, "differs"):
-                hw.zero_joint3_reference(-.00997)
-        self.assertEqual(hw.controller.calls, [])
-        self.assertTrue(hw.config["calibration_verified"])
 
     def test_connect_restores_reporting_after_motor_power_cycle(self):
         hw = self.make()
@@ -481,6 +331,124 @@ class HardwareTests(unittest.TestCase):
         self.assertAlmostEqual(next_control_tick(10, 10.087, 0.02), 10.10)
         with self.assertRaisesRegex(RuntimeError, "overrun"):
             next_control_tick(10, 10.151, 0.02)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_loaded_j3_has_position_support_from_enable_through_startup(self):
+        # Illustrative overdamped load, not a validated physical arm model.
+        # The old zero-stiffness ramp lets this 0.15 N.m load cross J3's
+        # existing 2 mrad feedback allowance before the trajectory starts.
+        class LoadedMotor(FakeMotor):
+            def __init__(self, index, owner):
+                super().__init__(index, owner)
+                self.command = (self.pos, 0, 0, 0, 0)
+                self.updated = time.monotonic()
+
+            def get_state(self):
+                now = time.monotonic()
+                remaining = now - self.updated
+                self.updated = now
+                if self.enabled and self.index == 2:
+                    target, _, kp, kd, _ = self.command
+                    while remaining > 0:
+                        dt = min(remaining, .001)
+                        self.pos += dt * (kp * (target - self.pos) - .15) / max(kd, 1)
+                        remaining -= dt
+                return super().get_state()
+
+            def send_mit(self, *command):
+                self.get_state()
+                self.command = command
+                self.owner.calls.append(("command", self.index, *command))
+                if self.index != 2:
+                    self.pos = command[0]
+
+        hw = self.make()
+        hw.connect()
+        motor = LoadedMotor(2, hw.controller)
+        motor.reporting = True
+        hw.motors[2] = hw.controller.motors[2] = motor
+        hw.config["model_offset"][2] = -.010950909636449069
+        motor.pos = .0003834952076431364
+        start = list(HOME)
+        start[2] = float(LOWER[2])
+        plan = {**self.plan(), "start": start,
+                "frames": [{"t": 0, "q": start}, {"t": .05, "q": start}]}
+        hw.execute(plan)
+        deadline = time.monotonic() + 3
+        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(.01)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        rows = hw.motion_trace()["samples"]
+        self.assertTrue(rows)
+        self.assertTrue(all(row["actual_position"][2] >= LOWER[2] - .002 for row in rows))
+        for joint in range(7):
+            calls = [c for c in hw.controller.calls if c[1] == joint]
+            enabled = next(i for i, c in enumerate(calls) if c[0] == "enable")
+            command = calls[enabled - 1]
+            self.assertEqual(command[0], "command")
+            self.assertEqual(command[3:], (0., hw.config["kp"][joint], hw.config["kd"][joint], 0.))
+        hw.stop()
+        hw.worker.join(1)
+
+    def test_start_alignment_collision_stop_and_new_drift_prevent_enable(self):
+        for failure in ("collision", "stop", "drift"):
+            with self.subTest(failure=failure):
+                hw = self.make()
+                hw.connect()
+                hw.motors[0].pos = .02
+                checked = []
+
+                class AlignmentMonitor(ClearMonitor):
+                    def initial(self, q, check_abort):
+                        check_abort()
+                        checked.append(list(q))
+                        if .009 < q[0] < .011:
+                            if failure == "collision":
+                                raise CollisionMonitorError("Startup path collision", q)
+                            if failure == "stop":
+                                hw.stop()
+                            if failure == "drift":
+                                hw.motors[0].pos += .002
+
+                with patch("rebot_planner.hardware.CollisionMonitor", AlignmentMonitor):
+                    hw.execute(self.plan())
+                    hw.worker.join(2)
+                self.assertFalse(hw.worker.is_alive())
+                self.assertTrue(any(.009 < q[0] < .011 for q in checked))
+                self.assertFalse(any(c[0] in ("command", "enable") for c in hw.controller.calls))
+                self.assertEqual({c[1] for c in hw.controller.calls if c[0] == "disable"}, set(range(7)))
+                if failure == "drift":
+                    self.assertIn("Arm moved during startup checks", hw.error)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_stop_during_preload_prevents_enable(self):
+        hw = self.make()
+        hw.connect()
+        send = hw.motors[0].send_mit
+        def preload(*args):
+            send(*args)
+            hw.stop()
+        hw.motors[0].send_mit = preload
+        hw.execute(self.plan())
+        hw.worker.join(2)
+        self.assertFalse(hw.worker.is_alive())
+        self.assertFalse(any(c[0] == "enable" for c in hw.controller.calls))
+        self.assertEqual({c[1] for c in hw.controller.calls if c[0] == "disable"}, set(range(7)))
+
+    def test_reported_j3_fault_still_rejects_motion_without_changing_calibration(self):
+        hw = self.make()
+        hw.connect()
+        hw.config["model_offset"][2] = -.010950909636449069
+        hw.motors[2].pos = -.012101395230174065 - hw.config["model_offset"][2]
+        state = hw.read()
+        self.assertAlmostEqual(state["measured"][2], -.012101395230174065)
+        self.assertIn("J3 is -0.01210", state["pose_warning"])
+        with self.assertRaisesRegex(ValueError, "J3 is -0.01210"):
+            hw.execute(self.plan())
+        self.assertEqual(hw.controller.calls, [])
+        self.assertTrue(hw.config["calibration_verified"])
+        self.assertEqual(hw.config["model_offset"][2], -.010950909636449069)
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
     def test_generated_plan_sends_velocity_and_holds_gains_during_alignment_dwell_and_hold(self):
@@ -821,6 +789,45 @@ class HardwareTests(unittest.TestCase):
         hw.disconnect()
         self.assertEqual(hw.phase, "disconnected")
         self.assertIsNone(hw.controller)
+
+    def test_disconnect_finishes_after_timeout_without_repeating_disable(self):
+        hw = self.make()
+        hw.connect()
+        controller = hw.controller
+        release = threading.Event()
+        entered = threading.Event()
+        original = hw.motors[0].disable
+
+        def slow_disable():
+            entered.set()
+            release.wait(15)
+            original()
+            raise RuntimeError("adapter unavailable")
+
+        hw.motors[0].disable = slow_disable
+        try:
+            state = hw.disconnect()
+            self.assertTrue(entered.is_set())
+            self.assertEqual(state["phase"], "stopping")
+            pending = hw.disconnect_worker
+            hw.stop()
+            self.assertIs(hw.disconnect_worker, pending)
+            with self.assertRaisesRegex(ValueError, "Disconnect is still finishing"):
+                hw.connect()
+            self.assertIs(hw.controller, controller)
+        finally:
+            release.set()
+            hw.disconnect_worker.join(2)
+        self.assertEqual(hw.phase, "disconnected")
+        self.assertIsNone(hw.controller)
+        self.assertIn("Disable failed:", hw.error)
+        self.assertEqual([c for c in controller.calls if c[0] == "disable"],
+                         [("disable", i) for i in range(7)])
+        hw.disconnect()
+        self.assertEqual(len(controller.calls), 7)
+        hw.connect()
+        self.assertEqual(hw.phase, "ready")
+        self.assertFalse(any(m.enabled for m in hw.motors))
 
     def test_idle_stale_feedback_prevents_capture(self):
         hw = self.make()

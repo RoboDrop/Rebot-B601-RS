@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultDocument,validateDocument,sample,HOME,MAX_SPEED,speedPercent,linearXYStep,linearXYExample} from '../web/src/document.js';
+import { HOME_REFERENCE, homePose, displayJointAngle, storedJointAngle, isReferenceHome } from '../web/src/document.js';
+
+test('measured home displays zero without rebasing stored poses or finger travel', () => {
+ const home=homePose('wingman');
+ assert.deepEqual(home,HOME_REFERENCE.q);
+ assert.notEqual(home,HOME_REFERENCE.q);
+ assert.ok(isReferenceHome(home,'wingman'));
+ home.slice(0,6).forEach((value,index)=>{
+  assert.equal(displayJointAngle(value,index,'wingman'),0);
+  assert.equal(storedJointAngle(0,index,'wingman'),value);
+  const saved=.3+index*.1;
+  assert.ok(Math.abs(storedJointAngle(displayJointAngle(saved,index,'wingman'),index,'wingman')-saved)<1e-12);
+ });
+ assert.equal(displayJointAngle(.025,6,'wingman'),.025);
+ assert.deepEqual(homePose('gripper'),HOME);
+ assert.equal(displayJointAngle(.2,2,'gripper'),.2);
+ const doc=defaultDocument();doc.tool='wingman';doc.q=home;
+ doc.poses.push({name:'Home / zero',q:[...home]});
+ const restored=validateDocument(JSON.parse(JSON.stringify(doc)));
+ assert.deepEqual(restored.q,home);assert.deepEqual(restored.poses.at(-1).q,home);
+});
 
 test('project round trip preserves poses and sequence actions',()=>{
  const d=defaultDocument();d.steps=[{name:'Move',kind:'move',q:HOME},{name:'Wait',kind:'wait',seconds:1},{name:'Grip',kind:'gripper',opening:.02}];
@@ -15,7 +36,7 @@ test('expanded speed and ramp settings round trip and old projects default ramps
  for(const ramp of [0,1.01,NaN,null]) assert.throws(()=>validateDocument({...d,ramp}));
 });
 test('invalid bounds, nonfinite joints, models, and scene geometry are rejected',()=>{
- for(const mutate of [d=>d.q[0]=8,d=>d.q[2]=NaN,d=>d.model='PF400',d=>d.steps=[{kind:'wait',name:'bad',seconds:-1}],d=>d.obstacles=[{name:'bad',size:[0,1,1],center:[0,0,0]}]]){
+ for(const mutate of [d=>d.q[0]=100,d=>d.q[2]=NaN,d=>d.model='PF400',d=>d.steps=[{kind:'wait',name:'bad',seconds:-1}],d=>d.obstacles=[{name:'bad',size:[0,1,1],center:[0,0,0]}]]){
   const d=defaultDocument();mutate(d);assert.throws(()=>validateDocument(d));
  }
 });
@@ -93,6 +114,21 @@ test('linear XY import rejects invalid displacement data without discarding zero
 });
 
 
+test('recorded limits update shared controls without dropping older saved poses', async()=>{
+ const {LOW,HIGH,setJointLimits}=await import('../web/src/document.js');
+ const before={lower:[...LOW],upper:[...HIGH]};
+ const d=defaultDocument();d.poses.push({name:'Old endpoint',q:[...HIGH]});
+ try {
+  const limits={lower:[...LOW],upper:[...HIGH]};limits.upper[0]=1;
+  setJointLimits(limits);
+  assert.equal(HIGH[0],1);
+  assert.equal(validateDocument(d).poses.at(-1).q[0],before.upper[0]);
+  assert.throws(()=>setJointLimits({lower:[0],upper:[1]}));
+  assert.throws(()=>setJointLimits({lower:[...LOW],upper:LOW}));
+ } finally {setJointLimits(before);}
+});
+
+
 test('optional step speed survives history and export without changing inherited steps', async()=>{
  const {createHistory}=await import('../web/src/history.js');
  const d=defaultDocument();d.speed=57.25;
@@ -108,4 +144,15 @@ test('optional step speed survives history and export without changing inherited
  for(const speed of [null,true,'20',0,60.01,NaN])
   assert.throws(()=>validateDocument({...d,steps:[{...d.steps[0],speed}]}));
  for(const i of [2,3]) assert.throws(()=>validateDocument({...d,steps:[{...d.steps[i],speed:20}]}));
+});
+
+test("tool selection round trips and legacy projects retain the gripper", () => {
+  const original = defaultDocument();
+  const wingman = validateDocument({ ...original, tool: "wingman" });
+  assert.equal(wingman.tool, "wingman");
+  assert.deepEqual(wingman.q, original.q); // Preserve future gripper poses.
+  const legacy = { ...original };
+  delete legacy.tool;
+  assert.equal(validateDocument(legacy).tool, "gripper");
+  assert.throws(() => validateDocument({ ...original, tool: "unknown" }));
 });

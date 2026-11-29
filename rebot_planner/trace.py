@@ -31,15 +31,19 @@ class MotionTrace:
         self.lock = threading.Lock()
         # Five-minute plan + <=15 s worst permitted startup alignment + settling.
         self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20) * control_hz) + 1
+        self.motor_count = 6 if plan.get("tool", "gripper") == "wingman" else 7
+        model_fields = {"desired_position", "desired_velocity", "actual_position", "actual_velocity", "tracking_error"}
+        fields = {key: (dtype, ((self.motor_count, *shape[1:]) if shape and shape[0] == 7 and key not in model_fields else shape))
+                  for key, (dtype, shape) in _FIELDS.items()}
         self.columns = {key: np.empty((self.capacity, *shape), dtype=dtype)
-                        for key, (dtype, shape) in _FIELDS.items()}
+                        for key, (dtype, shape) in fields.items()}
         self.present = {key: np.zeros(self.capacity, dtype=bool) for key in _FIELDS}
         self.nulls = {key: np.zeros((self.capacity, *shape), dtype=bool)
-                      for key, (dtype, shape) in _FIELDS.items()}
+                      for key, (dtype, shape) in fields.items()}
         self.total = 0
         self.legacy_ramp_seconds = 0.
         self.metadata = {
-            "schema": 2,
+            "schema": 2, "tool": plan.get("tool", "gripper"), "motor_count": self.motor_count,
             "storage_note": "Bounded preallocated numeric columns; row reconstruction and serialization only on export. No retained per-tick Python container graph; automatic garbage collection remains enabled.",
             "joint_profile": deepcopy(PROFILE),
             "plan_id": plan.get("id"), "speed": plan.get("speed"),
@@ -56,7 +60,7 @@ class MotionTrace:
             # the sampler and identify phases. Do not copy all preview frames
             # or serialize/hash anything in the continuation's motor loop.
             "plan": {key: plan[key] for key in ("id", "start", "duration", "interpolation", "pieces", "segments",
-                                               "speed", "ramp", "limits", "tool_offset", "obstacles") if key in plan},
+                                               "speed", "ramp", "limits", "tool", "tool_offset", "obstacles") if key in plan},
         }
 
     def append(self, row, *, timing_origin=None, clock=None):

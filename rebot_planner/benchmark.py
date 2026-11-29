@@ -15,7 +15,7 @@ from .planning import plan_sequence, sample_plan_derivatives
 
 
 def sweep(payload, speeds=(0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10), ramp=1):
-    model = RobotModel(payload.get("obstacles", []))
+    model = RobotModel(payload.get("obstacles", []), tool=payload.get("tool", "gripper"))
     results = []
     for speed in speeds:
         limits = motion_limits(speed, ramp)
@@ -48,7 +48,7 @@ def sweep(payload, speeds=(0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10), ramp=1):
         })
     return {"kind": "offline_reference_validation", "physical_motion_tested": False,
             "description": "CAD-checked speed sweep; analytic and sampled velocity/acceleration/jerk limits and stop continuity. Does not model servo tracking, payload, or vibration.",
-            "start": payload["start"], "steps": payload["steps"],
+            "tool": payload.get("tool", "gripper"), "start": payload["start"], "steps": payload["steps"],
             "obstacles": payload.get("obstacles", []), "results": results}
 
 
@@ -61,7 +61,7 @@ def main():
     args = parser.parse_args()
     if args.project:
         project = json.loads(args.project.read_text())
-        payload = {"start": project["q"], "steps": project["steps"],
+        payload = {"tool": project.get("tool", "gripper"), "start": project["q"], "steps": project["steps"],
                    "obstacles": project.get("obstacles", [])}
     else:
         a, b = list(HOME), list(HOME)

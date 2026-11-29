@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-28",
+  "authorization": "Operator requested setting the measured pose as the simulated model home/zero. Hardware encoders are not zeroed.",
+  "status": "Provisional angle-only fit: all retained height measurements match; J4/J2 motor contact remains unresolved.",
+  "reference_q_rad": [
+    -0.05833687772974372,
+    -0.009076053800527006,
+    -0.010098697894136421,
+    0.0008436493517365307,
+    -0.012962136359419674,
+    -2.670624751597643,
+    0.0
+  ],
+  "tool": "wingman",
+  "coordinate_policy": "Stored poses and hardware mappings retain existing coordinates; displayed arm angles are relative to this measured home.",
+  "measurements": {
+    "J4_center_above_base_plate_inches": 8.25,
+    "left_bracket_point_inches": 10.25,
+    "right_bracket_point_inches_range": [
+      10.375,
+      10.4375
+    ],
+    "J4_end_cover_diameter_mm": 63,
+    "green_bumper_touches_J2": true,
+    "J4_motor_touches_J2_physically": true
+  },
+  "excluded_constraint": "touching table: withdrawn by operator",
+  "base_geometry_changed": false,
+  "previous_cad_joint_origins": {
+    "joint3": {
+      "rpy": [
+        0.0,
+        0.0,
+        -0.0100560849532485
+      ],
+      "encoder_reference_rad": -0.0100560849532485,
+      "cad_reference_rad": 0.0,
+      "basis": "Operator removed worn J3 bumper pad and authorized mechanical zero on 2026-11-26. New folded stop registered in preserved legacy model coordinates; inferred CAD alignment, not external metrology."
+    }
+  },
+  "effective_model_angle_corrections_deg": [
+    3.5906015142270467,
+    0.36891948159219723,
+    -1.4970463036267077,
+    0.0
+  ],
+  "fitted_heights_inches": [
+    8.250000000000002,
+    10.250000000000002,
+    10.404729408343991
+  ],
+  "unresolved_J4_J2_gap_mm": 2.2349777764910588,
+  "docked_tilt_deg": 0.7386773829999564,
+  "previous_profile_sha256": "525def6cf8c801d46988f574de39703d2f057d907905124ebccdf5b0c2b3f60a",
+  "docked_q_rad": [
+    0.7944555939175189,
+    1.399246990622487,
+    0.8809154299233342,
+    -0.9673199297103565,
+    -0.0010737856500782073,
+    -1.8327780663967133,
+    0.0
+  ]
+}

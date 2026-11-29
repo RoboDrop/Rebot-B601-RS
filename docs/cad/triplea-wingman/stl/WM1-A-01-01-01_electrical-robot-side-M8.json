@@ -1,0 +1,32 @@
+{
+  "source": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/docs/cad/triplea-wingman/source/8421/8421/8421.STEP",
+  "stl": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/docs/cad/triplea-wingman/stl/WM1-A-01-01-01_electrical-robot-side-M8.stl",
+  "units": "mm",
+  "transferred_roots": 1,
+  "triangles": 85669,
+  "bytes": 4283534,
+  "bounds_mm": [
+    [
+      -22.40545082092285,
+      -7.730915069580078,
+      -15.550000190734863
+    ],
+    [
+      3.5945491790771484,
+      13.869085311889648,
+      15.550000190734863
+    ]
+  ],
+  "size_mm": [
+    26.0,
+    21.600000381469727,
+    31.100000381469727
+  ],
+  "conversion": {
+    "engine": "OpenCascade/OCP 7.9.3.1.1",
+    "linear_deflection_mm": 0.05,
+    "angular_deflection_radians": 0.1,
+    "relative_deflection": false,
+    "coordinates": "preserved from source STEP"
+  }
+}

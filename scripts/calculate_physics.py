@@ -13,6 +13,11 @@ from rebot_planner.physics import ArmPhysics, PhysicsParameters
 from rebot_planner.planning import sample_plan_derivatives
 
 
+def require_gripper_inertials(tool):
+    if tool != "gripper":
+        raise ValueError("Wingman inertials are not measured; the gripper physics model cannot analyze this tool")
+
+
 def calculate(arm, q, velocity, acceleration):
     q = vector(q)
     mass, bias = arm.dynamics(q, velocity)
@@ -30,6 +35,7 @@ def calculate(arm, q, velocity, acceleration):
 
 
 def trajectory_summary(arm, plan, interval):
+    require_gripper_inertials(plan.get("tool", "gripper"))
     duration = float(plan["duration"])
     if not np.isfinite(duration) or not 0 < duration <= 600:
         raise ValueError("Trajectory duration must be between 0 and 600 seconds")
@@ -58,6 +64,7 @@ def main():
     source.add_argument("--q", type=float, nargs=7, help="J1–J6 radians, J7 finger travel in meters")
     source.add_argument("--project", type=Path, help="Use the editor pose in an exported project")
     source.add_argument("--trajectory", type=Path, help="Sample an exported trajectory's derivatives and effort")
+    parser.add_argument("--tool", choices=["gripper", "wingman"], default="gripper")
     parser.add_argument("--velocity", type=float, nargs=7, default=[0.] * 7)
     parser.add_argument("--acceleration", type=float, nargs=7, default=[0.] * 7)
     parser.add_argument("--payload-kg", type=float, default=0.)
@@ -66,12 +73,14 @@ def main():
     parser.add_argument("--output", type=Path, help="Write JSON; otherwise print it")
     args = parser.parse_args()
     try:
+        document = json.loads((args.project or args.trajectory).read_text()) if args.project or args.trajectory else {}
+        require_gripper_inertials(document.get("tool", args.tool))
         parameters = PhysicsParameters(payload_kg=args.payload_kg, payload_com_m=tuple(args.payload_com))
         arm = ArmPhysics(parameters)
         if args.trajectory:
-            result = trajectory_summary(arm, json.loads(args.trajectory.read_text()), args.interval)
+            result = trajectory_summary(arm, document, args.interval)
         else:
-            q = json.loads(args.project.read_text())["q"] if args.project else args.q or HOME
+            q = document["q"] if args.project else args.q or HOME
             result = calculate(arm, q, args.velocity, args.acceleration)
         report = {
             "physical_execution": False,

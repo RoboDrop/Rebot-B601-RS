@@ -3,11 +3,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { applyPose, solvePose, jointGuide, gripperPose } from "./poseInteraction.js";
 import URDFLoader from "urdf-loader";
-import { applyJointProfile } from "./jointProfile.js";
+import wingmanAssets from "../../public/robot/tools/wingman/manifest.json" with { type: "json" };
+import { applyJointProfile, applyJointLimits } from "./jointProfile.js";
 
 export default function Scene({
   q,
+  toolConfiguration = "gripper",
   measuredPose = false,
+  setupRevision,
   plan,
   obstacles,
   cameraView,
@@ -27,6 +30,8 @@ export default function Scene({
     props = useRef({ q, measuredPose, onReady, onTcp, onPoseChange, editable, cameraLocked, onEditStart, onEditEnd });
   props.current = { q, measuredPose, onReady, onTcp, onPoseChange, editable, cameraLocked, onEditStart, onEditEnd };
   useEffect(() => {
+    setSelection(null);
+    props.current.onReady(false);
     const host = mount.current,
       scene = new THREE.Scene();
     scene.background = new THREE.Color("#171c20");
@@ -38,9 +43,13 @@ export default function Scene({
     host.appendChild(renderer.domElement);
     const camera = new THREE.PerspectiveCamera(38, 1, 0.005, 20);
     camera.up.set(0, 0, 1);
-    camera.position.set(0.95, -1.15, 0.85);
+    if (sceneRef.current) {
+      camera.position.copy(sceneRef.current.camera.position);
+      camera.quaternion.copy(sceneRef.current.camera.quaternion);
+    } else camera.position.set(0.95, -1.15, 0.85);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0, 0.25);
+    if (sceneRef.current) controls.target.copy(sceneRef.current.controls.target);
+    else controls.target.set(0, 0, 0.25);
     controls.enableDamping = true;
     controls.minDistance = 0.25;
     controls.maxDistance = 4;
@@ -247,10 +256,13 @@ export default function Scene({
     }
     ctx.invalidate = invalidate;
     controls.addEventListener("change", invalidate);
-    const loader = new URDFLoader(new THREE.LoadingManager(invalidate));
+    const loadingManager = new THREE.LoadingManager(invalidate);
+    loadingManager.setURLModifier(url => url.includes("/tools/wingman/")
+      ? `${url}?v=${wingmanAssets.geometry_revision}` : url);
+    const loader = new URDFLoader(loadingManager);
     loader.workingPath = "/robot/urdf/";
     loader.load(
-      "/robot/urdf/ReBot_Arm_RS.urdf",
+      toolConfiguration === "wingman" ? "/api/robot/wingman.urdf" : "/robot/urdf/ReBot_Arm_RS.urdf",
       (robot) => {
         if (disposed) return;
         ctx.robot = robot;
@@ -297,7 +309,7 @@ export default function Scene({
           toolbar.current.style.top = `${Math.max(12, Math.min(host.clientHeight - 60, (1 - screen.y) * host.clientHeight / 2 + 40))}px`;
         }
         const tcp = new THREE.Vector3();
-        ctx.robot.links.gripper_end.getWorldPosition(tcp);
+        ctx.robot.links[toolConfiguration === "wingman" ? "wingman_tcp" : "gripper_end"].getWorldPosition(tcp);
         tool.position.copy(tcp);
         props.current.onTcp(tcp.toArray());
       }
@@ -340,11 +352,14 @@ export default function Scene({
       renderer.dispose();
       host.replaceChildren();
     };
-  }, []);
-  useEffect(() => { sceneRef.current?.refreshGuide(); }, [q]);
+  }, [toolConfiguration]);
+  useEffect(() => {
+    if (sceneRef.current?.robot) applyJointLimits(sceneRef.current.robot);
+    sceneRef.current?.refreshGuide();
+  }, [q, setupRevision, toolConfiguration]);
   // Sleep when the scene is unchanged. Orbit inertia requests its own frames.
   useEffect(() => { sceneRef.current?.invalidate(); },
-    [q, measuredPose, editable, cameraLocked, selection, plan, obstacles, cameraView]);
+    [q, setupRevision, measuredPose, editable, cameraLocked, selection, plan, obstacles, cameraView]);
   useEffect(() => {
     const controls = sceneRef.current?.controls;
     if (!controls) return;
@@ -359,7 +374,7 @@ export default function Scene({
       sceneRef.current.camera.quaternion.copy(rotation);
       controls.enableDamping = true;
     }
-  }, [cameraLocked]);
+  }, [cameraLocked, toolConfiguration]);
   useEffect(() => {
     const g = sceneRef.current?.pathGroup;
     if (!g) return;
@@ -400,7 +415,7 @@ export default function Scene({
       dot.position.set(...f.tcp);
       g.add(dot);
     });
-  }, [plan]);
+  }, [plan, toolConfiguration]);
   useEffect(() => {
     const g = sceneRef.current?.boxes;
     if (!g) return;
@@ -426,7 +441,7 @@ export default function Scene({
         box.castShadow = true;
         g.add(box);
       });
-  }, [obstacles]);
+  }, [obstacles, toolConfiguration]);
   useEffect(() => {
     const ctx = sceneRef.current;
     if (!ctx || props.current.cameraLocked) return;

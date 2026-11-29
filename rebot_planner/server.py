@@ -2,12 +2,13 @@ import argparse
 import json
 import signal
 import threading
+import xml.etree.ElementTree as ET
 from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .hardware import Hardware
-from .model import HOME, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector
+from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
 from .planning_worker import PlanningWorker
 from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
@@ -16,13 +17,14 @@ from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
 class Application:
     def __init__(self, hardware):
         self.hardware = hardware
+        configure_limits((getattr(hardware, "config", None) or {}).get("joint_limits"))
         self.plans = {}
         self.planning_lock = threading.Lock()
         self.held_planner = PlanningWorker()
 
     @lru_cache(maxsize=3)
     def model(self, obstacles_json):
-        return RobotModel(json.loads(obstacles_json))
+        return RobotModel(json.loads(obstacles_json), tool=getattr(self.hardware, "tool", "gripper"))
 
     def retain_plan(self, plan):
         if len(self.plans) >= 8:
@@ -31,6 +33,19 @@ class Application:
         return plan
 
     def post(self, path, data):
+        if path == "/api/tool":
+            if set(data) != {"tool"}:
+                raise ValueError("Specify only the installed tool")
+            if not self.planning_lock.acquire(blocking=False):
+                raise ValueError("Wait for planning to finish before changing tools")
+            try:
+                state = self.hardware.set_tool(data["tool"])
+                self.plans.clear()
+                self.model.cache_clear()
+                self.held_planner.close()
+                return state
+            finally:
+                self.planning_lock.release()
         if path == "/api/heartbeat":
             return self.hardware.heartbeat(data.get("lease"))
         if path == "/api/stop":
@@ -43,15 +58,57 @@ class Application:
             if set(data) != {"control_hz"}:
                 raise ValueError("Specify only control_hz")
             return self.hardware.set_control_rate(data["control_hz"])
-        if path == "/api/maintenance/zero-j3":
-            if data.get("confirm") != "ZERO J3 MECHANICAL REFERENCE":
-                raise ValueError("Explicit J3 mechanical-reference confirmation required")
-            self.plans.clear()
-            return self.hardware.zero_joint3_reference(data.get("expected_raw_rad"))
+        if path in ("/api/recording/review", "/api/recording/apply",
+                    "/api/recording/review-zero", "/api/recording/zero"):
+            preparing = path in ("/api/recording/review", "/api/recording/review-zero")
+            zero = path in ("/api/recording/review-zero", "/api/recording/zero")
+            allowed = ({"joints", "obstacles"} if zero else {"obstacles"}) if preparing else {"id", "confirm"}
+            if set(data) - allowed:
+                raise ValueError("Unsupported recording setup options")
+            confirmation = "ZERO SELECTED MOTORS" if zero else "APPLY RECORDED FULL TRAVEL"
+            if not preparing and data.get("confirm") != confirmation:
+                raise ValueError("Confirm the recording and physical pose in the dialog before applying")
+            if not self.planning_lock.acquire(blocking=False):
+                raise ValueError("Wait for planning to finish before applying recorded setup")
+            before_config = self.hardware.config
+            try:
+                self.plans.clear()
+                def check_pose(measured, bounded_q, obstacles):
+                    model = self.model(json.dumps(obstacles, sort_keys=True, allow_nan=False))
+                    for q in (measured, bounded_q):
+                        collision = model.collision(q)
+                        if collision:
+                            raise ValueError("Current pose collides: " + collision +
+                                ". Setup can be saved; move the supported arm clear before planning.")
+                if preparing:
+                    obstacles = data.get("obstacles", [])
+                    if zero and "joints" not in data:
+                        raise ValueError("Choose joints to zero")
+                    return self.hardware.prepare_recorded_setup(
+                        lambda measured, bounded_q: check_pose(measured, bounded_q, obstacles),
+                        obstacles, data["joints"] if zero else None)
+                return self.hardware.apply_recorded_setup(data.get("id"), "zero" if zero else "limits", check_pose)
+            finally:
+                try:
+                    # Rejected requests during execution must not destroy
+                    # native geometry or disturb the live planning worker.
+                    if self.hardware.config is not before_config:
+                        configure_limits((self.hardware.config or {}).get("joint_limits"))
+                        if hasattr(self.model, "cache_clear"):
+                            self.model.cache_clear()
+                        self.held_planner.close()
+                finally:
+                    self.planning_lock.release()
         if path == "/api/disconnect":
             return self.hardware.disconnect()
         if path == "/api/recording/start":
-            return self.hardware.start_recording()
+            if not self.planning_lock.acquire(blocking=False):
+                raise ValueError("Wait for planning to finish before recording")
+            try:
+                self.plans.clear()
+                return self.hardware.start_recording()
+            finally:
+                self.planning_lock.release()
         if path == "/api/recording/stop":
             return self.hardware.stop_recording()
         if path == "/api/recording/mark":
@@ -89,6 +146,10 @@ class Application:
                 "Planner is busy; try again when the current request completes"
             )
         try:
+            tool = getattr(self.hardware, "tool", "gripper")
+            if data.get("tool", tool) != tool:
+                raise ValueError("Project tool differs from the installed tool. Select the matching tool in Settings while disconnected.")
+            data = {**data, "tool": tool}
             if held_planning:
                 # Branch before creating/accessing ANY parent-process geometry.
                 # Tesseract native calls can hold the GIL and starve CAN output.
@@ -113,12 +174,12 @@ class Application:
                 json.dumps(data.get("obstacles", []), sort_keys=True, allow_nan=False)
             )
             if path == "/api/pose":
-                q = vector(data.get("q"))
+                q = tool_pose(data.get("q"), tool)
                 return {"tcp": model.tcp(q), "pose": model.tcp_pose(q, data.get("tool_offset")), "collision": model.collision(q)}
             if path == "/api/ik":
-                return {"q": model.ik(data.get("target"), data.get("seed"))}
+                return {"q": model.ik(data.get("target"), tool_pose(data.get("seed"), tool))}
             if path == "/api/ik-pose":
-                return {"q": model.ik_pose(data.get("target"), data.get("seed"), data.get("tool_offset"))}
+                return {"q": model.ik_pose(data.get("target"), tool_pose(data.get("seed"), tool), data.get("tool_offset"))}
             source = data.get("start_source", "editor")
             if source not in ("editor", "live"):
                 raise ValueError("Unknown plan start source")
@@ -178,11 +239,22 @@ def handler(application):
         def do_GET(self):
             if self.headers.get("Host") not in self.allowed_hosts():
                 return self.json(403, {"error": "Host is not allowed"})
+            if self.path == "/api/robot/wingman.urdf":
+                raw = ET.tostring(robot_root("wingman"), encoding="utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/xml")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if self.path == "/api/config":
                 return self.json(
                     200,
                     {
-                        "home": HOME,
+                        "home": (PROFILE["home_reference"]["q"]
+                                 if getattr(application.hardware, "tool", "gripper") == PROFILE.get("home_reference", {}).get("tool") else HOME),
+                        "home_reference": PROFILE.get("home_reference"),
                         "lower": LOWER.tolist(),
                         "upper": UPPER.tolist(),
                         "velocity": VELOCITY.tolist(),

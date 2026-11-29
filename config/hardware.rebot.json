@@ -1,4 +1,5 @@
 {
+  "tool": "gripper",
   "channel": "can0",
   "adapter_label": "UTC-T01 / XCAN-USB, dedicated Rebot CAN adapter",
   "host_id": 253,

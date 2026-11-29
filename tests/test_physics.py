@@ -47,6 +47,14 @@ class PhysicsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             calculate(arm, HOME, [0.] * 7, [float("nan")] * 7)
 
+    def test_wingman_export_cannot_silently_use_gripper_inertials(self):
+        from scripts.calculate_physics import require_gripper_inertials, trajectory_summary
+        require_gripper_inertials("gripper")
+        with self.assertRaisesRegex(ValueError, "Wingman inertials"):
+            require_gripper_inertials("wingman")
+        with self.assertRaisesRegex(ValueError, "Wingman inertials"):
+            trajectory_summary(ArmPhysics(), {"tool": "wingman"}, .02)
+
     def test_reject_invalid_physical_parameters(self):
         for p in [PhysicsParameters(payload_kg=-1),PhysicsParameters(armature=(0,)*7),PhysicsParameters(timestep=.1)]:
             with self.assertRaises(ValueError):build_xml(p)

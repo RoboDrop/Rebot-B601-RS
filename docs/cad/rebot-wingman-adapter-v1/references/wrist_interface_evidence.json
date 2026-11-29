@@ -1,0 +1,115 @@
+{
+  "units": "mm",
+  "recommended_retained_interface": "Bare J6 RobStride 00 rotating output flange, after removal of gripper motor7, gripper assembly, and both stock gripper connector pieces (2-M6-ROTOR and 2-M7-STATOR).",
+  "coordinate_frame": "Existing project link6 joint frame. Output outward is +Z; motor mounting plane z=0.",
+  "j6_output": {
+    "threaded_holes": {
+      "count": 6,
+      "thread": "M3",
+      "pcd": 27,
+      "pcd_tolerance": 0.1,
+      "angles_deg_in_project_frame": [
+        0,
+        60,
+        120,
+        180,
+        240,
+        300
+      ],
+      "centers_xy": [
+        [
+          13.5,
+          0
+        ],
+        [
+          6.75,
+          11.691343
+        ],
+        [
+          -6.75,
+          11.691343
+        ],
+        [
+          -13.5,
+          0
+        ],
+        [
+          -6.75,
+          -11.691343
+        ],
+        [
+          6.75,
+          -11.691343
+        ]
+      ],
+      "thread_depth_manual": 5,
+      "recommended_penetration_assumption": 4
+    },
+    "output_diameter": 35,
+    "outer_chamfer_diameter_at_face_from_mesh": 34.636028,
+    "output_face_z": 0,
+    "central_recess_diameter_from_mesh": 9.5,
+    "central_recess_protrusion": 0,
+    "plain_holes": {
+      "count": 3,
+      "diameter_manual": 3,
+      "pcd_manual": 24.46,
+      "centers_xy_from_mesh": [
+        [
+          0,
+          -12.23
+        ],
+        [
+          10.59149,
+          6.115
+        ],
+        [
+          -10.59149,
+          6.115
+        ]
+      ]
+    },
+    "stationary_case_front_z_from_mesh": -1,
+    "nearest_intermediate_ring_front_z_from_mesh": -0.5
+  },
+  "design_suggestions_not_manufacturer_specs": {
+    "contact_pad_max_diameter": 34.5,
+    "central_clearance_diameter_range": [
+      10,
+      12
+    ],
+    "outer_underside_relief_from_mounting_plane_range": [
+      1.5,
+      2
+    ],
+    "do_not_use_outer_case_holes": "Outer 6xM3 on diameter50 is fixed stator, not tool output."
+  },
+  "source_notes": [
+    "Manual p8 (printed p7), section1.1, visually inspected. M3 blind depth5 wins over CAD drilling depth.",
+    "Existing motor_6.STL triangulated mesh measured in mm after inverse joint6 transform x6=-(z5-48), y6=y5, z6=x5-36.5.",
+    "Existing link6.STL contains two connector shells, not bare motor: OD56.8 x z[-0.5,9] stator connector, and inner rotor connector z[0,6].",
+    "Current official RS00 STEP dated20261117 confirms output diameter35 and nominal1mm stand-proud; actual user hardware remains unmeasured."
+  ],
+  "primary_sources": [
+    {
+      "url": "https://github.com/RobStride/Product_Information/blob/main/Product%20Literature/CAN2.0/RS00/RS00User%20Manual260713.pdf",
+      "local": "RS00User Manual260713.pdf",
+      "sha256": "47d0ae5c909df2d989b0485c870d36900b9e17c72e608efeb3e13b6e98953832"
+    },
+    {
+      "url": "https://github.com/RobStride/Product_Information/blob/main/Product%20Literature/CAN2.0/RS00/RS00-20261117.stp",
+      "local": "RS00-20261117.stp",
+      "sha256": "6e5ff8050df7434047f831b022a1d061fa234d757a2a9c4eb742818c71f3f1ca"
+    },
+    {
+      "url": "https://github.com/Seeed-Projects/reBot-DevArm/blob/main/hardware/reBot_B601_RS/Metal_Parts/2-M6-ROTOR.step",
+      "local": "2-M6-ROTOR.step",
+      "sha256": "4ab5974394e870f0f07c59c0aca703b85a90d9a2fd3bdd40ec298bac3467c8bc"
+    },
+    {
+      "url": "https://github.com/Seeed-Projects/reBot-DevArm/blob/main/hardware/reBot_B601_RS/Metal_Parts/2-M7-STATOR.step",
+      "local": "2-M7-STATOR.step",
+      "sha256": "ee5c2f9aa285ff9b306514a9f2aaef65d441c4ced69c6f0a4b9fa08355390609"
+    }
+  ]
+}

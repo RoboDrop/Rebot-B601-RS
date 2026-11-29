@@ -55,11 +55,38 @@
       "rpy": [
         0.0,
         0.0,
-        -0.0100560849532485
+        -0.016494944581782956
       ],
-      "encoder_reference_rad": -0.0100560849532485,
-      "cad_reference_rad": 0.0,
-      "basis": "Operator removed worn J3 bumper pad and authorized mechanical zero on 2026-11-26. New folded stop registered in preserved legacy model coordinates; inferred CAD alignment, not external metrology."
+      "basis": "Operator-requested measured home fit 2026-11-28. Original dimensions retained; J4/J2 contact still differs by 2.235 mm.",
+      "evidence": "docs/hardware/model-home-reference-2026-11-28.json",
+      "previous_alignment": {
+        "rpy": [
+          0.0,
+          0.0,
+          -0.0100560849532485
+        ],
+        "encoder_reference_rad": -0.0100560849532485,
+        "cad_reference_rad": 0.0,
+        "basis": "Operator removed worn J3 bumper pad and authorized mechanical zero on 2026-11-26. New folded stop registered in preserved legacy model coordinates; inferred CAD alignment, not external metrology."
+      }
+    },
+    "joint2": {
+      "rpy": [
+        -1.570800007224629,
+        0.06266781854993275,
+        -2.3049356556725797e-07
+      ],
+      "basis": "Operator-requested measured home fit 2026-11-28. Original dimensions retained; J4/J2 contact still differs by 2.235 mm.",
+      "evidence": "docs/hardware/model-home-reference-2026-11-28.json"
+    },
+    "joint4": {
+      "rpy": [
+        0.0,
+        0.0,
+        0.02612838705309678
+      ],
+      "basis": "Operator-requested measured home fit 2026-11-28. Original dimensions retained; J4/J2 contact still differs by 2.235 mm.",
+      "evidence": "docs/hardware/model-home-reference-2026-11-28.json"
     }
   },
   "joint3_reference_update": {
@@ -90,5 +117,22 @@
     1.7936625480651855,
     4.452132225036621,
     6.045219421386719
-  ]
+  ],
+  "home_reference": {
+    "name": "Home / zero",
+    "tool": "wingman",
+    "q": [
+      -0.05833687772974372,
+      -0.009076053800527006,
+      -0.010098697894136421,
+      0.0008436493517365307,
+      -0.012962136359419674,
+      -2.670624751597643,
+      0.0
+    ],
+    "angle_display": "relative_to_home",
+    "status": "Provisional measured-height fit",
+    "unresolved_J4_J2_gap_mm": 2.2349777764910588,
+    "evidence": "docs/hardware/model-home-reference-2026-11-28.json"
+  }
 }

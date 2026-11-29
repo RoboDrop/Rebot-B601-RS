@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1120" viewBox="0 0 1480 1120" role="img" aria-labelledby="title desc">
+<title id="title">Rebot to WINGMAN adapter v1 — prototype dimensions</title>
+<desc id="desc">Dimensioned plan view, axial datum schematic and feature schedule. Dimensions in millimeters. Prototype with unverified physical fit and strength.</desc>
+<defs>
+ <marker id="arrow" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 Z" fill="#475569"/></marker>
+ <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#cbd5e1" stroke-width="2"/></pattern>
+ <style>
+ text{font-family:Arial,Helvetica,sans-serif;fill:#172b45} .muted{fill:#61738a} .dim{font-size:16px;fill:#334155} .body{font-size:17px} .small{font-size:14px} .heading{font-size:20px;font-weight:700} .rule{stroke:#dbe3ec;stroke-width:1} .axis{stroke:#94a3b8;stroke-width:1;stroke-dasharray:14 5 3 5} .dimline{stroke:#475569;stroke-width:1.2;fill:none;marker-start:url(#arrow);marker-end:url(#arrow)} .extension{stroke:#94a3b8;stroke-width:1;fill:none} .leader{stroke:#475569;stroke-width:1.2;fill:none;marker-end:url(#arrow)}
+ </style>
+</defs>
+<rect width="1480" height="1120" fill="#ffffff"/>
+<rect width="1480" height="100" fill="#172b45"/>
+<text x="48" y="45" font-size="29" font-weight="700" style="fill:white">REBOT → WINGMAN ADAPTER</text>
+<text x="49" y="77" font-size="16" style="fill:#dce6f2">v1 · PLA fit-check prototype · dimensions in mm</text>
+<rect x="1090" y="28" width="342" height="43" rx="6" fill="#ffdc9b"/>
+<text x="1261" y="55" text-anchor="middle" font-size="15" font-weight="700">FIT AND LOAD CAPACITY UNVERIFIED</text>
+<text x="48" y="137" class="heading">WINGMAN SIDE / PLAN VIEW</text>
+<text x="48" y="160" class="small muted">Feature locations shown; dashed hexagons are rear nut pockets.</text>
+
+<circle cx="356" cy="402" r="222" fill="#f4f7fb" stroke="#172b45" stroke-width="2.6"/>
+<circle cx="356" cy="402" r="219" fill="none" stroke="#b5c1cf" stroke-width="1"/>
+<line x1="109.0" y1="402" x2="603.0" y2="402" class="axis"/>
+<line x1="356" y1="155.0" x2="356" y2="649.0" class="axis"/>
+<circle cx="356" cy="402" r="81" fill="none" stroke="#2463b3" stroke-width="1.3" stroke-dasharray="9 5"/>
+<circle cx="356" cy="402" r="150" fill="none" stroke="#bd6c12" stroke-width="1.3" stroke-dasharray="9 5"/>
+<circle cx="356" cy="402" r="95.7" fill="#e0f2ef" stroke="#198878" stroke-width="2"/>
+<circle cx="356" cy="402" r="98.7" fill="none" stroke="#65a89c" stroke-width="1"/>
+<polygon points="471.390,261.135 436.591,270.459 427.267,305.258 452.742,330.733 487.541,321.409 496.865,286.610" fill="none" stroke="#986a31" stroke-width="1.4" stroke-dasharray="5 4"/>
+<circle cx="462.066" cy="295.934" r="19.8" fill="white" stroke="#bd6c12" stroke-width="2"/>
+<line x1="455.06601717798213" y1="295.93398282201787" x2="469.06601717798213" y2="295.93398282201787" class="extension"/>
+<line x1="462.06601717798213" y1="288.93398282201787" x2="462.06601717798213" y2="302.93398282201787" class="extension"/>
+<polygon points="215.135,286.610 224.459,321.409 259.258,330.733 284.733,305.258 275.409,270.459 240.610,261.135" fill="none" stroke="#986a31" stroke-width="1.4" stroke-dasharray="5 4"/>
+<circle cx="249.934" cy="295.934" r="19.8" fill="white" stroke="#bd6c12" stroke-width="2"/>
+<line x1="242.93398282201787" y1="295.93398282201787" x2="256.93398282201787" y2="295.93398282201787" class="extension"/>
+<line x1="249.93398282201787" y1="288.93398282201787" x2="249.93398282201787" y2="302.93398282201787" class="extension"/>
+<polygon points="240.610,542.865 275.409,533.541 284.733,498.742 259.258,473.267 224.459,482.591 215.135,517.390" fill="none" stroke="#986a31" stroke-width="1.4" stroke-dasharray="5 4"/>
+<circle cx="249.934" cy="508.066" r="19.8" fill="white" stroke="#bd6c12" stroke-width="2"/>
+<line x1="242.93398282201787" y1="508.06601717798213" x2="256.93398282201787" y2="508.06601717798213" class="extension"/>
+<line x1="249.93398282201787" y1="501.06601717798213" x2="249.93398282201787" y2="515.0660171779821" class="extension"/>
+<polygon points="496.865,517.390 487.541,482.591 452.742,473.267 427.267,498.742 436.591,533.541 471.390,542.865" fill="none" stroke="#986a31" stroke-width="1.4" stroke-dasharray="5 4"/>
+<circle cx="462.066" cy="508.066" r="19.8" fill="white" stroke="#bd6c12" stroke-width="2"/>
+<line x1="455.0660171779821" y1="508.06601717798213" x2="469.0660171779821" y2="508.06601717798213" class="extension"/>
+<line x1="462.0660171779821" y1="501.06601717798213" x2="462.0660171779821" y2="515.0660171779821" class="extension"/>
+<circle cx="437" cy="402" r="22.2" fill="#dde8f7" stroke="#2463b3" stroke-width="1.7"/>
+<circle cx="437" cy="402" r="10.2" fill="white" stroke="#2463b3" stroke-width="1.4"/>
+<circle cx="396.5" cy="331.852" r="22.2" fill="#dde8f7" stroke="#2463b3" stroke-width="1.7"/>
+<circle cx="396.5" cy="331.852" r="10.2" fill="white" stroke="#2463b3" stroke-width="1.4"/>
+<circle cx="315.5" cy="331.852" r="22.2" fill="#dde8f7" stroke="#2463b3" stroke-width="1.7"/>
+<circle cx="315.5" cy="331.852" r="10.2" fill="white" stroke="#2463b3" stroke-width="1.4"/>
+<circle cx="275" cy="402" r="22.2" fill="#dde8f7" stroke="#2463b3" stroke-width="1.7"/>
+<circle cx="275" cy="402" r="10.2" fill="white" stroke="#2463b3" stroke-width="1.4"/>
+<circle cx="315.5" cy="472.148" r="22.2" fill="#dde8f7" stroke="#2463b3" stroke-width="1.7"/>
+<circle cx="315.5" cy="472.148" r="10.2" fill="white" stroke="#2463b3" stroke-width="1.4"/>
+<circle cx="396.5" cy="472.148" r="22.2" fill="#dde8f7" stroke="#2463b3" stroke-width="1.7"/>
+<circle cx="396.5" cy="472.148" r="10.2" fill="white" stroke="#2463b3" stroke-width="1.4"/>
+<circle cx="356" cy="552" r="18.9" fill="#f1e5f8" stroke="#8652a4" stroke-width="2"/>
+<circle cx="356" cy="402" r="36" fill="white" stroke="#172b45" stroke-width="1.8"/>
+<text x="356" y="401" class="dim" text-anchor="middle">Ø12</text>
+<text x="356" y="418" class="small" text-anchor="middle">THRU</text>
+<line x1="134.0" y1="418" x2="134.0" y2="670" class="extension"/>
+<line x1="578.0" y1="418" x2="578.0" y2="670" class="extension"/>
+<line x1="134.0" y1="660" x2="578.0" y2="660" class="dimline"/>
+<rect x="318" y="647" width="76" height="26" fill="white"/>
+<text x="356" y="666" class="dim" text-anchor="middle">Ø74</text>
+<path d="M48,241 L85,241 L249.934,295.934" class="leader"/>
+<text x="48" y="224" class="dim" style="fill:#a85b08">4 × Ø6.6 THRU</text>
+<path d="M675,349 L607,349 L437,402" class="leader"/>
+<text x="675" y="328" class="dim" text-anchor="end" style="fill:#2463b3">6 × Ø3.4 THRU</text>
+<text x="675" y="369" class="small" text-anchor="end" style="fill:#2463b3">Ø7.4 counterbores</text>
+<path d="M674,550 L607,550 L376.0,552.0" class="leader"/>
+<text x="674" y="530" class="dim" text-anchor="end" style="fill:#8652a4">INDEX Ø6.3</text>
+<text x="674" y="574" class="small" text-anchor="end">x = 0, y = −25</text>
+<text x="356" y="699" class="body" text-anchor="middle">Blue: Ø27 PCD · Orange: Ø50 PCD</text>
+<text x="356" y="723" class="small muted" text-anchor="middle">WINGMAN pattern rotated 45° to +X; wrist pattern starts at 0°.</text>
+<line x1="748" y1="129" x2="748" y2="1040" class="rule"/>
+<text x="788" y="137" class="heading" >FEATURE SCHEDULE</text>
+<rect x="780" y="158" width="650" height="76" rx="4" fill="#f5f8fb"/>
+<text x="795" y="180" class="small muted" >Envelope</text>
+<text x="795" y="204" class="body" font-weight="700">Ø74 outside × 16 overall height</text>
+<text x="795" y="226" class="small" >Outer edge chamfers: 0.5 × 45°.</text>
+<rect x="780" y="243" width="650" height="76" rx="4" fill="#ffffff"/>
+<text x="795" y="265" class="small muted" >J6 wrist interface</text>
+<text x="795" y="289" class="body" font-weight="700">6 × Ø3.4 THRU on Ø27 PCD</text>
+<text x="795" y="311" class="small" >Counterbores Ø7.4; bearing floor at z = 4.</text>
+<rect x="780" y="328" width="650" height="76" rx="4" fill="#f5f8fb"/>
+<text x="795" y="350" class="small muted" >WINGMAN interface</text>
+<text x="795" y="374" class="body" font-weight="700">4 × Ø6.6 THRU on Ø50 PCD</text>
+<text x="795" y="396" class="small" >Hole angles: 45°, 135°, 225°, 315°.</text>
+<rect x="780" y="413" width="650" height="76" rx="4" fill="#ffffff"/>
+<text x="795" y="435" class="small muted" >Locating recess</text>
+<text x="795" y="459" class="body" font-weight="700">Ø31.9 × 2.8 deep from top</text>
+<text x="795" y="481" class="small" >Entry chamfer: 0.5 × 45°; recess floor z = 13.2.</text>
+<rect x="780" y="498" width="650" height="76" rx="4" fill="#f5f8fb"/>
+<text x="795" y="520" class="small muted" >Index-pin recess</text>
+<text x="795" y="544" class="body" font-weight="700">Ø6.3 × 4.5 deep from top</text>
+<text x="795" y="566" class="small" >Center (0, −25); floor z = 11.5.</text>
+<rect x="780" y="583" width="650" height="76" rx="4" fill="#ffffff"/>
+<text x="795" y="605" class="small muted" >Central clearance</text>
+<text x="795" y="629" class="body" font-weight="700">Ø12 THRU</text>
+<text x="795" y="651" class="small" >Clearance feature; no motor locating spigot.</text>
+<rect x="780" y="668" width="650" height="76" rx="4" fill="#f5f8fb"/>
+<text x="795" y="690" class="small muted" >Rear nut pockets</text>
+<text x="795" y="714" class="body" font-weight="700">4 × hexagon, 10.4 across flats</text>
+<text x="795" y="736" class="small" >5.6 deep from underside z = 2; roof z = 7.6.</text>
+<rect x="780" y="753" width="650" height="76" rx="4" fill="#ffffff"/>
+<text x="795" y="775" class="small muted" >Motor contact pad</text>
+<text x="795" y="799" class="body" font-weight="700">Ø34 contact pad; root fillet R1</text>
+<text x="795" y="821" class="small" >Pad contact plane z = 0; outer underside z = 2.</text>
+<text x="48" y="786" class="heading" >AXIAL DATUM SCHEMATIC</text>
+<text x="48" y="810" class="small muted" >Side silhouette only; internal holes and pockets omitted.</text>
+<path d="M 120.05000000000001,899.2 H 579.95 L 583.1,902.35 V 984.25 L 579.95,987.4 H 463.40000000000003 Q 457.1,987.4 457.1,993.6999999999999 V 1000 H 242.9 V 993.6999999999999 Q 242.9,987.4 236.6,987.4 H 120.05000000000001 L 116.9,984.25 V 902.35 Z" fill="#edf2f7" stroke="#172b45" stroke-width="2"/>
+<line x1="589.1" y1="899.2" x2="670" y2="899.2" class="extension"/>
+<text x="680" y="904.2" class="dim" >z = 16</text>
+<line x1="350" y1="974.8" x2="670" y2="974.8" class="axis"/>
+<text x="680" y="979.8" class="dim" >z = 4</text>
+<line x1="589.1" y1="987.4" x2="670" y2="987.4" class="extension"/>
+<text x="680" y="992.4" class="dim" >z = 2</text>
+<line x1="589.1" y1="1000.0" x2="670" y2="1000.0" class="extension"/>
+<text x="680" y="1005" class="dim" >z = 0</text>
+<text x="675" y="957.8" class="small" text-anchor="end" style="fill:#2463b3">M3 bearing floor</text>
+<line x1="81" y1="899.2" x2="81" y2="1000" class="dimline"/>
+<line x1="81" y1="899.2" x2="111.9" y2="899.2" class="extension"/>
+<line x1="81" y1="1000" x2="234.9" y2="1000" class="extension"/>
+<text x="64" y="954.6" class="dim" text-anchor="end">16</text>
+<line x1="242.9" y1="1026" x2="457.1" y2="1026" class="dimline"/>
+<line x1="242.9" y1="1003" x2="242.9" y2="1034" class="extension"/>
+<line x1="457.1" y1="1003" x2="457.1" y2="1034" class="extension"/>
+<rect x="301" y="1013" width="98" height="27" fill="white"/>
+<text x="350" y="1032" class="dim" text-anchor="middle">Ø34 PAD</text>
+<path d="M167,853 L204,881 L239.6,988.4" class="leader"/>
+<text x="111" y="843" class="dim" >R1 ROOT</text>
+<rect x="788" y="885" width="642" height="139" rx="7" fill="#fff5df" stroke="#efd2a0"/>
+<text x="807" y="912" class="small" font-weight="700">PRINT-FIT CLEARANCES, NOT FORMAL TOLERANCES</text>
+<text x="807" y="937" class="small" >Hole, recess and nut-pocket sizes include nominal print clearance.</text>
+<text x="807" y="959" class="small" >No general manufacturing tolerances or load rating are assigned.</text>
+<text x="807" y="981" class="small" >Print the fit coupons first; verify fasteners and both interfaces.</text>
+<text x="807" y="1003" class="small" >Inspect the physical wrist and changer before printing the full part.</text>
+<line x1="48" y1="1072" x2="1432" y2="1072" class="rule"/>
+<text x="48" y="1097" class="small muted" >Source: parameters.json + build_adapter.py · Model geometry governs · Dimensions are nominal millimeters</text>
+<text x="1432" y="1097" class="small muted" text-anchor="end">PROTOTYPE / REV 1</text>
+</svg>
