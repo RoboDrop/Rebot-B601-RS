@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ControllerInput, controllerDirection, DEFAULT_MAPPING, sanitizeMapping, deadzone, stickVelocity, jogFeedback } from '../web/src/controller.js';
+import { ControllerInput, controllerDirection, DEFAULT_MAPPING, sanitizeMapping, loadMapping, MAPPING_KEY, deadzone, stickVelocity, jogFeedback } from '../web/src/controller.js';
 const neutral = {connected:true, axes:{lx:0,ly:0,rx:0,ry:0},buttons:[]};
 
 test('stick response gives fine proportional movement while retaining full speed', () => {
@@ -8,9 +8,9 @@ test('stick response gives fine proportional movement while retaining full speed
   assert.ok(Math.abs(stickVelocity(.25,.15)-(.1/.85)**2)<1e-12);
   assert.equal(stickVelocity(1,.15),1);
   assert.equal(stickVelocity(-1,.15),-1);
-  const fine=controllerDirection({...neutral,axes:{lx:.25}},DEFAULT_MAPPING,'wingman').x;
+  const fine=controllerDirection({...neutral,axes:{ly:-.25}},DEFAULT_MAPPING,'wingman').z;
   assert.ok(fine>0 && fine<.02);
-  assert.ok(controllerDirection({...neutral,axes:{lx:.35}},DEFAULT_MAPPING,'wingman').x>fine);
+  assert.ok(controllerDirection({...neutral,axes:{ly:-.35}},DEFAULT_MAPPING,'wingman').z>fine);
 });
 
 test('jog feedback explains constraints without pausing and preserves interruption causes', () => {
@@ -26,10 +26,14 @@ test('jog feedback explains constraints without pausing and preserves interrupti
 });
 
 test('default directions, diagonals and tool-aware finger controls', () => {
-  assert.deepEqual(controllerDirection({...neutral,axes:{lx:1,ly:-1}},DEFAULT_MAPPING,'wingman'), {x:1,y:1});
-  assert.deepEqual(controllerDirection({...neutral,axes:{ry:-1}},DEFAULT_MAPPING,'wingman'), {z:1});
-  assert.deepEqual(controllerDirection({...neutral,axes:{rx:1}},DEFAULT_MAPPING,'wingman'), {j6:1});
-  assert.deepEqual(controllerDirection({...neutral,axes:{lx:.4,rx:1}},DEFAULT_MAPPING,'wingman'), {j6:1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['up','right']},DEFAULT_MAPPING,'wingman'), {x:1,y:1});
+  assert.deepEqual(controllerDirection({...neutral,axes:{ly:-1}},DEFAULT_MAPPING,'wingman'), {z:1});
+  assert.deepEqual(controllerDirection({...neutral,axes:{lx:1}},DEFAULT_MAPPING,'wingman'), {});
+  assert.deepEqual(controllerDirection({...neutral,axes:{rx:1,ry:-1}},DEFAULT_MAPPING,'wingman'), {j4:1,j5:1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['L']},DEFAULT_MAPPING,'wingman'), {j6:-1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['R']},DEFAULT_MAPPING,'wingman'), {j6:1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['ZL']},DEFAULT_MAPPING,'wingman'), {j1:-1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['ZR']},DEFAULT_MAPPING,'wingman'), {j1:1});
   const mapping = sanitizeMapping({buttons:{ZR:'gripper+'}});
   assert.deepEqual(controllerDirection({...neutral,buttons:['ZR']},mapping,'wingman'), {});
   assert.deepEqual(controllerDirection({...neutral,buttons:['ZR']},mapping,'gripper'), {gripper:1});
@@ -38,13 +42,13 @@ test('default directions, diagonals and tool-aware finger controls', () => {
 test('reconnect, held buttons and reset never replay input before neutral', () => {
   const input = new ControllerInput();
   const read = s => input.read(s, DEFAULT_MAPPING, 'wingman', 100);
-  assert.deepEqual(read({...neutral,axes:{lx:1},buttons:['A']}),{direction:{},actions:[]});
+  assert.deepEqual(read({...neutral,axes:{ly:-1},buttons:['A']}),{direction:{},actions:[]});
   read(neutral);
   assert.deepEqual(read({...neutral,buttons:['A']}).actions,['save']);
   assert.deepEqual(read({...neutral,buttons:['A']}).actions,[]);
-  assert.deepEqual(read({...neutral,axes:{lx:1}}).direction,{x:1});
+  assert.deepEqual(read({...neutral,axes:{ly:-1}}).direction,{z:1});
   read({connected:false});
-  assert.deepEqual(read({...neutral,axes:{lx:1}}).direction,{});
+  assert.deepEqual(read({...neutral,axes:{ly:-1}}).direction,{});
   read(neutral);
   input.reset();
   assert.deepEqual(read({...neutral,buttons:['A']}).actions,[]);
@@ -73,4 +77,30 @@ test('invalid persisted mappings and nonfinite stick input cannot create command
   assert.equal(deadzone(20,.15),1);
   const mapping = sanitizeMapping({axes:{lx:{command:'z',invert:true}},deadzone:.2});
   assert.deepEqual(controllerDirection({...neutral,axes:{lx:1}},mapping,'wingman'),{z:-1});
+});
+
+test('minus and plus trigger one physical history action per distinct press', () => {
+  const input = new ControllerInput();
+  const read=buttons => input.read({...neutral,buttons},DEFAULT_MAPPING,'wingman',100);
+  read([]);
+  assert.deepEqual(read(['minus']).actions,['rewind']);
+  assert.deepEqual(read(['minus']).actions,[]);
+  read([]);
+  assert.deepEqual(read(['plus']).actions,['redo']);
+  assert.deepEqual(read(['plus']).direction,{});
+});
+
+test('new directional defaults replace old layout while keeping unrelated custom actions', () => {
+  const original=globalThis.localStorage;
+  try {
+    const old={...structuredClone(DEFAULT_MAPPING),buttons:{...DEFAULT_MAPPING.buttons,up:'j2+',minus:'slower',A:'pause'},deadzone:.2};
+    globalThis.localStorage={getItem:key => key===MAPPING_KEY ? null : JSON.stringify(old)};
+    const mapping=loadMapping();
+    assert.equal(mapping.buttons.up,'y+');
+    assert.equal(mapping.buttons.minus,'rewind');
+    assert.equal(mapping.buttons.A,'pause');
+    assert.equal(mapping.deadzone,.2);
+    globalThis.localStorage={getItem:() => JSON.stringify({...mapping,axes:{...mapping.axes,rx:{command:'j6',invert:true}}})};
+    assert.deepEqual(loadMapping().axes.rx,{command:'j6',invert:true});
+  } finally { if (original===undefined) delete globalThis.localStorage; else globalThis.localStorage=original; }
 });

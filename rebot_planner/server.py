@@ -1,8 +1,6 @@
 import argparse
 import json
 import signal
-import secrets
-import time
 import threading
 import xml.etree.ElementTree as ET
 from functools import lru_cache
@@ -14,7 +12,6 @@ from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vect
 from .planning import plan_sequence
 from .planning_worker import PlanningWorker
 from .switch_controller import SwitchController
-from .jog_stream import JogStream
 from .jog import prepare_jog
 from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
 
@@ -27,9 +24,6 @@ class Application:
         self.planning_lock = threading.Lock()
         self.held_planner = PlanningWorker()
         self.switch_controller = SwitchController()
-        self.jog_preview = None
-        self.preview_token = None
-        self.preview_lock = threading.Lock()
 
     @lru_cache(maxsize=3)
     def model(self, obstacles_json):
@@ -59,8 +53,10 @@ class Application:
             if set(data) != {'lease', 'sequence'}:
                 raise ValueError('Specify jog lease and input sequence')
             return self.hardware.cancel_jog(data['lease'], data['sequence'])
-        if path.startswith('/api/jog/preview/'):
-            return self.preview_jog(path, data)
+        if path == '/api/jog/history':
+            if set(data) != {'lease', 'action', 'jog_speed', 'sequence'}:
+                raise ValueError('Specify jog lease, history action, speed and input sequence')
+            return self.hardware.jog_history(data['lease'], data['action'], data['jog_speed'], data['sequence'])
         if path == '/api/jog/prepare':
             return self.jog_plan(data)
         if path == "/api/tool":
@@ -285,42 +281,6 @@ class Application:
         finally:
             self.planning_lock.release()
 
-    def preview_jog(self, path, data):
-        with self.preview_lock:
-            return self._preview_jog(path, data)
-
-    def _preview_jog(self, path, data):
-        if path == '/api/jog/preview/start':
-            if set(data) != {'tool', 'start', 'obstacles'}:
-                raise ValueError('Specify preview tool, start pose and obstacles')
-            if data['tool'] != self.hardware.tool or self.hardware.phase not in ('ready', 'disconnected'):
-                raise ValueError('Match the installed tool and finish active robot control before previewing')
-            if not self.planning_lock.acquire(blocking=False):
-                raise ValueError('Planner is busy')
-            try:
-                if self.jog_preview:
-                    self.jog_preview.close()
-                start = tool_pose(data['start'], data['tool'])
-                self.jog_preview = JogStream(start, data['tool'], data['obstacles'], idle_timeout=5)
-                self.preview_token = secrets.token_urlsafe(24)
-                return {'token': self.preview_token, 'simulation_only': True,
-                        'q': start.tolist(), **self.jog_preview.status()}
-            finally:
-                self.planning_lock.release()
-        expected = {'token', 'direction', 'jog_speed', 'sequence'} if path.endswith('/input') else {'token'}
-        if set(data) != expected or not self.preview_token or not secrets.compare_digest(data.get('token') or '', self.preview_token):
-            raise ValueError('Preview belongs to a different controller dialog')
-        if path == '/api/jog/preview/close':
-            self.jog_preview.close()
-            self.jog_preview = self.preview_token = None
-            return {'closed': True}
-        if path == '/api/jog/preview/input':
-            self.jog_preview.update(data['direction'], data['jog_speed'], data['sequence'])
-        elif path != '/api/jog/preview/read':
-            raise ValueError('Unknown preview endpoint')
-        state, _ = self.jog_preview.sample(time.monotonic())
-        return {'q': state[0].tolist(), 'simulation_only': True, **self.jog_preview.status()}
-
 
 def handler(application):
     class Handler(SimpleHTTPRequestHandler):
@@ -329,7 +289,7 @@ def handler(application):
 
         def log_request(self, code="-", size="-"):
             # Routine polling must not grow the server log indefinitely.
-            if str(code) == "200" and self.path in ("/api/status", "/api/heartbeat", "/api/controller/read", "/api/jog/input", "/api/jog/preview/input", "/api/jog/preview/read"):
+            if str(code) == "200" and self.path in ("/api/status", "/api/heartbeat", "/api/controller/read", "/api/jog/input"):
                 return
             super().log_request(code, size)
 
@@ -493,8 +453,6 @@ def main():
         hw.shutdown()
         app.held_planner.close()
         app.switch_controller.close()
-        if app.jog_preview:
-            app.jog_preview.close()
         server.server_close()
 
 

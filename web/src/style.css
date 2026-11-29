@@ -12,6 +12,7 @@
   --line: #343c40;
   --muted: #8e9b9f;
   --accent: #d3eb86;
+  --sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --mono: "IBM Plex Mono", monospace;
   color-scheme: dark;
 }
@@ -1311,7 +1312,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .step-timing input[type="number"] { width: 75px; }
 
 /* Controller teaching dialog: input diagram, editable commands, shared pose library. */
-.controller-dialog { width: min(1120px, 96vw); max-height: 92vh; padding: 24px; border: 1px solid #53615e; border-radius: 14px; background: #1b2328; color: #edf0ed; box-shadow: 0 30px 100px #000a; overflow: auto; }
+.controller-dialog { width: min(1240px, 96vw); max-height: 94vh; padding: 24px; border: 1px solid #53615e; border-radius: 14px; background: #1b2328; color: #edf0ed; box-shadow: 0 30px 100px #000a; overflow: auto; }
 .controller-dialog::backdrop { background: #080e12bd; backdrop-filter: blur(4px); }
 .controller-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .controller-heading h2 { margin: 5px 0 0; font-size: 25px; }
@@ -1321,20 +1322,33 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .controller-main { min-width: 0; }
 .controller-connection { display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 12px; }
 .pad-connected { color: var(--accent); }
-.controller-drawing { width: 100%; display: block; margin: 12px 0 0; border-radius: 12px; background: radial-gradient(ellipse at 50% 50%, #2b3839, #151e23); }
-.controller-drawing text { fill: #e2e9e6; font: 12px var(--mono); text-anchor: middle; }
-.controller-drawing .diagram-caption { font-size: 9px; fill: #93a6a8; letter-spacing: 2px; }
-.pad-shoulders { stroke: #8a979c; fill: #242c32; }
-.pad-button circle { fill: #151e23; stroke: #758385; }
-.pad-button.pressed circle { fill: #d3eb86; stroke: #d3eb86; }
-.pad-button.pressed text { fill: #182025; }
-.pad-stick circle { fill: #111a20; stroke: #697777; stroke-width: 2px; }
-.pad-stick circle + circle { fill: #354247; }
-.pad-extra { fill: #242d32; stroke: #677879; }
-.controller-drawing .pad-note { font-size: 8px; fill: #97a6a7; }
-.diagram-line { stroke: #a9c975; fill: none; }
-.controller-drawing .diagram-label { font-size: 10px; fill: #d3eb86; }
-.controller-drawing .diagram-small { font-size: 10px; fill: #b4c2c0; }
+.controller-drawing { width: 100%; display: block; margin: 16px 0 0; border: 1px solid #354247; border-radius: 12px; background: radial-gradient(ellipse at 50% 55%, #354348, #202b30 65%); }
+.controller-drawing text { fill: #e6edeb; text-anchor: middle; font-family: var(--sans); }
+.controller-drawing .pad-symbol { dominant-baseline: middle; fill: #ccd3d5; font-size: 19px; font-weight: 400; }
+.controller-drawing .pad-key { fill: #252c30; stroke: #0a1114; stroke-width: 2; }
+.controller-drawing .pad-button.pressed .pad-key { fill: #cfe895; stroke: #efffc4; }
+.controller-drawing .pad-button.pressed .pad-symbol { fill: #15251c; }
+.controller-drawing .pad-brand { fill: #101a1e; font: 700 17px var(--sans); letter-spacing: 1px; }
+.controller-drawing .pad-brand-sub { fill: #101a1e; font: 600 7px var(--sans); letter-spacing: 1.5px; }
+.controller-drawing .pad-dpad .pad-key { fill: #242b2f; stroke: none; }
+.controller-drawing .pad-dpad .pad-symbol { fill: #a6b0b3; font-size: 13px; }
+.controller-drawing .pad-dpad .pressed .pad-key { fill: #cfe895; }
+.controller-drawing .pad-dpad .pressed .pad-symbol { fill: #15251c; }
+.controller-drawing .pad-c { fill: #9da9ae; font-size: 16px; dominant-baseline: middle; }
+.controller-drawing .pad-shoulder path { fill: none; stroke: #b7bfc0; stroke-width: 8px; stroke-linecap: round; }
+.controller-drawing .pad-shoulder text { fill: #4e595e; font: 9px var(--sans); }
+.controller-drawing .pad-shoulder.pressed path { stroke: #d3ec9a; }
+.controller-drawing .stick-live { stroke: transparent; stroke-width: 2px; }
+.controller-drawing .pad-stick.pressed .stick-live { stroke: #d3ec9a; }
+.controller-drawing .pad-leaders { stroke: #819174; stroke-width: 1; fill: none; opacity: .7; }
+.controller-drawing .pad-callout text { text-anchor: start; }
+.controller-drawing .pad-callout.right text { text-anchor: end; }
+.controller-drawing .callout-title { fill: #cde19f; font: 600 11px var(--sans); letter-spacing: 1px; }
+.controller-drawing .callout-value { fill: #c1cdd0; font: 12px var(--sans); }
+.controller-drawing .pad-bottom { fill: #e0e9e6; font: 500 13px var(--sans); }
+.controller-drawing .pad-back { fill: #a0afb2; font: 9px var(--mono); letter-spacing: .6px; }
+.controller-history { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.controller-history span { color: var(--muted); font-size: 11px; margin-left: auto; }
 .controller-mode { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 10px; }
 .controller-help, .controller-points p { color: var(--muted); font-size: 11px; line-height: 1.6; }
 .controller-speed { display: flex; align-items: center; gap: 12px; padding: 14px 0; }

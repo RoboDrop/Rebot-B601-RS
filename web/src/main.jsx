@@ -50,8 +50,7 @@ function App() {
     [cameraView, setCameraView] = useState({ view: "iso" });
   const [cameraLocked, setCameraLocked] = useState(false),
     [showHotkeys, setShowHotkeys] = useState(false),
-    [showJog, setShowJog] = useState(false),
-    [jogPreview, setJogPreview] = useState(null);
+    [showJog, setShowJog] = useState(false);
   const history = useRef(createHistory()), docRef = useRef(doc), hotkeyDialog = useRef(null);
   const [preview, setPreview] = useState(false),
     [recordingPreview, setRecordingPreview] = useState(null),
@@ -64,7 +63,7 @@ function App() {
     executionLease = useRef(null),
     executionPending = useRef(false),
     capturePending = useRef(false),
-    previewJogToken = useRef(null), jogInputSequence = useRef(0);
+    jogInputSequence = useRef(0);
   const active = ["preparing", "running", "holding", "stopping", "teaching", "teaching_transition", "support_hold"].includes(hardware.phase),
     recording = hardware.phase === "recording",
     locked = busy || playing || active || recording || showJog,
@@ -464,20 +463,7 @@ function App() {
       });
     } finally { executionPending.current = false; }
   }
-  async function startControllerJog(physical, stillWanted) {
-    if (!physical) {
-      const current = docRef.current;
-      const state = await api("jog/preview/start", { tool: current.tool, start: current.q, obstacles: current.obstacles });
-      if (!stillWanted()) { await api("jog/preview/close", { token: state.token }); return; }
-      previewJogToken.current = state.token;
-      setJogPreview(state);
-      return;
-    }
-    if (previewJogToken.current) {
-      await api("jog/preview/close", { token: previewJogToken.current });
-      previewJogToken.current = null;
-      setJogPreview(null);
-    }
+  async function startControllerJog(stillWanted) {
     if (executionPending.current) throw Error("Another execution request is pending.");
     if (hardware.jog && executionLease.current && hardware.phase === "holding") return;
     executionPending.current = true;
@@ -492,63 +478,31 @@ function App() {
       if (!stillWanted()) setHardware(await api("stop", {}));
     } finally { executionPending.current = false; }
   }
-  function displayJogPreview(state) {
-    setJogPreview(state);
-    edit(d => ({ ...d, q: [...state.q] }));
-  }
-  async function controllerJogInput(direction, jogSpeed, physical, stillWanted) {
+  async function controllerJogInput(direction, jogSpeed, stillWanted) {
     if (!stillWanted()) return;
     const sequence = ++jogInputSequence.current;
-    if (physical) {
-      const state = await api("jog/input", { lease: executionLease.current, sequence, direction, jog_speed: jogSpeed });
-      if (sequence === jogInputSequence.current) setHardware(state);
-    } else {
-      const token = previewJogToken.current;
-      if (!token) return;
-      const state = await api("jog/preview/input", { token, sequence, direction, jog_speed: jogSpeed });
-      if (sequence === jogInputSequence.current && token === previewJogToken.current) displayJogPreview(state);
-    }
+    const state = await api("jog/input", { lease: executionLease.current, sequence, direction, jog_speed: jogSpeed });
+    if (sequence === jogInputSequence.current) setHardware(state);
   }
-  async function observeControllerPreview() {
-    const token = previewJogToken.current;
-    if (!token) return;
-    const state = await api("jog/preview/read", { token });
-    if (token === previewJogToken.current) displayJogPreview(state);
+  async function controllerJogHistory(action, jogSpeed) {
+    const sequence = ++jogInputSequence.current;
+    const state = await api("jog/history", { lease: executionLease.current, sequence, action, jog_speed: jogSpeed });
+    if (sequence === jogInputSequence.current) setHardware(state);
   }
   async function cancelControllerJog() {
-    history.current.end();
-    const sequence = ++jogInputSequence.current;
     if (executionLease.current && hardware.jog) {
+      const sequence = ++jogInputSequence.current;
       const state = await api("jog/cancel", { lease: executionLease.current, sequence });
       if (sequence === jogInputSequence.current) setHardware(state);
     }
-    if (previewJogToken.current) {
-      const token = previewJogToken.current;
-      const state = await api("jog/preview/input", { token, direction: {}, jog_speed: .3, sequence });
-      if (sequence === jogInputSequence.current && token === previewJogToken.current) displayJogPreview(state);
-    }
   }
-  async function closeControllerJog() {
-    try { await cancelControllerJog(); }
-    finally {
-      if (previewJogToken.current) {
-        const token = previewJogToken.current;
-        previewJogToken.current = null;
-        setJogPreview(null);
-        await api("jog/preview/close", { token });
-      }
-    }
-  }
-  async function saveControllerPoint(name, physical) {
+  async function saveControllerPoint(name) {
     const title = name.trim(), current = docRef.current;
     if (!title || title.length > 80 || current.poses.length >= 200) throw Error("Use a point name of 1–80 characters; the library holds 200 points.");
     history.current.end();
-    let values = current.q;
-    if (physical) {
-      const state = await api("read", {});
-      setHardware(state);
-      values = capturedRobotPose(state, current.tool);
-    }
+    const state = await api("read", {});
+    setHardware(state);
+    const values = capturedRobotPose(state, current.tool);
     if (docRef.current !== current) throw Error("Project changed; save the point again.");
     const point = { id: uid(), name: title, q: [...values] };
     edit(d => ({ ...d, q: [...values], poses: [...d.poses, point] }));
@@ -827,9 +781,8 @@ function App() {
       </main>
       {showJog && <ControllerJogDialog {...{ doc, hardware, online, setHardware, message }}
         onClose={() => setShowJog(false)} startJog={startControllerJog} jogInput={controllerJogInput}
-        previewState={jogPreview} observePreview={observeControllerPreview} closeJog={closeControllerJog}
-        cancelJog={cancelControllerJog} savePoint={saveControllerPoint} renamePoint={renameControllerPoint}
-        beginGesture={() => history.current.begin()} />}
+        jogHistory={controllerJogHistory} cancelJog={cancelControllerJog}
+        savePoint={saveControllerPoint} renamePoint={renameControllerPoint} />}
       <dialog ref={hotkeyDialog} className="hotkey-dialog" aria-labelledby="hotkey-title"
         onCancel={() => setShowHotkeys(false)} onClose={() => setShowHotkeys(false)}
         onClick={e => { if (e.target === hotkeyDialog.current) setShowHotkeys(false); }}>

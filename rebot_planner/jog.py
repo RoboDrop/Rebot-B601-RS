@@ -152,6 +152,8 @@ def plan_jog(payload, model):
     state[0] = tool_pose(state[0], tool)
     if tool == 'wingman' and np.any(state[1:, 6]):
         raise ValueError('Wingman has no J7 motion')
+    if 'replay' in payload:
+        return plan_replay(payload, state)
     velocity = desired_velocity(model, state[0], payload['direction'], payload['jog_speed'], tool)
     pieces = None
     for steering in bounded_curves(state, velocity):
@@ -181,6 +183,10 @@ def plan_jog(payload, model):
         break
     if pieces is None:
         raise JogTransitionUnavailable('No bounded velocity transition; following the joint-limit-bounded braking path')
+    return finish_jog(pieces, tool, velocity)
+
+
+def finish_jog(pieces, tool, velocity):
     duration = sum(p['span'] for p in pieces)
     for piece in pieces:
         low, high = extrema(piece, 0)
@@ -191,6 +197,43 @@ def plan_jog(payload, model):
             raise JogDirectionBlocked(f'J{axis + 1} would cross its {side} joint limit while stopping. Try the opposite direction or another joint control.')
     return {'pieces': pieces, 'duration': duration, 'end': sample_piece(pieces[-1], pieces[-1]['span'])[0].tolist(),
             'velocity': velocity.tolist(), 'jog': True, 'tool': tool}
+
+
+def plan_replay(payload, state):
+    """Retrace retained polynomial spans exactly, with a bounded stop in reserve."""
+    pieces, elapsed = [], 0.
+    for segment in payload['replay']:
+        source = segment['piece']
+        span, rate, offset = segment['span'], segment['rate'], segment['offset']
+        if not 0 < span <= PREFIX_SECONDS + 1e-6 or not 0 < abs(rate) <= 1:
+            raise ValueError('Invalid retained replay span')
+        c = np.asarray(source['coefficients'])
+        u0, du = offset / source['duration'], span * rate / source['duration']
+        transformed = np.zeros_like(c)
+        for degree in range(len(c)):
+            for power in range(degree+1):
+                transformed[power] += c[degree] * math.comb(degree, power) * u0**(degree-power) * du**power
+        piece = {'start': elapsed, 'span': span, 'duration': span, 'coefficients': transformed.tolist()}
+        if not np.allclose(sample_piece(piece, 0), state, rtol=0, atol=2e-7):
+            raise JogTransitionUnavailable('Retrace boundary has changed; stopping at the current position')
+        for order, cap in enumerate(JOG_LIMITS, 1):
+            if np.any(np.abs(extrema(piece, order)) > cap + 1e-6):
+                raise ValueError('Retained motion exceeds jog rates')
+        pieces.append(piece)
+        elapsed += span
+        state = sample_piece(piece, span)
+    if not pieces:
+        raise ValueError('No retained movement to retrace')
+    if not payload['replay_complete']:
+        try:
+            brake = bounded_curve(state, np.zeros(7))
+        except ValueError as exc:
+            raise JogTransitionUnavailable(str(exc)) from exc
+        brake['start'] = elapsed
+        pieces.append(brake)
+    elif np.max(np.abs(state[1:])) > 2e-7:
+        raise ValueError('Retained movement must finish at rest')
+    return finish_jog(pieces, payload['tool'], np.zeros(7))
 
 
 def prepare_jog(start, tool, obstacles):

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import numpy as np
 from rebot_planner.hardware import Hardware
-from rebot_planner.jog import plan_jog, sample_jog, sample_piece, extrema, JOG_LIMITS, JOINT_RATE, PREFIX_SECONDS, JogTransitionUnavailable, JogDirectionBlocked
+from rebot_planner.jog import plan_jog, sample_jog, sample_piece, extrema, JOG_LIMITS, JOINT_RATE, PREFIX_SECONDS, JogTransitionUnavailable, JogDirectionBlocked, velocity_curve
 from rebot_planner.jog_stream import JogStream, INPUT_TIMEOUT
 from rebot_planner.planning_worker import PlanningWorker
 from rebot_planner.model import HOME, UPPER, ROOT, RobotModel
@@ -160,6 +160,31 @@ class JogPlanningTests(unittest.TestCase):
         self.assertTrue(0<distances[1]<distances[0]/2,distances)
         self.assertTrue(0<distances[2]<distances[1]/2,distances)
 
+    def test_retrace_keeps_curved_path_and_scales_derivatives_in_both_directions(self):
+        source=velocity_curve(payload()['state'],np.array([.02,.01,0,0,0,0,0]),.7)
+        for rate,offset in ((.4,.1),(-.5,.3)):
+            span=.06
+            q,v,a,j=sample_piece(source,offset)
+            state=[q,v*rate,a*rate**2,j*rate**3]
+            plan=plan_jog(payload(state=[x.tolist() for x in state],replay=[{
+                'piece':source,'offset':offset,'span':span,'rate':rate}],replay_complete=False),ClearModel())
+            self.check_curve(plan)
+            for t in np.linspace(0,span,13):
+                expected=sample_piece(source,offset+rate*t)
+                expected=[x*rate**order for order,x in enumerate(expected)]
+                np.testing.assert_allclose(sample_jog(plan,t),expected,atol=1e-8)
+
+    def test_xyz_jog_keeps_tool_orientation(self):
+        from scipy.spatial.transform import Rotation
+        state=np.array(payload()['state'])
+        orientation=Rotation.from_quat(self.model.tcp_pose(state[0])['quaternion'])
+        for direction in ({'x':.1,'y':.1},{'z':.1}):
+            for _ in range(45):
+                plan=plan_jog(payload(state=state.tolist(),direction=direction,jog_speed=.3),self.model)
+                state=np.array(sample_jog(plan,.02))
+                actual=Rotation.from_quat(self.model.tcp_pose(state[0])['quaternion'])
+                self.assertLess((actual*orientation.inv()).magnitude(),.001)
+
 
 class JogStreamTests(unittest.TestCase):
     def make(self):
@@ -174,6 +199,67 @@ class JogStreamTests(unittest.TestCase):
             stream.sample(time.monotonic())
             time.sleep(.035)
         return sequence
+
+    def finish(self,stream,sequence):
+        deadline=time.monotonic()+6
+        while time.monotonic()<deadline:
+            sequence+=1;stream.update({},1.,sequence)
+            stream.sample(time.monotonic())
+            status=stream.status()
+            self.assertFalse(status['error'],status)
+            self.assertFalse(status['blocked_reason'],status)
+            if status['stopped'] and not status['replay'] and stream.recording is None:
+                return sequence
+            time.sleep(.02)
+        self.fail(str(stream.status()))
+
+    def test_rewind_redo_and_new_direction_replace_redo_branch(self):
+        stream,_=self.make()
+        sequence=self.feed(stream,.35,{'j1':1})
+        sequence=self.feed(stream,.35,{'j2':1},sequence)
+        sequence=self.finish(stream,sequence)
+        end=stream.sample(time.monotonic())[0][0].copy()
+        self.assertEqual(stream.status()['undo_count'],1)
+        self.assertGreater(len(stream.history[0]['segments']),5)
+        sequence+=1;stream.retrace('rewind',1.,sequence)
+        sequence=self.finish(stream,sequence)
+        np.testing.assert_allclose(stream.sample(time.monotonic())[0][0],HOME,atol=1e-8)
+        self.assertEqual(stream.status()['redo_count'],1)
+        sequence+=1;stream.retrace('redo',1.,sequence)
+        sequence=self.finish(stream,sequence)
+        np.testing.assert_allclose(stream.sample(time.monotonic())[0][0],end,atol=1e-8)
+        sequence+=1;stream.retrace('rewind',1.,sequence)
+        sequence=self.finish(stream,sequence)
+        sequence=self.feed(stream,.25,{'j3':.2},sequence)
+        self.finish(stream,sequence)
+        self.assertEqual(stream.status()['redo_count'],0)
+        with self.assertRaisesRegex(ValueError,'No movement'):
+            stream.retrace('redo',1.,stream.sequence+1)
+
+    def test_cancel_and_stale_input_stop_retracing_without_restoring_old_history(self):
+        for stale in (False,True):
+            with self.subTest(stale=stale):
+                stream,worker=self.make()
+                sequence=self.feed(stream,.6,{'j1':.5})
+                sequence=self.finish(stream,sequence)
+                sequence+=1;stream.retrace('rewind',1.,sequence)
+                sequence=self.feed(stream,.2,{},sequence)
+                if stale:
+                    time.sleep(INPUT_TIMEOUT+.02)
+                    stream.sample(time.monotonic())
+                    self.assertTrue(stream.status()['neutral_required'])
+                else:
+                    stream.update({},1.,sequence+1,cancel=True)
+                self.assertFalse(stream.status()['replay'])
+                self.assertEqual(stream.status()['undo_count'],0)
+                self.assertEqual(stream.status()['redo_count'],0)
+                state,stopped=stream.sample(time.monotonic()+5)
+                self.assertTrue(stopped)
+                np.testing.assert_allclose(state[1:],0,atol=1e-8)
+                # Late/reordered history requests never restart motion.
+                if not stale:
+                    stream.retrace('rewind',1.,sequence)
+                    self.assertFalse(stream.status()['replay'])
 
     def test_stale_input_brakes_and_cannot_be_renewed_by_reordered_requests(self):
         stream,_=self.make();sequence=self.feed(stream,1.4,{'j1':1})
@@ -341,7 +427,7 @@ class JogExecutionTests(unittest.TestCase):
                     app.post('/api/jog/input',{'lease':lease,'sequence':sequence,'direction':{'j1':1},'jog_speed':1.})
                     hw.heartbeat(lease);time.sleep(.04)
                 self.assertIs(hw.worker,worker);self.assertEqual(hw.lease,lease)
-                self.assertTrue(hw.status()['jog']);self.assertEqual(hw.status()['jog_protocol'],3)
+                self.assertTrue(hw.status()['jog']);self.assertEqual(hw.status()['jog_protocol'],4)
                 self.assertEqual(len(hw.motors),6 if wingman else 7)
                 self.assertEqual(hw.support_enabled,wingman)
                 calls=hw.controller.calls[count:]
@@ -355,6 +441,44 @@ class JogExecutionTests(unittest.TestCase):
                 hw.release();worker.join(3)
                 self.assertFalse(any(m.enabled for m in hw.motors))
                 self.assertFalse(hw.trace.metadata['collision_checking'])
+
+    def test_history_api_retraces_with_the_same_motor_session_and_validates_lease(self):
+        hw,app=self.make(wingman=True);lease=self.start(hw,app)
+        worker=hw.worker;initial=np.array(hw.hold_target);sequence=0
+        def feed(direction):
+            nonlocal sequence
+            sequence+=1
+            app.post('/api/jog/input',{'lease':lease,'sequence':sequence,'direction':direction,'jog_speed':.3})
+            hw.heartbeat(lease)
+            time.sleep(.025)
+        def retrace(action):
+            nonlocal sequence
+            sequence+=1
+            return app.post('/api/jog/history',{'lease':lease,'sequence':sequence,'action':action,'jog_speed':.3})
+        for _ in range(20): feed({'j1':.5})
+        with self.assertRaisesRegex(ValueError,'settled hold'):
+            retrace('rewind')
+        feed({});self.settled(hw)
+        end=np.array(hw.hold_target)
+        self.assertGreater(np.linalg.norm(end-initial),.001)
+        with self.assertRaisesRegex(ValueError,'different execution session'):
+            app.post('/api/jog/history',{'lease':'other','sequence':sequence+1,'action':'rewind','jog_speed':.3})
+        for action,expected,cursor in (('rewind',initial,0),('redo',end,1)):
+            retrace(action)
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                feed({})
+                state=hw.status()
+                self.assertFalse(state['error'],state['error'])
+                if state['hold_settled'] and not state['jog_stream']['replay']:
+                    break
+            else: self.fail('Physical history did not finish')
+            self.assertEqual(state['jog_stream']['undo_count'],cursor)
+            np.testing.assert_allclose(hw.hold_target,expected,atol=1e-8)
+            self.assertIs(hw.worker,worker)
+            self.assertEqual(hw.lease,lease)
+        hw.release();worker.join(3)
+        self.assertFalse(any(m.enabled for m in hw.motors))
 
     def test_cancel_and_stop_do_not_require_planner_lock(self):
         hw,app=self.make();lease=self.start(hw,app)
@@ -370,14 +494,10 @@ class JogExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'expired'):
             app.post('/api/execute',{'plan_id':p['id'],'confirm':'EXECUTE ON REBOT'})
 
-    def test_preview_ownership_and_no_can_or_executable_plan(self):
+    def test_editor_preview_api_is_removed_and_cannot_enable_motors(self):
         hw=Hardware();app=Application(hw)
         self.addCleanup(app.held_planner.close)
-        with patch('rebot_planner.server.JogStream',lambda start,tool,obstacles,**kw: JogStream(start,tool,obstacles,planner=FastPlanner(tool),**kw)):
-            p=app.post('/api/jog/preview/start',{'tool':'gripper','start':HOME,'obstacles':[]})
-        self.addCleanup(app.jog_preview.close)
-        self.assertTrue(p['simulation_only']);self.assertFalse(app.plans)
-        with self.assertRaises(ValueError): app.post('/api/jog/preview/close',{'token':'other'})
-        app.post('/api/jog/preview/input',{'token':p['token'],'sequence':1,'direction':{'j1':1},'jog_speed':1.})
-        app.post('/api/jog/preview/close',{'token':p['token']})
+        for action in ('start','input','read','close'):
+            with self.assertRaisesRegex(ValueError,'Unknown API endpoint'):
+                app.post('/api/jog/preview/'+action,{})
         self.assertIsNone(hw.controller)

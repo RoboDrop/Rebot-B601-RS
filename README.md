@@ -131,8 +131,9 @@ Its pinned HID/USB packages live in `.runtime/controller-venv`, separate from
 the live robot environment. macOS also needs libusb (`brew install libusb` if
 it is not already installed). No additional server or login service is needed.
 
-Open **Controller jog** in the header, then **Connect USB controller**. The
-dialog shows the Switch 2 Pro Controller, live inputs, and the complete mapping.
+Open **Controller jog** in the header. It automatically connects to the USB
+Switch 2 Pro Controller and shows its live inputs and complete mapping. Use
+**Reconnect USB** if the cable or controller was disconnected.
 After updating Studio, stop and relaunch the backend while the robot is
 disconnected, then reload the browser. Opening `start-motion-studio.command`
 while a server is already running reuses that server; it does not load new
@@ -146,27 +147,27 @@ may take several seconds after reconnecting the cable. The reader exits when
 the dialog closes or stops polling for five seconds. It is never started on
 application launch or import.
 
-Use **Preview in editor** to try the controls without moving hardware. For the
-robot, connect normally in Settings, match the installed tool, then choose
-**Start robot jogging**. This button enables a position hold, then accepts
+Jogging controls the physical robot only. Connect the robot normally in Settings,
+match the installed tool, then open the dialog and choose **Start robot jogging**. This button enables a position hold, then accepts
 velocity commands from the sticks and buttons. Let go of both sticks and release
 all buttons first. Controller jogging has **collision checking disabled** in
-both robot mode and editor preview, including startup and live monitoring.
+robot jogging, including startup and live monitoring.
 Recorded joint travel limits remain active; the operator watches clearance.
 There are no additional confirmation checkboxes. Ordinary sequence planning and
 playback retain their collision checks.
 
 | Control | Default command |
 | --- | --- |
-| Left stick horizontal / vertical | World X / Y translation |
-| Right stick vertical / horizontal | World Z height / J6 tool rotation |
-| L / R | J4 − / + |
-| ZL / ZR | J5 − / + |
-| D-pad up / down | J2 + / − |
-| D-pad left / right | J3 − / + |
+| D-pad left / right, up / down | World X − / +, Y + / −; fixed tool orientation |
+| Left stick up / down | World Z + / −; fixed tool orientation |
+| Left stick horizontal | Unassigned |
+| Right stick left / right, up / down | J4 − / +, J5 + / − wrist movement |
+| L1 / R1 (L / R) | J6 wrist rotation − / + |
+| L2 / R2 (ZL / ZR) | J1 base rotation − / + |
+| − / + | Rewind / redo the last completed jog movement |
 | A or Capture | Save point to the shared pose library |
 | X | Rename the selected saved point |
-| GL / GR, or − / + | Decrease / increase jog speed by 10% |
+| GL / GR | Decrease / increase jog speed by 10% |
 | Y | Reset jog speed to 30% |
 | B or Home, or Escape | Pause jogging |
 
@@ -175,7 +176,8 @@ assigns buttons, and adjusts the dead zone. Mappings persist in this browser.
 J1 and finger travel are available as alternative mappings; Wingman never
 commands J7. C is not exposed by this USB report profile. Translation, joint
 rotation and finger motion are separate groups: the strongest group wins,
-while X/Y/Z can combine for diagonals.
+while X/Y/Z can combine for diagonals. The new directional defaults replace the
+previous layout; saved point/action buttons and dead-zone preferences are retained.
 
 Jogging is continuous and has no fixed move distance. At 100%, requested rates
 are up to 100 mm/s translation, 45°/s joint rotation, or 10 mm/s nominal per-finger
@@ -195,6 +197,18 @@ and distance needed to decelerate. A joint-limit message identifies the joint;
 choose another direction, reduce speed, or release and retry. XYZ commands also
 need a reachable direction from the current arm configuration.
 
+Each press of **−** retraces one completed jog movement, including its curved
+path, and **+** redoes it. A movement runs from a stationary start until the arm
+stops again; changing direction without stopping stays in the same movement.
+A press during jogging first brakes to a settled hold, then starts the retrace.
+Retracing uses the recorded pace, reduced when the selected speed is lower.
+The same joint limits, input timeout and bounded stopping apply. **B**, Pause,
+focus/input loss, or a new direction interrupts a retrace. An interrupted retrace
+clears the old history because its endpoint has changed. A fresh jog after rewind
+replaces the redo branch. History belongs to the current powered jogging session
+and retains up to 32 movements within a bounded 12,000-span buffer; an overlong
+single movement resets history. It is separate from project Undo/Redo.
+
 **Stop robot** uses the existing independent stop path (powered hold with gravity
 support; torque off otherwise). **Release motors** requires a double-click; if
 assigned to a controller button, two distinct presses within 0.7 seconds are
@@ -204,8 +218,7 @@ buttons first; this does not move or home the robot.
 Saving while jogging brakes smoothly and waits for a settled
 hold, then saves fresh **measured** angles rather than target or clipped angles.
 Enter the next point's name before capture, or select and rename any saved point
-in the dialog. In editor preview, saving uses the editor pose and is labeled
-accordingly. Points and renames use the normal project autosave, undo/redo and
+in the dialog. Points and renames use the normal project autosave, undo/redo and
 export/import; existing sequence snapshots retain their original names/poses.
 
 ## Connect and control this robot

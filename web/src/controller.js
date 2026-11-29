@@ -1,20 +1,20 @@
 export const AXES = { x: "X · world", y: "Y · world", z: "Z · height",
   j1: "J1 · base", j2: "J2 · shoulder", j3: "J3 · elbow", j4: "J4 · wrist",
   j5: "J5 · tilt", j6: "J6 · tool rotation", gripper: "Finger travel", none: "Unassigned" };
-export const BUTTONS = { A: "A", B: "B", X: "X", Y: "Y", L: "L", R: "R", ZL: "ZL", ZR: "ZR",
+export const BUTTONS = { A: "A", B: "B", X: "X", Y: "Y", L: "L1 · L", R: "R1 · R", ZL: "L2 · ZL", ZR: "R2 · ZR",
   GL: "GL · back left", GR: "GR · back right", up: "D-pad ↑", down: "D-pad ↓",
   left: "D-pad ←", right: "D-pad →", minus: "−", plus: "+", LS: "Left stick press", RS: "Right stick press",
   capture: "Capture", home: "Home" };
 export const ACTIONS = { none: "Unassigned", save: "Save point", rename: "Rename selected point",
-  pause: "Pause jogging", slower: "Speed −10%", faster: "Speed +10%", reset_speed: "Speed 30%",
+  pause: "Pause jogging", rewind: "Rewind motion", redo: "Redo motion", slower: "Speed −10%", faster: "Speed +10%", reset_speed: "Speed 30%",
   release: "Release motors · double press", ...Object.fromEntries(Object.entries(AXES).filter(([k]) => k !== "none")
     .flatMap(([key, title]) => [[`${key}-`, `${title} −`], [`${key}+`, `${title} +`]])) };
 export const DEFAULT_MAPPING = {
-  axes: { lx: { command: "x", invert: false }, ly: { command: "y", invert: true },
-    rx: { command: "j6", invert: false }, ry: { command: "z", invert: true } },
-  buttons: { A: "save", X: "rename", B: "pause", Y: "reset_speed", L: "j4-", R: "j4+",
-    ZL: "j5-", ZR: "j5+", GL: "slower", GR: "faster", minus: "slower", plus: "faster",
-    up: "j2+", down: "j2-", left: "j3-", right: "j3+", LS: "none", RS: "none",
+  axes: { lx: { command: "none", invert: false }, ly: { command: "z", invert: true },
+    rx: { command: "j4", invert: false }, ry: { command: "j5", invert: true } },
+  buttons: { A: "save", X: "rename", B: "pause", Y: "reset_speed", L: "j6-", R: "j6+",
+    ZL: "j1-", ZR: "j1+", GL: "slower", GR: "faster", minus: "rewind", plus: "redo",
+    up: "y+", down: "y-", left: "x-", right: "x+", LS: "none", RS: "none",
     capture: "save", home: "pause" }, deadzone: .15,
 };
 export function sanitizeMapping(value) {
@@ -29,8 +29,16 @@ export function sanitizeMapping(value) {
   if (Number.isFinite(value?.deadzone) && value.deadzone >= .1 && value.deadzone <= .4) result.deadzone = value.deadzone;
   return result;
 }
+export const MAPPING_KEY = "rebot-switch2-v2";
 export function loadMapping() {
-  try { return sanitizeMapping(JSON.parse(localStorage.getItem("rebot-switch2-v1"))); }
+  try {
+    const current = localStorage.getItem(MAPPING_KEY);
+    if (current) return sanitizeMapping(JSON.parse(current));
+    const previous = JSON.parse(localStorage.getItem('rebot-switch2-v1'));
+    const buttons = Object.fromEntries(['A','B','X','Y','GL','GR','LS','RS','capture','home']
+      .filter(key => previous?.buttons?.[key]).map(key => [key, previous.buttons[key]]));
+    return sanitizeMapping({ buttons, deadzone: previous?.deadzone });
+  }
   catch { return sanitizeMapping(null); }
 }
 export function deadzone(value, zone) {
@@ -57,13 +65,9 @@ export function controllerDirection(sample, mapping, tool) {
   const group = groups.sort((a, b) => Math.max(...b.map(k => Math.abs(values[k] || 0))) - Math.max(...a.map(k => Math.abs(values[k] || 0))))[0];
   return Object.fromEntries(group.filter(k => Math.abs(values[k] || 0) > .001).map(k => [k, Math.max(-1, Math.min(1, values[k]))]));
 }
-export function directionKey(direction) {
-  return Object.entries(direction).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}:${Math.sign(v)}`).join(",");
-}
-
-export function jogFeedback(stream, physical = true) {
+export function jogFeedback(stream) {
   if (stream?.error) return { pause: true, bad: true,
-    text: `${stream.error} Let go of both sticks and all direction buttons, then press ${physical ? 'Resume robot jogging' : 'Preview in editor'}.` };
+    text: `${stream.error} Let go of both sticks and all direction buttons, then press Resume robot jogging.` };
   if (stream?.blocked_reason) return { pause: false, bad: true,
     text: `${stream.blocked_reason} You can choose another direction without pressing Resume.` };
   if (stream?.notice) return { pause: false, bad: false, text: stream.notice };

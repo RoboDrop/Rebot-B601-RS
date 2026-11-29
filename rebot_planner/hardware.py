@@ -278,7 +278,7 @@ class Hardware:
                         "effort_nm": self.gravity_effort.tolist()},
             "teaching": self.teaching_session,
             "jog": self.jog_session,
-            "jog_protocol": 3,
+            "jog_protocol": 4,
             "jog_generation": self.jog_generation,
             "jog_stream": self.jog_stream.status() if self.jog_stream else None,
             "playback_accuracy": deepcopy(self.playback_accuracy),
@@ -975,12 +975,22 @@ class Hardware:
             return self.status()
 
     def jog_input(self, lease, direction, speed, sequence):
+        self._require_jog(lease)
+        self.jog_stream.update(direction, speed, sequence)
+        return self.status()
+
+    def _require_jog(self, lease):
         if not self.jog_session or not self.lease or not secrets.compare_digest(lease or '', self.lease):
             raise ValueError('Jogging belongs to a different execution session')
         if (self.abort.is_set() or self.support_pause.is_set() or self.phase not in ('running', 'holding')
                 or self.jog_stream is None):
             raise ValueError('Wait for a healthy active jogging session')
-        self.jog_stream.update(direction, speed, sequence)
+
+    def jog_history(self, lease, action, speed, sequence):
+        self._require_jog(lease)
+        if not self.status()['hold_settled']:
+            raise ValueError('Wait for a settled hold before rewinding or redoing')
+        self.jog_stream.retrace(action, speed, sequence)
         return self.status()
 
     def cancel_jog(self, lease, sequence):
@@ -991,7 +1001,7 @@ class Hardware:
             self.jog_generation += 1
             self.pending_plan = None
             if self.jog_stream:
-                self.jog_stream.update({}, .3, sequence)
+                self.jog_stream.update({}, .3, sequence, cancel=True)
             return self.status()
 
     def execute(self, plan, max_run_seconds=None):
