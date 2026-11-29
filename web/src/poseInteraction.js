@@ -52,7 +52,7 @@ export function solvePose(robot, seed, locks, goal = {}) {
     for (const [index, target] of locks) {
       result.push(...rotationError(robot.joints[`joint${index + 1}`].getWorldQuaternion(new THREE.Quaternion()), target).map(v => v * 8));
     }
-    if (goal.position) result.push(...goal.position.clone().sub(robot.joints[`joint${goal.index + 1}`].getWorldPosition(new THREE.Vector3())).toArray());
+    if (goal.position) result.push(...goal.position.clone().sub((goal.link ? robot.links[goal.link] : robot.joints[`joint${goal.index + 1}`]).getWorldPosition(new THREE.Vector3())).toArray());
     if (goal.angle !== undefined) result.push((goal.angle - values[goal.index]) * 0.25);
     return result;
   };
@@ -116,4 +116,22 @@ export function jointGuide(robot, q, locks, index, count = 49, finger = "gripper
   }
   applyPose(robot, q);
   return samples;
+}
+
+// Cartesian editor changes keep the TCP orientation and the other axes fixed.
+// Reject partial solutions instead of allowing an unreachable slider to drift.
+export function translateTool(robot, seed, locks, link, axis, value) {
+  if (!Number.isInteger(axis) || axis < 0 || axis > 2 || !Number.isFinite(value) ||
+      seed.some((v, i) => v < LOW[i] || v > HIGH[i])) return null;
+  applyPose(robot, seed);
+  const tcp = robot.links[link];
+  const position = tcp.getWorldPosition(new THREE.Vector3());
+  position.setComponent(axis, value);
+  const orientation = robot.joints.joint6.getWorldQuaternion(new THREE.Quaternion());
+  const fixed = new Map(locks);
+  fixed.set(5, orientation);
+  const result = solvePose(robot, seed, fixed, { link, position });
+  const reached = tcp.getWorldPosition(new THREE.Vector3()).distanceTo(position) < 0.0001;
+  applyPose(robot, seed);
+  return reached ? result : null;
 }

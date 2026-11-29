@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { applyPose, solvePose, jointGuide, gripperPose } from "./poseInteraction.js";
+import { applyPose, solvePose, jointGuide, gripperPose, translateTool } from "./poseInteraction.js";
 import URDFLoader from "urdf-loader";
 import wingmanAssets from "../../public/robot/tools/wingman/manifest.json" with { type: "json" };
 import { applyJointProfile, applyJointLimits } from "./jointProfile.js";
@@ -154,6 +154,11 @@ export default function Scene({
     if (editorRef) editorRef.current = {
       clearLocks() { up(); locks.clear(); select(null); },
       toggleLock() { ctx.toggleLock(); },
+      translate(axis, value) {
+        if (!ctx.robot || !props.current.editable) return null;
+        return translateTool(ctx.robot, props.current.q, locks,
+          toolConfiguration === "wingman" ? "wingman_tcp" : "gripper_end", axis, value);
+      },
       constrain(values, index) {
         if (!ctx.robot || !locks.size || index === 6) return values;
         return solvePose(ctx.robot, props.current.q, locks, { index, angle: values[index] });

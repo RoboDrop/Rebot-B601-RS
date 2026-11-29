@@ -40,7 +40,10 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
 
 1. Adjust joint angles and modeled finger travel, or drag joints in the 3D view.
    Use **Save editor pose** to save the displayed pose in the left panel. The **Edit / Hide** button toggles numeric
-   joint controls; **Position target / inverse kinematics** solves an XYZ
+   joint controls and **Straight XYZ** sliders. The XYZ sliders edit the tool position
+   along one world axis while preserving orientation and the other coordinates;
+   unreachable targets are rejected. They do not command hardware or certify a
+   collision-free path. **Position target / inverse kinematics** solves an XYZ
    endpoint with free orientation.
 2. Add saved poses to **Sequence**. Add waits, gripper actions, or **Linear XY**
    steps; reorder or remove steps as needed. A move stores a snapshot of its pose.

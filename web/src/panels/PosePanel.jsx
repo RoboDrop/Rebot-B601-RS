@@ -3,7 +3,7 @@ import { HOME_REFERENCE, homePose, displayJointAngle, storedJointAngle, LOW, HIG
 import { api, degrees, radians } from "../utils.js";
 
 export default function PosePanel({
-  doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, task, message, edit, addMove,
+  doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, tcp, updateCartesian, task, message, edit, addMove,
 }) {
   const [poseName, setPoseName] = useState("New pose");
   const [renaming, setRenaming] = useState(null);
@@ -17,7 +17,7 @@ export default function PosePanel({
       <div className="panel-title">
         <h2>Pose library</h2>
         <button className="editor-toggle" aria-expanded={showPoseEditor}
-          aria-controls="pose-editor" title="Show or hide joint angle controls"
+          aria-controls="pose-editor" title="Show or hide joint and XYZ controls"
           onClick={() => setShowPoseEditor(v => !v)}>⚙ {showPoseEditor ? "Hide" : "Edit"}</button>
       </div>
       <div className="scroll">
@@ -57,6 +57,27 @@ export default function PosePanel({
           </button>
         </div>
         {showPoseEditor && <div id="pose-editor">
+        <div className="section-label">STRAIGHT XYZ · MM</div>
+        <small className="capture-help">Move the tool along one world axis, keeping orientation fixed. Editor only; plan before execution.</small>
+        <div className="joint-controls">
+          {["X", "Y", "Z"].map((axis, i) => (
+            <div className="joint" key={axis}>
+              <div className="joint-heading">
+                <span className="joint-name">{axis}</span>
+                <span className="muted">Tool position</span>
+                <label>
+                  <input aria-label={`Tool ${axis} millimeters`} type="number" step="1"
+                    disabled={locked || !tcp} value={tcp ? Number((tcp[i] * 1000).toFixed(1)) : ""}
+                    onChange={e => { if (e.target.value !== "") updateCartesian(i, Number(e.target.value)); }} />
+                  <span>mm</span>
+                </label>
+              </div>
+              <input aria-label={`Tool ${axis} slider`} type="range" min="-1000" max="1000" step="1"
+                disabled={locked || !tcp} value={tcp ? tcp[i] * 1000 : 0}
+                onChange={e => updateCartesian(i, Number(e.target.value))} />
+            </div>
+          ))}
+        </div>
         <div className="section-label">
           {referenceHome ? "JOINT ANGLES FROM HOME" : "JOINT POSITION"}{" "}
           <button

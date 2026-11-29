@@ -33,6 +33,7 @@ function App() {
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
     [speed, setSpeed] = useState(1);
+  const [tcp, setTcp] = useState(null);
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(
       "Ready.",
@@ -320,6 +321,16 @@ function App() {
       capturePending.current = false;
     }
   }
+  function updateCartesian(axis, millimeters) {
+    if (locked || !Number.isFinite(millimeters)) return;
+    const values = poseEditor.current?.translate(axis, millimeters / 1000);
+    if (!values) {
+      message("XYZ target cannot be reached with the current orientation, locks, and joint limits.", true);
+      return;
+    }
+    edit(d => ({ ...d, q: values }));
+    message("XYZ editor pose updated. Plan a sequence to check collisions and the motion path.");
+  }
   function updateJoint(i, value) {
     if (locked || !Number.isFinite(value)) return;
     const values = [...q];
@@ -476,7 +487,7 @@ function App() {
         }}
       />
       <main>
-        <PosePanel {...{ doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, task, message, edit, addMove }} />
+        <PosePanel {...{ doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, tcp, updateCartesian, task, message, edit, addMove }} />
         <section className="workspace">
           <div className="viewport">
             <Scene
@@ -498,6 +509,7 @@ function App() {
                 if (err) message("Robot model could not load: " + err, true);
               }}
               onTcp={(xyz) => {
+                setTcp(previous => previous && previous.every((v, i) => Math.abs(v - xyz[i]) < 1e-9) ? previous : xyz);
                 if (tcpLabel.current)
                   tcpLabel.current.textContent = xyz
                     .map((n) => (n * 1000).toFixed(1))
