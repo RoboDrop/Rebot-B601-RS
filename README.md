@@ -39,31 +39,48 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
 ## Use Motion Studio
 
 1. Adjust joint angles and modeled finger travel, or drag joints in the 3D view.
-   Use **Save editor pose** to save the displayed pose in the left panel. The **Edit / Hide** button toggles numeric
-   joint controls; **Position target / inverse kinematics** solves an XYZ
+   Use **Save editor pose** while the editor is open to save the displayed pose.
+   The **Edit / Hide** button toggles numeric joint controls and **XYZ** sliders. The XYZ sliders edit the tool position
+   along one world axis while preserving orientation and the other coordinates;
+   unreachable targets are rejected. They do not command hardware or certify a
+   collision-free path. **Position target (IK)** solves an XYZ
    endpoint with free orientation.
-2. Add saved poses to **Sequence**. Add waits, gripper actions, or **Linear XY**
-   steps; reorder or remove steps as needed. A move stores a snapshot of its pose.
+2. Add saved poses to **Sequence**. Add waits or gripper actions; reorder or
+   remove steps as needed. A move stores a snapshot of its pose.
 3. Add measured workcell boxes in **Scene**. The visual grid is not a floor
    obstacle. Collision checks cover the modeled arm and enabled boxes.
 4. Choose **Motion speed** and **Motion ramps**, then **Plan sequence**. When
    connected, the server reads a fresh robot start pose. Otherwise it uses the
    editor pose. Changing the editor does not move the physical robot.
-   For a joint or Linear XY move, check **Step speed** to override only that
+   For a joint move, check **Step speed** to override only that
    arm movement. Uncheck it to inherit the global speed; ramps remain global.
 5. Play, pause, or scrub the preview at 1×, 2×, 4×, or 8×. Export the project to retain poses, steps,
    and obstacles; export the trajectory for calculations. Editing or importing
    a project invalidates its plan and requires replanning.
 
-To teach a pose by hand, first use **Settings → Connect / read positions**.
+Use **Connect**, **Capture live pose**, and **Disconnect** in the upper-right header.
+**Settings** contains **Hotkeys**, **Import project**, and **Export project**.
+The camera lock and joint-circle toggle sit beside **Isometric**, **Front**, and
+**Top**. Hold **Shift** and drag anywhere on the model to pan; camera lock
+blocks orbit, pan, and zoom. Hiding the circles preserves existing joint locks.
+The pose editor’s ▲/▼ buttons adjust numeric values. Hover or focus an info
+button for larger explanatory text.
+
+To teach a pose by hand, first use **Connect** in the header.
 Support the arm with all installed motors off, position it manually, enter a
 name at the top of **Pose library**, and click **Save robot pose**. Each click
 requests fresh telemetry and saves the measured pose directly into the library,
 also displaying it in the editor. It works with both the gripper and Wingman.
 The button never enables torque or commands motion. Capture requires verified
 joint setup, matching project/installed tools, fresh healthy feedback, and
-motors off. An out-of-bounds measurement is rejected rather than clipped;
+motors off (or stable powered teaching after its gain transition, described below).
+An out-of-bounds measurement is rejected rather than clipped;
 capture is not a collision certification. Plan and preview before executing.
+
+Use the small pencil button beside a saved pose to edit it. Adjust the sliders
+or name, then **Save changes** to update that pose. **Cancel edit** restores its
+saved angles without changing the library. Existing sequence snapshots stay
+unchanged; saved edits use normal autosave and undo/redo.
 
 Use **Rename** beside any saved pose, enter its new name, and choose **Save
 name** (or press Enter). Cancel or Escape discards the rename. Captures and
@@ -71,10 +88,20 @@ renames autosave, support undo/redo, and survive project export/import. Existing
 sequence steps retain their saved pose/name snapshots; newly added steps use
 the renamed library entry.
 
+**Default Home** has a lock icon and cannot be deleted. Existing projects
+receive the current Studio Home for each tool: Wingman's measured folded Home
+and the gripper's Ready pose. The small house button (**Set as Home**) on any saved pose replaces the
+default for the selected tool; the controller dialog also offers **Set selected
+point as Home** while paused. Home is stored separately from the deletable pose
+library, supports undo/redo, and survives autosave and project export/import.
+Older imports without Home data receive the existing Studio references.
+Loading Default Home only updates the editor. Customizing it does not change
+the measured angle-display reference, calibration, encoder zeros, or limits.
+
 Projects autosave under `rebot-project-v1` in this browser's local storage.
 Existing project exports in `projects/` are retained; they are never loaded
-or executed automatically. `linear-xy-example.json` demonstrates a relative XY
-out-and-back move. Earlier exports are recovery snapshots of user work.
+or executed automatically. Legacy Linear XY steps are retained on import for recovery, but must be removed
+before planning in Studio. Existing example files remain unchanged.
 
 With Wingman selected, **Home / zero** loads the measured folded reference in
 the editor. The six arm angle controls and pose summaries display angles
@@ -110,15 +137,142 @@ Evidence and previous references are preserved in
 The measured home is retained exactly even if a different active limit profile
 excludes it; planning still enforces that profile's limits.
 
-**Linear XY** moves both horizontal axes together while preserving height,
-full wrist orientation, and finger travel. Enter signed millimeter deltas.
-The planner solves a nearby continuous joint path and checks the interpolated
-motion; it rejects unreachable, colliding, or over-budget paths.
-
 Useful shortcuts: **⌘Z / Ctrl+Z** undo; **⇧⌘Z / Ctrl+Shift+Z** redo; **C** camera
 lock; **L** selected joint orientation lock; **E** numeric editor; **1/2/3**
 camera views; **?** shortcut list. **Escape** pauses preview and requests Stop
 if physical control is active. Joint locks clear when loading a pose or preview.
+
+### Jog with a Nintendo Switch 2 Pro Controller
+
+Install the optional USB reader once with `sh scripts/controller-setup.sh`.
+Its pinned HID/USB packages live in `.runtime/controller-venv`, separate from
+the live robot environment. macOS also needs libusb (`brew install libusb` if
+it is not already installed). No additional server or login service is needed.
+
+Open **Controller jog** in the header. It automatically connects to the USB
+Switch 2 Pro Controller and shows its live inputs and complete mapping. Use
+**Reconnect USB** if the cable or controller was disconnected.
+After updating Studio, stop and relaunch the backend while the robot is
+disconnected, then reload the browser. Opening `start-motion-studio.command`
+while a server is already running reuses that server; it does not load new
+Python endpoints. An older backend can show the new dialog but reject its
+Connect button with **Unknown API endpoint**.
+The current dialog also requires jog protocol 7 before enabling jogging or
+Return Home, so a backend without latched fault hold cannot be used through
+the updated controls. Support the arm and disconnect before restarting.
+USB initialization and button/report decoding use the protocol documented in
+[RoboDrop/Switch2Controller_PF400](https://github.com/RoboDrop/Switch2Controller_PF400).
+Only Nintendo USB `057e:2069` is opened; connecting this input device never
+connects CAN, enables robot torque, or changes host networking. Initialization
+may take several seconds after reconnecting the cable. The reader exits when
+the dialog closes or stops polling for five seconds. It is never started on
+application launch or import.
+
+Jogging controls the physical robot only. Connect the robot using the header,
+match the installed tool, then open the dialog and choose **Start robot jogging**. This button enables a position hold, then accepts
+velocity commands from the sticks and buttons. Let go of both sticks and release
+all buttons first. Controller jogging has **collision checking disabled** in
+robot jogging, including startup and live monitoring.
+Recorded joint travel limits remain active; the operator watches clearance.
+There are no additional confirmation checkboxes. Ordinary sequence planning and
+playback retain their collision checks.
+
+| Control | Default command |
+| --- | --- |
+| D-pad left / right, up / down | World X − / +, Y + / −; fixed tool orientation |
+| Left stick up / down | World Z + / −; fixed tool orientation |
+| Left stick horizontal | Unassigned |
+| Right stick left / right, up / down | J4 − / +, J5 + / − wrist movement |
+| L1 / R1 (L / R) | J6 wrist rotation − / + |
+| L2 / R2 (ZL / ZR) | J1 base rotation − / + |
+| − / + | Rewind / redo the last completed jog movement |
+| A or Capture | Save point to the shared pose library |
+| X | Rename the selected saved point |
+| GL / GR | Decrease / increase jog speed by 10% |
+| Y | Reset jog speed to 30% |
+| B or Home, or Escape | Pause jogging |
+
+**Edit commands & directions** changes each stick axis, reverses direction,
+assigns buttons, and adjusts the dead zone. Mappings persist in this browser.
+J1 and finger travel are available as alternative mappings; Wingman never
+commands J7. C is not exposed by this USB report profile. Translation, joint
+rotation and finger motion are separate groups: the strongest group wins,
+while X/Y/Z can combine for diagonals. The new directional defaults replace the
+previous layout; saved point/action buttons and dead-zone preferences are retained.
+
+Jogging is continuous and has no fixed move distance. At 100%, requested rates
+are up to 100 mm/s translation, 45°/s joint rotation, or 10 mm/s nominal per-finger
+travel. The speed slider spans **1–100%**. Sticks use a quadratic response outside
+the dead zone for fine movement near center while retaining full speed at full
+deflection. The controller is polled every 25 ms. Short velocity transitions
+replace the old 700 ms look-ahead; releasing a stick requests braking immediately,
+without finishing a long queued move. Acceleration and braking remain smooth.
+
+The motor loop stays at 50 Hz. Kinematics and joint-limit calculations use one
+isolated worker; there are no collision queries or collision-worker pool during
+jogging. Gravity support remains active for Wingman, with its calculations in the
+existing isolated worker. On macOS, explicit execution acquires a temporary
+user-initiated latency-critical activity and gives only the CAN worker
+user-interactive thread QoS, after the planning workers are warm and before
+enabling motors. The activity remains through powered holds and ends after
+motor disable; it prevents idle system sleep during that session without
+changing persistent power settings. Import, startup and telemetry connection
+do not acquire it. Failure to establish the protection blocks motor enable.
+These OS scheduling hints cannot guarantee deadlines or remove Python GIL
+contention. Encoder feedback, tracking, temperature, motor watchdog,
+and browser/input lease checks remain in force. Repeated identical button input
+renews the input lease without rebuilding movement history. Jog curve sampling
+never waits for the jog planning/history lock: it can follow the already
+approved curve and its bounded stop while that lock is busy.
+Lost input (350 ms), B/Home/Escape,
+closing the dialog or switching away stops jogging. Stopping still takes the time
+and distance needed to decelerate. A joint-limit message identifies the joint;
+choose another direction, reduce speed, or release and retry. XYZ commands also
+need a reachable direction from the current arm configuration.
+
+Each press of **−** retraces one completed jog movement, including its curved
+path, and **+** redoes it. A movement runs from a stationary start until the arm
+stops again; changing direction without stopping stays in the same movement.
+A press during jogging first brakes to a settled hold, then starts the retrace.
+Retracing uses the recorded pace, reduced when the selected speed is lower.
+The same joint limits, input timeout and bounded stopping apply. **B**, Pause,
+focus/input loss, or a new direction interrupts a retrace. An interrupted retrace
+clears the old history because its endpoint has changed. A fresh jog after rewind
+replaces the redo branch. History belongs to the current powered jogging session
+and retains up to 32 movements within a bounded 12,000-span buffer; an overlong
+single movement resets history. It is separate from project Undo/Redo.
+
+**Return to Home** in Controller jog is a single-click physical-motion command
+within an already powered jogging session. Release the sticks and direction
+buttons, then click it. Studio brakes to a settled hold, plans from that held
+position to the selected tool's Default Home, and executes the server-retained
+route on the same motor session. Unlike manual jogging, this route and live
+feedback are collision checked against the session's scene. Invalid limits,
+collisions, stale starts, or failed planning block the return and report why;
+no limits or collision exclusions are relaxed. Return speed is conservative,
+using the lower of the project speed and the jog slider fraction (with the
+planner's minimum speed), and the project ramps.
+
+Keep the dialog focused and the controller connected. Pause, B/Home/Escape,
+input loss, closing the dialog, or a new direction cancels the return using the
+existing Stop behavior: powered hold with gravity support, torque off otherwise.
+The return ends in a powered hold; it never releases motors automatically.
+Wait for **Home reached**, verify the physical resting position and support the
+arm, then double-click **Release motors**. A saved Home is a requested shutdown
+position, not certification that the arm can support itself without power.
+After returning, release motors before starting another jogging session.
+
+**Stop robot** uses the existing independent stop path (powered hold with gravity
+support; torque off otherwise). **Release motors** requires a double-click; if
+assigned to a controller button, two distinct presses within 0.7 seconds are
+required. Resuming after focus or input loss requires releasing the sticks and
+buttons first; this does not move or home the robot.
+
+Saving while jogging brakes smoothly and waits for a settled
+hold, then saves fresh **measured** angles rather than target or clipped angles.
+Enter the next point's name before capture, or select and rename any saved point
+in the dialog. Points and renames use the normal project autosave, undo/redo and
+export/import; existing sequence snapshots retain their original names/poses.
 
 ## Connect and control this robot
 
@@ -128,7 +282,7 @@ After the supported shutdown and physical tool replacement, start the updated
 Studio and reload the page. While disconnected, choose **Settings → Installed
 tool → Wingman v2 + robot side · 6 motors**, then connect normally. The driver
 registers only CAN IDs 1–6: it never queries, enables, commands, or waits for J7.
-Pose editing, XYZ IK, joint moves, Linear XY, preview, recording, motor-zero
+Pose editing, XYZ IK, joint moves, preview, recording, motor-zero
 review, supervised execution, hold, Stop, and fault checks use the six installed
 motors. This selection does not connect CAN or enable torque.
 
@@ -199,17 +353,103 @@ Daily launch options:
 | `./start-rebot.command` | Start/open the studio and connect telemetry; does not enable torque or move |
 | `./stop-rebot.command` | Disable torque, disconnect, and stop the launcher-owned server; support the arm first |
 
-In **Settings**, **Connect / read positions** starts telemetry without enabling
-motors. **Capture live pose as start** copies the measurement to the editor.
+In the upper-right header, **Connect** starts telemetry without enabling
+motors. **Capture live pose** copies the measurement to the editor.
 Plan and preview, then open **Sequence** and double-click **Physically Execute**. Execution requires the
 launch flag, verified configuration, a matching fresh start, and a valid server
 plan. A single click does not execute. Keep the controlling page open.
 
-The arm holds its final pose until **Stop & disable torque** in **Sequence**. Disconnect also
+Without gravity support (including the original gripper), the arm holds its final
+pose until **Stop & disable torque** in **Sequence**. Disconnect also
 releases the adapter. Stop, heartbeat loss, feedback faults, temperature,
 tracking error, and collision faults disable torque; support the arm if it could
 fall. Connecting at an out-of-range pose is allowed for observation, but planning
 and execution remain blocked. Do not widen limits to silence a pose warning.
+
+### Gravity-assisted teaching and playback
+
+The server automatically loads the estimated bare-Wingman model from
+`config/gravity.wingman.json` when Wingman is installed. No manually certified
+profile, qualification boolean, or hash needs to be supplied. The model uses
+published/CAD/print estimates: approximately 210 g for the complete wrist
+assembly, with a provisional COM 22 mm forward of link6's origin. These are not
+measured values or a physical accuracy claim. The existing execution flag and
+explicit motor-enable confirmation remain required. Launching never enables
+motors. The original gripper retains its existing controller behavior.
+
+`--gravity-profile /path/to/load-data.json` is an optional engineering override;
+`config/gravity.example.json` is an incomplete template for that override.
+Missing/invalid load data, mismatched assembly geometry and nonzero attached
+payloads block execution instead of silently falling back.
+
+The isolated geometry worker computes static gravity effort using the existing
+model transforms and explicit installed mass/center-of-mass data. Playback adds
+bounded, rate-limited feedforward to the commissioned position gains. At the
+sequence endpoints it reports the measured joint error against the unchanged
+0.003 rad (0.17°) accuracy target. This is informational: playback follows the
+planned timing, including when that accuracy target is missed. The final report
+updates while the motors hold the final target. It does not learn torque, accumulate integral correction,
+change saved angles, or automatically return Home. Absolute tool accuracy and
+repeatability still require measurement; friction, compliance and calibration
+errors are not eliminated by a gravity model.
+
+In **Settings → Gravity Support**, click **Start gravity mode** once to power
+the arm. Teaching follows Seeed example 9's basic control: a half-second smooth
+transition from holding gains to Kp=15 / Kd=2.5, then each position target follows
+the measured joint position with gravity feedforward. These values match the
+current RS `profiles.basic` configuration, rather than the older wiki's 2/1
+example. There is no fixed-Home drift check or low movement-speed latch.
+Once the state says `teaching`, guide the arm and click **Pause & hold position**.
+Enter a name in **Pose library** and click **Save robot pose** while the motors
+hold. Click **Resume gravity mode** to teach another position without releasing
+torque; the same half-second transition starts from the current held pose.
+You can also save while stationary in hand guidance.
+Saving still requires stable, fresh measured feedback and all six motors running.
+The six-motor Wingman model, calibrated mappings, collision worker, and 50 Hz
+commissioned command rate remain in use. No automatic Home route is copied.
+See [the pinned source and adaptations](docs/hardware/gravity-support.md).
+
+In this mode, **Pause & hold position**, the teaching deadline, heartbeat loss,
+or motion outrunning a fresh gravity calculation ends
+guidance/playback and enters a powered position
+hold. Full position gains and the last valid gravity effort are retained; there
+is no automatic restart or return route. A stable paused teaching session can
+resume explicitly from its controlling browser tab; paused playback requires
+release and replanning. **Release motors** is a double-click
+torque-off action, available in the panel and the floating controls on every
+tab. Release ends a normal powered pause in Ready, without requiring a restart;
+actual faults remain faults. A paused guidance session displays its reason
+beside the release control. During an established gravity-supported run,
+software faults (including timing overruns), stale/missing feedback, geometry
+failures, and failed CAN sends cancel motion and latch a fixed position hold.
+Recovery retains the last transmitted position, zero velocity, commissioned
+position gains and last valid gravity effort. It does not require a fresh
+encoder packet before attempting to retain support, recompute a route, resume
+motion, re-enable a stopped motor, or clear a fault. Faults remain visible.
+Repeated hold errors do not unwind into global torque-off cleanup. Every joint's
+hold send is attempted even if another send fails. A confirmed drive fault or
+temperature cutoff sends zero effort once to that joint, then stops refreshing
+it; other joints retain hold attempts. Recovery never calls the blocking
+acknowledgement-based disable API. Feedback reads use the existing background
+receive cache instead of competing with its unbounded receive drain.
+The UI reports unverified support and unavailable joints instead of claiming
+that the arm is held when feedback or communication cannot verify it.
+
+Only explicit Release, disconnect, or server shutdown disables all motors after
+a fully enabled supported run. Interrupted startup and execution without gravity
+support retain their existing shutdown behavior. Fault holds cannot resume motion
+in the same session. Support the arm before explicitly releasing motors.
+The 300 ms drive watchdog is unchanged: a host/process/CAN outage can still
+expire it before software recovers, and this code must never re-enable that
+motor. This change removes software-triggered cascading torque-off; it cannot
+guarantee support through a drive, power, or host outage. The November 29 stall's
+initiating cause remains unproven; fake-motor tests are not physical validation.
+
+Load data is bound to the tool assembly. Model/controller/configuration changes
+while a server is running require restart, and traces retain the loaded source
+and load-data identities. [Gravity support setup](docs/hardware/gravity-support.md)
+records the estimates, limitations and supported checks to perform before relying
+on physical repeatability. No motor fault protections are disabled or auto-cleared.
 
 Disconnect continues in the background if CAN shutdown takes longer than five
 seconds. Repeated Stop/disconnect requests share that pending shutdown; wait
@@ -248,7 +488,7 @@ vibration.
 Use **Settings → Record joint limits** for the complete setup workflow. The
 separate reference-calibration and powered sweep tools have been removed.
 
-1. **Connect / read positions**, support the arm, and leave all motors off.
+1. **Connect**, support the arm, and leave all motors off.
    **Start recording**, then move each joint through its full physical travel by
    hand. With the gripper installed, fully close and open it empty. All installed joints are recorded
    together; no per-joint reference capture or endpoint marking is required.
@@ -285,7 +525,7 @@ planning/IK, hardware bounds, and isolated collision workers use the active
 limits and mapping. Old plans are discarded. Collision meshes, exclusions, and
 clearances are retained. A collision in the current resting pose is reported
 but does not prevent saving the recording; move the supported arm clear before
-planning. Physical execution still rejects collisions, out-of-bounds starts,
+planning. Sequence execution still rejects collisions, out-of-bounds starts,
 stale feedback, motor faults, and incomplete setup.
 
 The active limits and mapping are saved atomically in the selected local
@@ -311,7 +551,7 @@ zero, clears motor faults, or changes gains, modes, or range flags.
 The driver uses MotorBridge 0.6.0, 1 Mbps CAN, IDs 1–7 (1–6 with Wingman), host `0xFD`, and MIT
 position/velocity commands at 50 Hz by default (100 Hz is an explicit session
 option). It verifies the 300 ms motor watchdog before
-enable. Startup holds the fresh live pose with the verified profile gains, then
+enable. Sequence startup holds the fresh live pose with the verified profile gains, then
 smoothly aligns the target to the plan's start over at least one second. This
 short alignment is checked for bounds, speed, acceleration, jerk, and collisions
 before enable; it does not release holding stiffness while the arm is loaded.
@@ -351,17 +591,38 @@ Plan segments record overrides and their derivative limits; plan-level limits
 are the envelope of global and overridden limits. Software timing alone does
 not establish a physical improvement.
 
-**Export last motion trace** retains commanded/measured positions and velocities,
+**Export motion trace** retains commanded/measured positions and velocities,
 tracking error, raw encoder positions, temperatures, motor states, feedback ages,
 and command timing for startup, trajectory, and five seconds of settling.
 Fault diagnostics are retained with the trace. Export after stopping, before
 another run replaces it.
+Gravity runs additionally retain model feedforward, profile identity, powered
+waypoint position errors, pause diagnostics, and up to 60 seconds of extra powered-hold diagnostics. Trace motor
+arrays remain six entries for Wingman; no J7 query or command is introduced.
 Trace capacity covers the five-minute maximum trajectory, the permitted startup
 alignment, and five seconds settling at either rate. Numeric columns are
 preallocated; row reconstruction and serialization happen on export outside
 the motor loop. Per-motor host send times, feedback sequence IDs and receipt
 timestamps remain available. Missed deadlines are recorded and skipped, without
-catch-up bursts; the existing overrun, lease and watchdog limits are unchanged.
+catch-up bursts. The 150 ms overrun threshold, lease and watchdog limits are
+unchanged; supported timing interruptions use the latched fixed hold described above.
+The CAN deadline wait uses monotonic deadlines and relative sleeps of at most
+1 ms, checking explicit release before each sleep. It avoids macOS CPython
+3.11's wall-clock-based timed `Event.wait`, which an isolated native clock-fault
+test stretched from 20 ms to roughly 269 ms. The same injected clock fault
+leaves the replacement wait near 20 ms. This establishes and removes a concrete
+stall mechanism; it does not prove that a clock discontinuity caused the saved
+November 29 incident. No host clock, scheduling configuration, drive watchdog,
+or hardware connection is changed by the regression test.
+Bounded overrun metadata retains the first/latest interruption, its control
+stage, scheduled/observed times, command ages and total count, including a late
+wake-up that occurred before a feedback sample could be recorded.
+Traces also retain the applied scheduling policy, per-cycle process CPU time,
+deadline-wait entry/return (both monotonic and wall-clock time),
+and the last 16 garbage-collection intervals at an overrun. Comparing wall,
+control-thread CPU and process CPU time helps distinguish execution work from
+waiting; GC remains enabled with unchanged thresholds. These diagnostics do not
+by themselves prove which thread or OS policy caused a stall.
 Feedback is asynchronous; encoder tracking is not a direct vibration measurement.
 
 The optional physics environment is separate from the live controller:
@@ -429,6 +690,7 @@ Keep its generated outputs under `.runtime/analysis/`.
 | `rebot_planner/model.py` | Profile, kinematics, inverse kinematics, and CAD collision queries |
 | `planning.py`, `motion.py`, `cartesian_motion.py` | Route construction, time scaling, and trajectory evaluation |
 | `hardware.py`, `command_limits.py` | Explicit CAN connection, motor mapping, command bounds, and supervised execution |
+| `control_timing.py` | Session-scoped macOS activity/thread QoS, deadline-wait and bounded GC evidence; no CAN I/O |
 | `collision_monitor.py`, `planning_worker.py` | Isolated geometry processes so native work cannot block motor commands |
 | `trace.py`, `joint_recording.py` | Bounded run diagnostics, passive encoder evidence, recorded-limit proposals, and atomic setup saves |
 | `server.py` | Local HTTP API; no hardware connection on startup |
@@ -471,7 +733,8 @@ Collision meshes preserve disconnected CAD shells and selected concave patches.
 Modeled self-contact uses a 0.5 mm overlap threshold: smaller overlaps do not
 block planning, startup, or live collision monitoring. Reported blocking overlaps
 retain their full penetration depth. This operator-selected tolerance allows
-shallow CAD intersections; it does not establish physical clearance. Configured
+shallow CAD intersections; it does not establish physical clearance. Controller
+jogging bypasses these collision checks. Configured
 obstacles retain 2 mm clearance, including when self-contact is tolerated.
 Discrete checks and nominal CAD cannot account for unmodeled cables, payloads,
 fixtures, or tracking errors. The source geometry and license records remain in
@@ -489,7 +752,8 @@ npm run build
 
 The normal suite exercises model geometry, trajectory derivatives, project
 validation, pose editing, command encoding, telemetry, recording, execution
-leases, watchdogs, and fault handling using fake motors. It sends no physical
+leases, watchdogs, gravity virtual work, waypoint accuracy reporting, teaching interruptions,
+and fault handling using fake motors. It sends no physical
 CAN traffic. Physics tests run separately when the optional environment is
 installed. Test control changes in simulation before considering an explicitly
 authorized, attended robot run. Contributor constraints are in [AGENTS.md](AGENTS.md).

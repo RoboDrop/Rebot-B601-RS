@@ -11,6 +11,8 @@ from .hardware import Hardware
 from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
 from .planning_worker import PlanningWorker
+from .switch_controller import SwitchController
+from .jog import prepare_jog
 from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
 
 
@@ -21,6 +23,7 @@ class Application:
         self.plans = {}
         self.planning_lock = threading.Lock()
         self.held_planner = PlanningWorker()
+        self.switch_controller = SwitchController()
 
     @lru_cache(maxsize=3)
     def model(self, obstacles_json):
@@ -33,6 +36,31 @@ class Application:
         return plan
 
     def post(self, path, data):
+        if path == '/api/controller/connect':
+            if data:
+                raise ValueError('Controller connect takes no options')
+            return self.switch_controller.connect()
+        if path in ('/api/controller/read', '/api/controller/close'):
+            if set(data) != {'token'}:
+                raise ValueError('Controller token required')
+            return (self.switch_controller.snapshot(data['token']) if path.endswith('/read')
+                    else self.switch_controller.close(data['token']))
+        if path == '/api/jog/input':
+            if set(data) != {'lease', 'direction', 'jog_speed', 'sequence'}:
+                raise ValueError('Specify jog lease, direction, speed and input sequence')
+            return self.hardware.jog_input(data['lease'], data['direction'], data['jog_speed'], data['sequence'])
+        if path == '/api/jog/cancel':
+            if set(data) != {'lease', 'sequence'}:
+                raise ValueError('Specify jog lease and input sequence')
+            return self.hardware.cancel_jog(data['lease'], data['sequence'])
+        if path == '/api/jog/history':
+            if set(data) != {'lease', 'action', 'jog_speed', 'sequence'}:
+                raise ValueError('Specify jog lease, history action, speed and input sequence')
+            return self.hardware.jog_history(data['lease'], data['action'], data['jog_speed'], data['sequence'])
+        if path == '/api/jog/prepare':
+            return self.jog_plan(data)
+        if path == '/api/jog/home/plan':
+            return self.jog_home_plan(data)
         if path == "/api/tool":
             if set(data) != {"tool"}:
                 raise ValueError("Specify only the installed tool")
@@ -50,6 +78,25 @@ class Application:
             return self.hardware.heartbeat(data.get("lease"))
         if path == "/api/stop":
             return self.hardware.stop()
+        if path == '/api/release':
+            if data != {'confirm': 'RELEASE SUPPORTED ARM'}:
+                raise ValueError('Support the arm and explicitly confirm torque release')
+            return self.hardware.release()
+        if path == '/api/teach/resume':
+            if (set(data) != {'confirm', 'lease', 'hold_generation'}
+                    or data.get('confirm') != 'RESUME GRAVITY MODE'):
+                raise ValueError('Explicitly confirm returning to hand guidance')
+            return self.hardware.resume_teaching(data['lease'], data['hold_generation'])
+        if path == '/api/teach':
+            if data.get('confirm') != 'TEACH ON REBOT' or set(data) != {'confirm', 'obstacles'}:
+                raise ValueError('Explicitly confirm motor enable to start gravity teaching')
+            if not self.planning_lock.acquire(blocking=False):
+                raise ValueError('Wait for planning to finish before teaching')
+            try:
+                self.plans.clear()
+                return self.hardware.teach(data['obstacles'])
+            finally:
+                self.planning_lock.release()
         if path == "/api/connect":
             return self.hardware.connect()
         if path == "/api/read":
@@ -138,7 +185,9 @@ class Application:
         if path not in ("/api/plan", "/api/pose", "/api/ik", "/api/ik-pose"):
             raise ValueError("Unknown API endpoint")
         held_planning = path == "/api/plan" and data.get("start_source") == "held"
-        if (getattr(self.hardware, "phase", None) in ("preparing", "running", "holding", "stopping", "recording")
+        if held_planning and self.hardware.jog_session:
+            raise ValueError('Use the controller jog planner during jogging')
+        if (getattr(self.hardware, "phase", None) in ("preparing", "running", "holding", "stopping", "recording", 'teaching', 'teaching_transition', 'support_hold')
                 and not (held_planning and self.hardware.phase == "holding")):
             raise ValueError("Pause planning while hardware is active")
         if not self.planning_lock.acquire(blocking=False):
@@ -211,6 +260,60 @@ class Application:
         finally:
             self.planning_lock.release()
 
+    def jog_home_plan(self, data):
+        if set(data) != {'lease', 'tool', 'target', 'speed', 'ramp'}:
+            raise ValueError('Specify the Home target, tool, speed, ramps and jogging lease')
+        if data['tool'] != self.hardware.tool:
+            raise ValueError('Match the project and installed tool before returning Home')
+        if not self.planning_lock.acquire(blocking=False):
+            raise ValueError('Planner is busy; wait before returning Home')
+        try:
+            state = self.hardware.home_state(data['lease'])
+            generation = state['jog_generation']
+            start = list(state['hold_target'])
+
+            def check_state():
+                current = self.hardware.home_state(data['lease'])
+                if (current['jog_generation'] != generation or current['hold_target'] != start
+                        or current['hold_generation'] != state['hold_generation']):
+                    raise ValueError('Jogging changed during Home planning; try again')
+
+            # Ordinary collision-checked planning, entirely in the isolated worker.
+            payload = {'tool': data['tool'], 'start': start,
+                       'steps': [{'kind': 'move', 'name': 'Return to Home', 'q': data['target']}],
+                       'speed': data['speed'], 'ramp': data['ramp'],
+                       'obstacles': self.hardware.active_obstacles}
+            plan = self.held_planner.plan(payload, state['measured'], timeout=45, check_state=check_state)
+            check_state()
+            plan.update(return_home=True, start_source='held', jog_generation=generation,
+                        hold_generation=state['hold_generation'], measured_start=state['measured'])
+            return self.retain_plan(plan)
+        finally:
+            self.planning_lock.release()
+
+    def jog_plan(self, data):
+        if set(data) != {'tool', 'obstacles'}:
+            raise ValueError('Invalid controller jog options')
+        if data['tool'] != self.hardware.tool:
+            raise ValueError('Match the project and installed tool before jogging')
+        if not self.planning_lock.acquire(blocking=False):
+            raise ValueError('Planner is busy; wait before jogging')
+        try:
+            if self.hardware.phase != 'ready':
+                raise ValueError('Finish the active robot session before jogging')
+            state = self.hardware.read()
+            generation = self.hardware.setup_generation
+            if (not state['calibrated'] or not state['allowed'] or state['pose_warning']
+                    or any(state['motor_states'])):
+                raise ValueError('Jogging requires a ready, calibrated robot with physical execution enabled')
+            plan = prepare_jog(state['actual'], data['tool'], data['obstacles'])
+            if self.hardware.setup_generation != generation or self.hardware.phase != 'ready':
+                raise ValueError('Robot session changed during jog preparation')
+            plan.update(jog=True, start_source='live', jog_setup_generation=generation)
+            return self.retain_plan(plan)
+        finally:
+            self.planning_lock.release()
+
 
 def handler(application):
     class Handler(SimpleHTTPRequestHandler):
@@ -219,7 +322,7 @@ def handler(application):
 
         def log_request(self, code="-", size="-"):
             # Routine polling must not grow the server log indefinitely.
-            if str(code) == "200" and self.path in ("/api/status", "/api/heartbeat"):
+            if str(code) == "200" and self.path in ("/api/status", "/api/heartbeat", "/api/controller/read", "/api/jog/input"):
                 return
             super().log_request(code, size)
 
@@ -351,11 +454,13 @@ def main():
         help="Hardware configuration file; connection remains explicit in the UI",
     )
     parser.add_argument("--allow-physical-execution", action="store_true")
+    parser.add_argument('--gravity-profile', type=Path,
+                        help='Optional installed-load override; defaults to the estimated bare-Wingman model. Never enables motors on launch')
     parser.add_argument("--port", type=int, default=8776, help="Loopback HTTP port (default 8776)")
     args = parser.parse_args()
     if args.allow_physical_execution and not args.hardware:
         parser.error("--hardware is required for execution")
-    hw = Hardware(args.hardware, args.allow_physical_execution)
+    hw = Hardware(args.hardware, args.allow_physical_execution, gravity_profile_path=args.gravity_profile or 'auto')
     app = Application(hw)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(app))
 
@@ -380,6 +485,7 @@ def main():
     finally:
         hw.shutdown()
         app.held_planner.close()
+        app.switch_controller.close()
         server.server_close()
 
 

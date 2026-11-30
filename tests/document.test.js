@@ -156,3 +156,22 @@ test("tool selection round trips and legacy projects retain the gripper", () => 
   assert.equal(validateDocument(legacy).tool, "gripper");
   assert.throws(() => validateDocument({ ...original, tool: "unknown" }));
 });
+
+test('default Home survives empty libraries, legacy import, tool changes and undo without changing the measured reference', async () => {
+ const {projectHome,withProjectHome,defaultHomes} = await import('../web/src/document.js');
+ const {createHistory} = await import('../web/src/history.js');
+ const legacy = {...defaultDocument(), tool:'wingman', poses:[]}; delete legacy.homes;
+ const d = validateDocument(legacy);
+ assert.deepEqual(projectHome(d), HOME_REFERENCE.q);
+ const target = [...HOME_REFERENCE.q]; target[0] += .1;
+ const changed = withProjectHome(d, target);
+ const restored = validateDocument(JSON.parse(JSON.stringify(changed)));
+ assert.deepEqual(projectHome(restored),target);
+ assert.deepEqual(projectHome({...restored,tool:'gripper'}), HOME);
+ assert.deepEqual(defaultHomes().wingman, HOME_REFERENCE.q);
+ const history=createHistory(); history.record(d);
+ assert.deepEqual(projectHome(history.undo(changed)), HOME_REFERENCE.q);
+ assert.deepEqual(projectHome(history.redo(d)), target);
+ for (const homes of [null, [], {wingman:[0]}, {wingman:target.map(()=>NaN)}, {unknown:HOME}])
+   assert.throws(()=>validateDocument({...d,homes}));
+});

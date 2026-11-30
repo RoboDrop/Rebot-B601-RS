@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { URDFRobot, URDFJoint } from 'urdf-loader/src/URDFClasses.js';
-import { applyPose, solvePose, rotationError, jointGuide, gripperPose } from '../web/src/poseInteraction.js';
+import { applyPose, solvePose, rotationError, jointGuide, gripperPose, translateTool } from '../web/src/poseInteraction.js';
 import { applyJointProfile, applyJointLimits } from '../web/src/jointProfile.js';
 import { HOME, HOME_REFERENCE, LOW, HIGH, setJointLimits } from '../web/src/document.js';
 
@@ -170,4 +170,31 @@ test('new recorded limits reach existing 3D joints without changing CAD transfor
   applyPose(robot,[.5,...HOME.slice(1)],true);
   assert.equal(robot.joints.joint1.jointValue[0],.5);
  } finally {setJointLimits(before);}
+});
+
+
+test('XYZ edits translate each axis while preserving TCP orientation and finger travel', () => {
+  for (const axis of [0, 1, 2]) {
+    const robot = robotModel();
+    const tcp = robot.links.gripper_end;
+    const start = tcp.getWorldPosition(new THREE.Vector3());
+    const rotation = tcp.getWorldQuaternion(new THREE.Quaternion());
+    const target = start.clone(); target.setComponent(axis, start.getComponent(axis) + 0.003);
+    const result = translateTool(robot, HOME, new Map(), 'gripper_end', axis, target.getComponent(axis));
+    assert.ok(result, `axis ${axis} should reach a nearby target`);
+    assert.ok(tcp.getWorldPosition(new THREE.Vector3()).distanceTo(start) < 1e-9, 'solver restores the displayed pose');
+    applyPose(robot, result);
+    assert.ok(tcp.getWorldPosition(new THREE.Vector3()).distanceTo(target) < 0.0001);
+    assert.ok(tcp.getWorldQuaternion(new THREE.Quaternion()).angleTo(rotation) < 0.001);
+    assert.equal(result[6], HOME[6]);
+    result.forEach((value, i) => assert.ok(value >= LOW[i] && value <= HIGH[i]));
+  }
+});
+
+test('XYZ edits reject unreachable targets and preserve the original pose', () => {
+  const robot = robotModel();
+  assert.equal(translateTool(robot, HOME, new Map(), 'gripper_end', 2, 3), null);
+  HOME.forEach((value, i) => {
+    if (i < 6) assert.equal(robot.joints[`joint${i + 1}`].jointValue[0], value);
+  });
 });

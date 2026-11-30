@@ -34,6 +34,16 @@ test('captures the measured robot pose, independently of bounded and editor pose
   }
 });
 
+test('jog capture requires a settled hold without queued motion and saves measured coordinates', () => {
+  const state = {...snapshot('wingman'), phase:'holding',jog:true,hold_settled:true,
+    continuation_pending:false,motor_states:Array(6).fill(2)};
+  state.measured[0]=.21;
+  assert.deepEqual(capturedRobotPose(state,'wingman'),state.measured);
+  for (const change of [{jog:false},{hold_settled:false},{continuation_pending:true},{phase:'running'},
+    {feedback_ages_ms:Array(6).fill(101)}, {motor_states:Array(6).fill(0)}])
+    assert.throws(() => capturedRobotPose({...state,...change},'wingman'));
+});
+
 test('requires a ready calibrated robot, matching tools, and all installed motors off', () => {
   for (const phase of ['disconnected', 'preparing', 'running', 'holding', 'recording', 'stopping', 'fault'])
     assert.throws(() => capturedRobotPose({...snapshot(), phase}, 'gripper'));
@@ -76,4 +86,18 @@ test('boundary noise is not silently clipped and active recorded limits are resp
   assert.equal(capturedRobotPose(state, 'gripper')[0], .3);
   state.measured[6] = -.000001;
   assert.throws(() => capturedRobotPose(state, 'gripper'), /not clipped/);
+});
+
+test('powered teaching captures only stable fresh measurements with every motor running', () => {
+  const state = {...snapshot('wingman'), phase:'teaching', teaching:true,
+    gravity:{active:true}, teaching_capture_ready:true, motor_states:Array(6).fill(2)};
+  for (const phase of ['teaching', 'support_hold']) {
+    state.phase = phase;
+    state.measured[0] = .27;
+    state.hold_target = [...state.actual];
+    assert.deepEqual(capturedRobotPose(state, 'wingman'), state.measured);
+  for (const change of [{teaching_capture_ready:false}, {gravity:{active:false}},
+    {phase:'teaching_transition'}, {teaching:false}, {feedback_ages_ms:Array(6).fill(101)}, {motor_states:[2,2,2,2,2,0]}])
+    assert.throws(() => capturedRobotPose({...state, ...change}, 'wingman'));
+  }
 });

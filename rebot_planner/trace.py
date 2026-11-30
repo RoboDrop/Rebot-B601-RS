@@ -12,12 +12,12 @@ from .model import PROFILE
 # out of the control loop. Sequence IDs use int64, never floating point.
 _VECTOR_FIELDS = ("desired_position", "desired_velocity", "actual_position", "actual_velocity",
     "raw_position", "temperatures_c", "tracking_error", "feedback_age", "torque_nm",
-    "feedback_received_time", "feedback_timestamp_uncertainty")
+    "feedback_received_time", "feedback_timestamp_uncertainty", "gravity_nm")
 _SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time", "command_interval",
-    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s")
+    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s", "process_cpu_s")
 _STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
            "commands_ready", "sends_done", "cycle_done", "trace_done")
-_PHASES = ("ramp", "alignment", "motion", "settling")
+_PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold", "teaching_transition")
 _FIELDS = {**{k: (float, (7,)) for k in _VECTOR_FIELDS},
            **{k: (float, ()) for k in _SCALAR_FIELDS},
            **{k: (np.int64, (7,)) for k in ("feedback_sequence", "motor_states", "fault_codes")},
@@ -29,8 +29,12 @@ _FIELDS = {**{k: (float, (7,)) for k in _VECTOR_FIELDS},
 class MotionTrace:
     def __init__(self, plan, control_hz, capacity=None):
         self.lock = threading.Lock()
+        if plan.get('jog'):
+            plan = {**plan, 'duration': 300.}
         # Five-minute plan + <=15 s worst permitted startup alignment + settling.
-        self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20) * control_hz) + 1
+        # Retain extra diagnostics during powered pauses; never extends motion.
+        self.support_trace_seconds = 60 if plan.get('gravity_compensation') else 0
+        self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20 + self.support_trace_seconds) * control_hz) + 1
         self.motor_count = 6 if plan.get("tool", "gripper") == "wingman" else 7
         model_fields = {"desired_position", "desired_velocity", "actual_position", "actual_velocity", "tracking_error"}
         fields = {key: (dtype, ((self.motor_count, *shape[1:]) if shape and shape[0] == 7 and key not in model_fields else shape))
@@ -49,6 +53,7 @@ class MotionTrace:
             "plan_id": plan.get("id"), "speed": plan.get("speed"),
             "ramp": plan.get("ramp", 1), "duration": plan["duration"],
             "interpolation": plan.get("interpolation", "legacy"),
+            "collision_checking": plan.get('collision_checking', True),
             "control_hz": control_hz, "limits": plan.get("limits"),
             "settling_seconds": 5.0,
             "units": "J1–J6 rad, J7 m, time s; derivatives per second",
@@ -71,7 +76,7 @@ class MotionTrace:
         if row.get("phase") == "ramp":
             self.legacy_ramp_seconds = 1.
         startup = self.metadata.get("startup_alignment", {}).get("duration", self.legacy_ramp_seconds)
-        if row["wall_time"] > self.metadata["duration"] + startup + self.metadata["settling_seconds"]:
+        if row["wall_time"] > self.metadata["duration"] + startup + self.metadata["settling_seconds"] + self.support_trace_seconds:
             return
         if row.keys() - _FIELDS.keys():
             raise ValueError("Unknown motion trace fields")

@@ -1,12 +1,14 @@
+import Help from "../Help.jsx";
 import React from "react";
 import { api, degrees, download } from "../utils.js";
 import { TOOLS } from "../document.js";
 import { JointRecordingPanel } from "../JointRecordingPanel.jsx";
+import RobotStopControls from "../RobotStopControls.jsx";
 const motorState = (state) => state === 0 ? "off" : state === 2 ? "on" :
   Number.isFinite(state) ? `state ${state}` : "unknown";
 
 export default function HardwarePanel({
-  docTool, selectTool, hardware, setHardware, locked, online, busy, active, recording, task, message, replacePose, invalidatePlan, obstacles, recordingPreview, setRecordingPreview,
+  docTool, selectTool, startTeaching, resumeTeaching, hardware, setHardware, locked, online, busy, active, recording, task, message, invalidatePlan, obstacles, recordingPreview, setRecordingPreview,
 }) {
   return (
     <>
@@ -17,8 +19,8 @@ export default function HardwarePanel({
           {Object.entries(TOOLS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
-      <p className="validation">Select the assembly fitted to the wrist while disconnected.
-        {hardware.tool === "wingman" ? " J7 is absent. TCP: robot-side coupling face. Bare mechanical changer; no attached tool." : " J7 controls finger travel."}</p>
+      <Help label="Tool details">Select the assembly fitted to the wrist while disconnected.
+        {hardware.tool === "wingman" ? " J7 is absent. TCP: robot-side coupling face. Bare mechanical changer; no attached tool." : " J7 controls finger travel."}</Help>
       {docTool !== (hardware.tool ?? "gripper") && <p className="error-text">
         Project uses {TOOLS[docTool]}. Installed tool uses {TOOLS[hardware.tool ?? "gripper"]}.
         <button className="full" disabled={locked || !online || hardware.phase !== "disconnected"}
@@ -51,6 +53,20 @@ export default function HardwarePanel({
           ? "300 ms · readback verified"
           : "Verified before each run"}</dd>
       </dl>
+      <div className="section-label">GRAVITY SUPPORT</div>
+      <Help label={hardware.gravity?.ready ? "Load estimate" : "Unavailable"}>{hardware.gravity?.ready
+        ? `Estimated Wingman wrist load: ${Math.round(hardware.gravity.load_kg * 1000)} g. Playback uses gravity support and reports measured position error.`
+        : hardware.gravity?.reason || "Restart the controller to load the gravity support update."}</Help>
+      <button className="full" disabled={locked || !online || !hardware.allowed ||
+        !hardware.calibrated || !hardware.gravity?.ready || hardware.phase !== "ready" ||
+        docTool !== hardware.tool}
+        title="Power the arm in Seeed basic gravity mode"
+        onClick={startTeaching}>Start gravity mode</button>
+      <Help label="Hand guidance">Powers the arm and eases into hand guidance over half a second;
+        once the state says teaching, guide the arm, then Pause &amp; hold position.
+        Save robot pose in the Pose library; Resume gravity mode continues teaching.
+        Release motors turns motors off. Drive or power faults can still release the arm.</Help>
+      {hardware.gravity?.active && <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching }} />}
       <label className="section-label">
         COMMAND UPDATES
         <select aria-label="Command update rate" value={hardware.control_hz ?? 50}
@@ -70,58 +86,8 @@ export default function HardwarePanel({
             <option value={hardware.control_hz}>{hardware.control_hz} Hz · loaded profile</option>}
         </select>
       </label>
-      <p className="validation">Applied: {hardware.control_hz ?? "—"} Hz · profile: {hardware.configured_control_hz ?? "—"} Hz.
-        {" "}Changes command spacing, not motion or playback speed. Motors must be off. Session only.</p>
-      <button
-        className="full"
-        disabled={locked || !online}
-        onClick={() =>
-          task(async () => {
-            try {
-              setHardware(await api("connect", {}));
-            } catch (e) {
-              throw Error(`Robot connection failed: ${e.message}`);
-            }
-            message("CAN connected; motors have not been enabled.");
-          })
-        }
-      >
-        Connect / read positions
-      </button>
-      <button
-        className="full"
-        disabled={locked || !hardware.actual}
-        onClick={() =>
-          task(async () => {
-            const h = await api("read", {});
-            setHardware(h);
-            if (!h.actual)
-              throw Error(
-                "Record and apply joint limits first",
-              );
-            if (h.pose_warning) throw Error(h.pose_warning);
-            replacePose(h.actual);
-            message(
-              "Live pose captured. Plan the sequence from this start.",
-            );
-          })
-        }
-      >
-        Capture live pose as start
-      </button>
-      <button
-        className="full"
-        disabled={locked || hardware.phase === "disconnected"}
-        onClick={() => task(async () => {
-          const state = await api("disconnect", {});
-          setHardware(state);
-          message(state.phase !== "disconnected"
-            ? "Disconnect is still finishing; wait for the adapter to be released."
-            : state.error?.startsWith("Disable failed:")
-              ? "Adapter released, but motor disable failed. Torque state is unknown; support the arm."
-              : "CAN adapter released.");
-        })}
-      >Disconnect & release adapter</button>
+      <Help label="Update rate">Applied: {hardware.control_hz ?? "—"} Hz · profile: {hardware.configured_control_hz ?? "—"} Hz.
+        {" "}Changes command spacing, not motion or playback speed. Motors must be off. Session only.</Help>
       <JointRecordingPanel hardware={hardware} locked={locked} online={online}
         api={api} task={task} setHardware={setHardware}
         invalidatePlan={invalidatePlan} download={download} message={message}
@@ -157,7 +123,7 @@ export default function HardwarePanel({
           download(`rebot-motion-trace-${trace.plan_id || "run"}.json`, trace);
           message(`Exported ${trace.summary.samples} motion samples for speed and smoothness comparison.`);
         })}>
-        Export last motion trace
+        Export motion trace
       </button>
 
     </>

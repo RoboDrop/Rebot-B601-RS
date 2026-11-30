@@ -1,3 +1,4 @@
+import Help from "../Help.jsx";
 import React from "react";
 import { uid } from "../document.js";
 
@@ -27,7 +28,7 @@ export default function ScenePanel({
           }))
         }
       >
-        ＋ Add box obstacle
+        ＋ Add box
       </button>
       {doc.obstacles.map((b) => (
         <div className="obstacle" key={b.id}>
@@ -108,7 +109,7 @@ export default function ScenePanel({
           ))}
         </div>
       ))}
-      <p className="validation" title="CAD self-contact checks and a 2 mm margin for configured obstacles. The grid is not a floor obstacle. Small features and the physical workcell still need review.">Collision checks ⓘ</p>
+      <Help label="Collision checks">CAD self-contact checks and a 2 mm margin for configured obstacles. The grid is not a floor obstacle. Small features and the physical workcell still need review.</Help>
     </>
   );
 }

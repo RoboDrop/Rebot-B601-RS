@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "tool": "wingman",
+  "tool_manifest_sha256": "8f45a54168eef5a830667f8642cb03a263ca05957fddcafbb3f1a0f91f43d248",
+  "loads": {
+    "link6": {
+      "mass_kg": 0.21,
+      "com_m": [
+        0.0001,
+        0,
+        0.022
+      ],
+      "source": "Provisional combined estimate: 126 g catalogue robot-side changer, 48.6 g reconstructed PLA adapter print, 8.6 g CAD/5052 rotor, roughly 20\u201330 g allowance for replacement/additional hardware. Weighted COM rounded from the component estimates, hardware assumed near z=15 mm. Stock fastener accounting and actual print mass remain uncertain; this is NOT a measured or qualified assembly. See docs/hardware/wingman-gravity-sources-2026-11-28.json."
+    },
+    "wingman_tcp": {
+      "mass_kg": 0,
+      "com_m": [
+        0,
+        0,
+        0
+      ],
+      "source": "Bare robot-side changer only; no tool-side plate or attached payload."
+    }
+  },
+  "max_effort_nm": [
+    9,
+    9,
+    9,
+    3,
+    3,
+    3
+  ],
+  "effort_slew_nm_s": [
+    2,
+    2,
+    2,
+    1,
+    1,
+    1
+  ],
+  "teaching_kd": [
+    2.5,
+    2.5,
+    2.5,
+    2.5,
+    2.5,
+    2.5
+  ],
+  "arrival_tolerance_rad": 0.003,
+  "teaching_seconds": 120,
+  "note": "Estimated Wingman load with Seeed example 9 basic control: measured-position following, Kp=15, Kd=2.5, 0.5 s transition. Upstream 131dcf2c252802be54903e3f14c3222e16ce4125. Motor enable remains explicit. Not a fall-prevention guarantee.",
+  "teaching_kp": [
+    15,
+    15,
+    15,
+    15,
+    15,
+    15
+  ],
+  "teaching_transition_s": 0.5
+}

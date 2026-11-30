@@ -1,0 +1,3 @@
+# Optional USB input only; isolated from the live controller's Python environment.
+hidapi==0.14.0.post4
+pyusb==1.3.1

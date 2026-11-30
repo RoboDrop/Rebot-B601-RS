@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "tool": "wingman",
+  "tool_manifest_sha256": null,
+  "loads": {
+    "link6": {
+      "mass_kg": null,
+      "com_m": null,
+      "source": "Required: retained rotor + printed adapter + robot-side changer + installed fasteners. COM in link6 coordinates. TripleA drawing E-3 lists 126 g nominal for the robot-side part; E-2's 280 g describes both halves. Neither is the mass/COM of this custom installed assembly. See docs/hardware/gravity-support.md."
+    },
+    "wingman_tcp": {
+      "mass_kg": 0,
+      "com_m": [
+        0,
+        0,
+        0
+      ],
+      "source": "Bare robot-side configuration only. Attaching a payload also requires matching collision geometry; nonzero payload profiles cannot enable this implementation."
+    }
+  },
+  "max_effort_nm": [
+    9,
+    9,
+    9,
+    3,
+    3,
+    3
+  ],
+  "effort_slew_nm_s": [
+    2,
+    2,
+    2,
+    1,
+    1,
+    1
+  ],
+  "teaching_kd": [
+    2.5,
+    2.5,
+    2.5,
+    2.5,
+    2.5,
+    2.5
+  ],
+  "arrival_tolerance_rad": 0.003,
+  "teaching_seconds": 120,
+  "note": "Optional custom-load template, deliberately incomplete. Normal bare-Wingman startup uses gravity.wingman.json. This template is not a commissioning certificate.",
+  "teaching_kp": [
+    15,
+    15,
+    15,
+    15,
+    15,
+    15
+  ],
+  "teaching_transition_s": 0.5
+}
