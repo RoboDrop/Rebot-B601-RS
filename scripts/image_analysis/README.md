@@ -1,5 +1,50 @@
 # Offline photo geometry
 
+## Current scope: J2–J4 (schema v2)
+
+Old J5 is **J4**. Old J4 is **R34**, a rigid-link feature without a separate URDF
+joint. J2 and J3 keep their names. The powered chain is **J2 → J3 → J4**, with
+exactly two drawn lines. R34 retains its measured fits as auxiliary evidence but
+has no chain segments, motor-angle result, or powered-center scale contribution.
+New J4 has six surrounding bolts; R34 has four. The IMG_1427 occlusion warning
+now belongs to J4. J1 remains ignored and unchanged.
+
+Run `./start-photo-annotation.command`. The launcher prefers
+`image_analysis/annotations/robot-photo-review-v2.json`, a migrated copy of the
+latest review; original exports are preserved. Legacy imports and browser
+autosaves migrate once. New exports are version 2 and carry `label_schema`.
+The GUI buttons and settings now show J2–J4. The live fit overlays, corrected
+whole-image chain, method comparisons and plots use the same identities.
+
+The POR remains shared projective correction from reviewed surrounding metal-head
+patterns, including usable auxiliary R34 evidence. Transform first, then align
+J2 at (0,0) and J2–J3 to +X, and use the mean transformed central-circle diameter
+of **J2, J3, J4 only**. Coin scaling remains a local approximation until the
+metric reference is carried through rectification.
+
+Only the geometric interior angle at J3 is available from these three centers.
+J4 motor rotation needs downstream orientation evidence; absolute J2 orientation
+needs an independent base reference. Neither is inferred from missing geometry.
+
+Current generated views live under `.runtime/analysis/j2-j4/`: `comparison/`,
+`shared-plane/analysis.json`, `shared-plane/aligned-plots/`,
+`shared-plane/closeups-5x/`, and `shared-plane/outlier-sensitivity/`.
+All-data J3 mean is 17.94232°, SD 0.03995°. The newly calculated sensitivity
+ranking removes 1438 then 1434; old 1436/1437 rankings no longer apply.
+The correction, close-up and plot tabs remain saved snapshots, not live refits.
+
+Rebuild current outputs with the commands in `rebuild_current.py --help`.
+The fitter consumes legacy boundary evidence through a versioned adapter; it
+never overwrites it.
+
+## Historical progression and earlier commands
+
+**The following progression records earlier experiments in their original naming.**
+Old J4 means R34 and old J5 means current J4 wherever four-feature results are
+described. Those old angles, rankings and four-bolt scale values are historical;
+the current scope and specification above take precedence.
+
+
 This standalone CLI reads HEIC/JPEG/PNG photos, applies EXIF orientation, finds
 circle, ellipse and straight-line candidates by default, fits selected circles/ellipses or robust lines, and writes
 an overlay plus JSON evidence. It has no connection to Motion Studio or CAN.
@@ -17,7 +62,7 @@ are left-face near face-on, and the scale coin is taped to the arm in the joint
 plane. Physical mapping is deferred; the spec reserves Settings-tab per-feature
 XYZ translations to URDF centers, with explicit frames and unverified defaults.
 
-## Shared perspective correction (latest experiment)
+## Shared perspective correction (historical four-feature experiment)
 
 ### Standard-deviation lines and successive exclusions
 

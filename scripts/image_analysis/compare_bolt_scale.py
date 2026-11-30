@@ -10,14 +10,16 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
+from joint_schema import migrate_photo, JOINTS
 
 
 def analyze(data):
     records, summary = [], []
-    for p in sorted(data['photos'], key=lambda x: x['name']):
+    for source in sorted(data['photos'], key=lambda x: x['name']):
+        p=migrate_photo(source)
         by_joint = {}
         for f in p['features'].values():
-            if f.get('status') != 'accepted' or f.get('kind') not in ('circle', 'ellipse') or f.get('label') not in ('J2','J3','J4','J5'):
+            if f.get('status') != 'accepted' or f.get('kind') not in ('circle', 'ellipse') or f.get('label') not in JOINTS:
                 continue
             joint = f['label']
             if joint in by_joint:
@@ -37,7 +39,7 @@ def analyze(data):
         if not len(vals):
             continue
         mean = float(vals.mean())
-        row = dict(photo=p['name'], count=len(vals), **{j:by_joint.get(j) for j in ('J2','J3','J4','J5')},
+        row = dict(photo=p['name'], count=len(vals), **{j:by_joint.get(j) for j in JOINTS},
                    mean_diameter_px=mean, median_diameter_px=float(np.median(vals)),
                    sample_sd_px=float(vals.std(ddof=1)) if len(vals)>1 else None,
                    range_pct_of_mean=float(np.ptp(vals)/mean*100) if len(vals)>1 else None,
@@ -53,12 +55,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('review',type=Path)
     parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--complete-only',action='store_true',help='Only photos with fitted J2, J3, J4 and J5 circles')
+    parser.add_argument('--complete-only',action='store_true',help='Only photos with fitted J2, J3 and J4 circles')
     args=parser.parse_args()
     if args.output.exists():raise ValueError('Choose a new output directory')
     records, summary=analyze(json.loads(args.review.read_text()))
     if args.complete_only:
-        summary=[s for s in summary if s['count']==4 and all(s[j] is not None for j in ('J2','J3','J4','J5'))]
+        summary=[s for s in summary if s['count']==3 and all(s[j] is not None for j in JOINTS)]
         names={s['photo'] for s in summary}
         records=[r for r in records if r['photo'] in names]
     args.output.mkdir(parents=True)
@@ -73,21 +75,21 @@ def main():
     plt.rcParams.update({'font.family':'DejaVu Sans','axes.spines.top':False,'axes.spines.right':False,'font.size':11})
     fig=plt.figure(figsize=(14,12));grid=fig.add_gridspec(2,1,height_ratios=[1,1.2],hspace=.22)
     top=fig.add_subplot(grid[0]);top.axis('off')
-    labels=['Photo','J2 (px)','J3 (px)','J4 (px)','J5 (px)','Mean (px)','Range / mean','Max deviation']
+    labels=['Photo','J2 (px)','J3 (px)','J4 (px)','Mean (px)','Range / mean','Max deviation']
     rows=[]
     for s in summary:
         fmt=lambda v:'—' if v is None else f'{v:.2f}'
-        rows.append([s['photo'].replace('IMG_','').replace('.HEIC',''),*[fmt(s[j]) for j in ('J2','J3','J4','J5')],fmt(s['mean_diameter_px']),
+        rows.append([s['photo'].replace('IMG_','').replace('.HEIC',''),*[fmt(s[j]) for j in JOINTS],fmt(s['mean_diameter_px']),
                      'not comparable' if s['range_pct_of_mean'] is None else f'{s["range_pct_of_mean"]:.2f}%',
                      'not comparable' if s['max_abs_deviation_pct'] is None else f'{s["max_abs_deviation_pct"]:.2f}%'])
-    table=top.table(cellText=rows,colLabels=labels,loc='center',cellLoc='center',colWidths=[.1,.115,.115,.115,.115,.12,.16,.16]);table.auto_set_font_size(False);table.set_fontsize(10);table.scale(1,1.8)
+    table=top.table(cellText=rows,colLabels=labels,loc='center',cellLoc='center',colWidths=[.1,.12,.12,.12,.14,.18,.18]);table.auto_set_font_size(False);table.set_fontsize(10);table.scale(1,1.8)
     for (r,c),cell in table.get_celld().items():
         cell.set_edgecolor('#d6dce3');cell.set_linewidth(.6)
         if r==0:cell.set_facecolor('#e8edf2');cell.set_text_props(weight='bold')
-        elif c==5:cell.set_facecolor('#eef5f8')
+        elif c==4:cell.set_facecolor('#eef5f8')
     top.set_title('Selected bolt-circle diameters—not motor or joint-body sizes',loc='left',fontsize=14,pad=8)
     ax=fig.add_subplot(grid[1]);positions=np.arange(len(summary));names=[s['photo'].replace('IMG_','').replace('.HEIC','') for s in summary]
-    for n,(joint,color,marker) in enumerate(zip(('J2','J3','J4','J5'),('#166b8f','#313c48','#aa641f','#6d7180'),('o','s','^','D'))):
+    for n,(joint,color,marker) in enumerate(zip(JOINTS,('#166b8f','#313c48','#aa641f','#6d7180'),('o','s','^','D'))):
         xx=[];yy=[]
         for i,s in enumerate(summary):
             if s[joint] is not None and s['count']>1:xx.append((s[joint]/s['mean_diameter_px']-1)*100);yy.append(i+(n-1.5)*.13)
@@ -101,7 +103,7 @@ def main():
         ax.text(.98,.02,'One-fit photos have no within-photo comparison',transform=ax.transAxes,ha='right',fontsize=9,color='#596675')
     fig.suptitle('Can one bolt-based scale represent each image?',fontsize=19,y=.975)
     fig.subplots_adjust(top=.91,bottom=.16,left=.08,right=.96)
-    fig.text(.035,.035,'Source: '+args.review.name+f' · {len(summary)} photos · {sum(s["count"] for s in summary)} fitted diameters · '+('Only complete J2–J5 photos; IMG_1425 and IMG_1426 excluded.' if args.complete_only else 'Manual marker radii excluded.')+'\n'
+    fig.text(.035,.035,'Source: '+args.review.name+f' · {len(summary)} photos · {sum(s["count"] for s in summary)} fitted diameters · '+('Only complete J2–J4 photos; IMG_1425 and IMG_1426 excluded.' if args.complete_only else 'Manual marker radii excluded.')+'\n'
              'Mean is unweighted over available fitted joints. Range = (largest − smallest) / mean. Max deviation = largest |diameter / mean − 1|.\n'
              'These are observed within-photo differences, not measurement uncertainty. Equal physical bolt size is an assumption supplied by the operator.\n'
              'A mean provides approximate relative scaling; it cannot remove depth, perspective, lens distortion, or inconsistent edge selection.',fontsize=9,color='#475569',linespacing=1.55)

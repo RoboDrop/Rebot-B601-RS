@@ -11,25 +11,20 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
+from joint_schema import migrate_photo, JOINTS
 
 
 def extract(review):
     frames = []
-    for photo in sorted(review['photos'], key=lambda p: p['name']):
+    for source in sorted(review['photos'], key=lambda p: p['name']):
+        photo=migrate_photo(source)
         centers = {}
         for f in photo['features'].values():
-            if f.get('kind') in ('circle', 'ellipse') and f.get('status') == 'accepted' and f.get('label') in ('J2', 'J3', 'J4', 'J5'):
+            if f.get('kind') in ('circle', 'ellipse') and f.get('status') == 'accepted' and f.get('label') in JOINTS:
                 if f['label'] in centers:
                     raise ValueError('Duplicate joint label in ' + photo['name'])
                 centers[f['label']] = np.array(f['center_px'], dtype=float)
-        lines = {}
-        for f in photo['features'].values():
-            if f.get('kind') != 'line' or f.get('status') != 'accepted':
-                continue
-            points = np.array(f['endpoints_px'], dtype=float)
-            if f.get('joint_center_ids'):
-                points = np.array([photo['features'][i]['center_px'] for i in f['joint_center_ids']], dtype=float)
-            lines[f['label']] = points
+        lines = {f'{a}–{b}':np.array([centers[a],centers[b]]) for a,b in [('J2','J3'),('J3','J4')] if a in centers and b in centers}
         frames.append(dict(name=photo['name'], centers=centers, lines=lines, dimensions=[photo['width'], photo['height']]))
     return frames
 
@@ -103,10 +98,10 @@ def plot_set(frames, folder, aligned, source, normalized=False):
     caption = f'Source: {source} · photos ' + ', '.join(names) + '\n'
     caption += ('Rigid translation + rotation only; pixel scale and perspective differences remain.' if aligned else '1425/1426 are portrait close-ups; other photos are landscape. These are separate photo views, not a motion trace.')
     if normalized:
-        caption = f'Source: {source} · photos ' + ', '.join(names) + '\n' + 'Scale: 1 unit = each image’s mean J2–J5 bolt diameter. Translation and rotation aligned; perspective remains.'
+        caption = f'Source: {source} · photos ' + ', '.join(names) + '\n' + 'Scale: 1 unit = each image’s mean J2–J4 bolt diameter. Translation and rotation aligned; perspective remains.'
     xpos = np.arange(len(frames))
-    joints = ['J2', 'J3', 'J4', 'J5']
-    fig, axes = plt.subplots(4, 2, figsize=(14, 12), layout=None)
+    joints = list(JOINTS)
+    fig, axes = plt.subplots(3, 2, figsize=(14, 12), layout=None)
     fig.suptitle('Joint center coordinates by photo\n' + title, fontsize=17, y=.98)
     for r, joint in enumerate(joints):
         for dim, axis in enumerate(('X', 'Y')):

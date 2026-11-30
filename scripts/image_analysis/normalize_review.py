@@ -17,17 +17,15 @@ def interior(a, b, c):
 
 def metrics(f):
     c=f['centers']
-    lengths={f'J{j}–J{j+1}':float(np.linalg.norm(c[f'J{j+1}']-c[f'J{j}'])) for j in (2,3,4)}
+    lengths={f'J{j}–J{j+1}':float(np.linalg.norm(c[f'J{j+1}']-c[f'J{j}'])) for j in (2,3)}
     return dict(photo=f['name'], **lengths,
                 ratio_J34_J23=lengths['J3–J4']/lengths['J2–J3'],
-                ratio_J45_J23=lengths['J4–J5']/lengths['J2–J3'],
-                angle_at_J3_deg=interior(c['J2'],c['J3'],c['J4']),
-                angle_at_J4_deg=interior(c['J3'],c['J4'],c['J5']))
+                angle_at_J3_deg=interior(c['J2'],c['J3'],c['J4']))
 
 
 def normalize(frames, summaries):
-    means={s['photo']:s['mean_diameter_px'] for s in summaries if s['count']==4 and all(s[j] is not None for j in ('J2','J3','J4','J5'))}
-    complete=[f for f in frames if f['name'] in means and all(j in f['centers'] for j in ('J2','J3','J4','J5'))]
+    means={s['photo']:s['mean_diameter_px'] for s in summaries if s['count']==3 and all(s[j] is not None for j in ('J2','J3','J4'))}
+    complete=[f for f in frames if f['name'] in means and all(j in f['centers'] for j in ('J2','J3','J4'))]
     aligned,_=align(complete)
     normalized=[]
     for original, f in zip(complete,aligned):
@@ -43,7 +41,7 @@ def normalize(frames, summaries):
             before,after=slope(f['lines'][line]),slope(new['lines'][line])
             assert (before is None and after is None) or np.isclose(before,after,rtol=1e-12,atol=1e-12)
         a,b=metrics(original),metrics(new)
-        for key in ('ratio_J34_J23','ratio_J45_J23','angle_at_J3_deg','angle_at_J4_deg'):
+        for key in ('ratio_J34_J23','angle_at_J3_deg'):
             assert np.isclose(a[key],b[key],rtol=1e-12,atol=1e-10)
         normalized.append(new)
     return normalized
@@ -71,27 +69,27 @@ def main():
     write_csv(args.output/'geometry-spread.csv',spreads)
     # Spread excludes the alignment constraints: J2 and J3's Y are fixed by construction.
     center_spreads=[]
-    for j in ('J3','J4','J5'):
+    for j in ('J3','J4'):
         pts=np.array([f['centers'][j] for f in normalized]);mean=pts.mean(axis=0)
         center_spreads.append(dict(joint=j,mean_x=float(mean[0]),mean_y=float(mean[1]),range_x=float(np.ptp(pts[:,0])),range_y=float(np.ptp(pts[:,1])),rms_distance_from_mean=float(np.sqrt(np.mean(np.sum((pts-mean)**2,axis=1))))))
     write_csv(args.output/'center-spread.csv',center_spreads)
     fig,axes=plt.subplots(2,3,figsize=(15,9));x=np.arange(1,len(rows)+1);names=[r['photo'].replace('IMG_','').replace('.HEIC','') for r in rows]
     fig.suptitle('Same-pose agreement after mean-bolt scaling',fontsize=18,y=.98)
-    keys=['J2–J3','J3–J4','J4–J5','ratio_J34_J23','ratio_J45_J23']
-    titles=['J2–J3 length','J3–J4 length','J4–J5 length','J3–J4 / J2–J3','J4–J5 / J2–J3']
+    keys=['J2–J3','J3–J4','ratio_J34_J23']
+    titles=['J2–J3 length','J3–J4 length','J3–J4 / J2–J3']
     for key,title,ax in zip(keys,titles,axes.flat):
         vals=[r[key] for r in rows];ax.scatter(x,vals,color='#166b8f');ax.axhline(np.mean(vals),color='#687580',linestyle='--',linewidth=1)
         ax.set_title(title,loc='left');ax.set_ylabel('Bolt diameters' if key in keys[:3] else 'Length ratio (dimensionless)')
     ax=axes[1,2]
-    for key,label,color,marker in [('angle_at_J3_deg','At J3','#166b8f','o'),('angle_at_J4_deg','At J4','#a65e24','s')]:ax.scatter(x,[r[key] for r in rows],label=label,color=color,marker=marker)
+    for key,label,color,marker in [('angle_at_J3_deg','At J3','#166b8f','o')]:ax.scatter(x,[r[key] for r in rows],label=label,color=color,marker=marker)
     ax.set_title('Interior joint angles',loc='left');ax.set_ylabel('Angle (degrees)');ax.legend(frameon=False)
     for ax in axes.flat:
         ax.set_xticks(x,names,rotation=35);ax.set_xlabel('Photo (IMG_…HEIC)');ax.grid(axis='y',alpha=.2);ax.ticklabel_format(axis='y',useOffset=False);ax.margins(y=.25)
     fig.subplots_adjust(top=.9,bottom=.17,hspace=.45,wspace=.35)
-    save(fig,args.output,'geometry-consistency','Source: '+args.review.name+' · 7 complete J2–J5 photos · operator reports unchanged robot pose.\nDashed lines: cross-photo means. Ratios and angles are independent of uniform scale; remaining variation can include projection and fitting effects.\nMean bolt diameter is used as a relative unit; no physical millimeter calibration or perspective correction is applied.')
+    save(fig,args.output,'geometry-consistency','Source: '+args.review.name+' · 7 complete J2–J4 photos · operator reports unchanged robot pose.\nDashed lines: cross-photo means. Ratios and angles are independent of uniform scale; remaining variation can include projection and fitting effects.\nMean bolt diameter is used as a relative unit; no physical millimeter calibration or perspective correction is applied.')
     provenance=dict(source=args.review.name,source_sha256=hashlib.sha256(args.review.read_bytes()).hexdigest(),
-        order=['subtract original J2','rotate by negative original J2→J3 angle','divide by arithmetic mean of J2–J5 fitted bolt diameters'],
-        formula='p_scaled = R(-atan2(J3_y-J2_y,J3_x-J2_x)) @ (p-J2) / mean(2*r_J2,2*r_J3,2*r_J4,2*r_J5)',
+        order=['subtract original J2','rotate by negative original J2→J3 angle','divide by arithmetic mean of J2–J4 fitted bolt diameters'],
+        formula='p_scaled = R(-atan2(J3_y-J2_y,J3_x-J2_x)) @ (p-J2) / mean(2*r_J2,2*r_J3,2*r_J4)',
         original_images_modified=False,unit='mean-bolt-diameter units',positive_y='downward',photo_count=len(normalized),
         excluded=['IMG_1425.HEIC','IMG_1426.HEIC'],transforms=factors,metric_spreads=spreads,center_spreads=center_spreads,
         checks='J2 origin; J3 positive X / zero Y; all distances divided by mean diameter; all aligned slopes, interior angles and length ratios preserved')

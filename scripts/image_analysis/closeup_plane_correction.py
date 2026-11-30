@@ -7,6 +7,7 @@ where F is the locally display-aligned correction; it is visualization only.
 import argparse,json
 from pathlib import Path
 import numpy as np
+from joint_schema import migrate_records, JOINTS
 from scipy.ndimage import map_coordinates
 from PIL import Image,ImageDraw,ImageFont
 from analyze_bolt_patterns import project,jacobian,fit_geometry
@@ -37,11 +38,11 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ['analysis','boundaries','ellipses','review','output']:p.add_argument('--'+name,type=Path,required=True)
     a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
-    records=json.loads(a.analysis.read_text())['photos'];bolts=json.loads(a.boundaries.read_text())['records'];ellipses=json.loads(a.ellipses.read_text());photos=json.loads((a.review/'source-metadata.json').read_text());fontpath='/System/Library/Fonts/Helvetica.ttc';font=ImageFont.truetype(fontpath,19);big=ImageFont.truetype(fontpath,25);small=ImageFont.truetype(fontpath,16);audit=[];links=[]
+    records=json.loads(a.analysis.read_text())['photos'];bolts=migrate_records(json.loads(a.boundaries.read_text())['records']);ellipses=migrate_records(json.loads(a.ellipses.read_text()));photos=json.loads((a.review/'source-metadata.json').read_text());fontpath='/System/Library/Fonts/Helvetica.ttc';font=ImageFont.truetype(fontpath,19);big=ImageFont.truetype(fontpath,25);small=ImageFont.truetype(fontpath,16);audit=[];links=[]
     tile_size=500;panel_width=520
     for record in records:
         name=record['photo'];photo=next(p for p in photos if p['name']==name);im=np.asarray(Image.open(a.review/photo['image']).convert('RGB'));h=np.array(record['methods']['shared_projective']['H_pixels_to_rectified']);sheets=[]
-        for r in sorted([r for r in ellipses if r['photo']==name],key=lambda r:r['joint']):
+        for r in sorted([r for r in ellipses if r['photo']==name and r['joint'] in JOINTS],key=lambda r:r['joint']):
             c=np.array(r['center']);jh=jacobian(h,c);u,s,vt=np.linalg.svd(jh);rotation=u@vt;uniform=np.sqrt(np.linalg.det(jh));linear=rotation.T/uniform
             display=np.eye(3);display[:2,:2]=linear;display[:2,2]=c-linear@project(h,c[None])[0];f=display@h
             br=[b for b in bolts if b['photo']==name and b['joint']==r['joint']];source=np.array([b['source_center'] for b in br]);radius=np.max(np.linalg.norm(source-c,axis=1));extent=radius*1.9
@@ -70,14 +71,14 @@ def main():
             if r['joint'] not in record['patterns']:note='No usable local pattern: this joint uses the correction fitted to other joints; no circle guide is drawn.'
             d.text((12,600),note,font=small,fill='white');d.text((12,627),'5× magnifies BEFORE-to-AFTER shape displacement, not the inferred tilt angle. Center/roll/uniform zoom removed for display only.',font=small,fill='#b7c5d4')
             filename=name[:8]+'-'+r['joint']+'-closeup-5x.png';sheet.save(a.output/filename);sheets.append(sheet);audit.append(dict(photo=name,joint=r['joint'],local_display_H=f.tolist(),display_uniform_scale_removed=float(uniform),exaggeration=5,inverse_max_error_px=residual,output=filename))
-        contact=Image.new('RGB',(1560,665*4));
+        contact=Image.new('RGB',(1560,665*3));
         for i,sheet in enumerate(sheets):contact.paste(sheet,(0,i*665))
         filename=name[:8]+'-all-joints-closeups.png';contact.save(a.output/filename);links.append((name,filename))
     (a.output/'provenance.json').write_text(json.dumps(dict(exaggeration_formula='G(x)=F(x)+5*(x-F(x)); F is the actual shared correction after local display-only similarity alignment',warning='Synthetic visualization only; not used for measurements. Original images and previous outputs preserved.',crops=audit),indent=2))
     html='<!doctype html><meta charset="utf-8"><title>Joint close-ups and exaggerated distortion</title><style>body{background:#121b26;color:white;font:18px system-ui;margin:24px}img{max-width:100%}a{color:#32eed4}nav{position:sticky;top:0;background:#121b26;padding:12px}</style><h1>Joint close-ups: original / corrected / original distortion ×5</h1><p>The third panel is deliberately exaggerated and never used for measurement. All previous overlays are preserved.</p><nav>'+' · '.join(f'<a href="#{name[:8]}">{name[4:8]}</a>' for name,path in links)+'</nav>'
     for name,path in links:
-        html+=f'<h2 id="{name[:8]}">{name}</h2><p>Individual close-ups: '+' · '.join(f'<a href="{name[:8]}-{j}-closeup-5x.png">{j}</a>' for j in ['J2','J3','J4','J5'])+f'</p><a href="{path}"><img src="{path}" alt="Four joint closeups for {name}"></a>'
-    (a.output/'index.html').write_text(html);print('Saved 28 joint closeups, 7 sheets, gallery and provenance; previous files untouched')
+        html+=f'<h2 id="{name[:8]}">{name}</h2><p>Individual close-ups: '+' · '.join(f'<a href="{name[:8]}-{j}-closeup-5x.png">{j}</a>' for j in JOINTS)+f'</p><a href="{path}"><img src="{path}" alt="Three joint closeups for {name}"></a>'
+    (a.output/'index.html').write_text(html);print('Saved 21 joint closeups, 7 sheets, gallery and provenance; previous files untouched')
 
 
 if __name__=='__main__':main()

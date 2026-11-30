@@ -1,14 +1,30 @@
 # Image based joint measurement and calibration evidence specification
 
-Version 0.2 — 2026-11-29 — resting-pose scope clarified by the operator; draft for review. **POR** means *process of record*: the reproducible reference workflow against which experiments are compared. POR v0.1 is the best-supported experimental workflow on the current seven photographs; it is not yet a validated robot calibration procedure.
+Version 0.3 — 2026-11-29 — powered scope corrected to J2–J4 by the operator. **POR** means *process of record*: the reproducible reference workflow against which experiments are compared. POR v0.1 is the best-supported experimental workflow on the current seven photographs; it is not yet a validated robot calibration procedure.
+
+## Identity migration (authoritative)
+
+Schema `j2-j4-rigid-v2`: old J2 → J2; old J3 → J3; old J4 → **R34**, a rigid-link
+feature not separately represented by a URDF joint; old J5 → **J4**. R34 is not
+called a free motor or a measured joint angle. It remains optional perspective
+and fit evidence, excluded from powered-center scale and connections. Its square
+bolt pattern remains square; new J4 inherits the six-bolt pattern and the IMG_1427
+occlusion flags of old J5. No J1, encoder, URDF-origin or saved robot pose changes.
+
+Legacy review imports and browser autosaves migrate once by schema, preserving
+feature IDs, source coordinates, fits, and archived obsolete lines/measurements.
+Version 2 exports carry the schema on every photo. Raw legacy JSON and prior
+analysis folders remain historical evidence; new outputs live in
+`.runtime/analysis/j2-j4/`. Old mapping placeholders are archived; new J4 inherits
+old J5's disabled mapping row, never old J4's row.
 
 ## 1. Purpose and deliverables
 
-Turn multiple photographs of a stationary B601-RS into reviewed joint-center coordinates, link directions, relative joint angles, uncertainty summaries, and an auditable calibration-evidence package. Start with the left resting view, end effector pointing left, containing the four currently labeled side pivots J2–J5. This capture convention aids identification; it does not establish their motor identities or coordinate axes.
+Turn multiple photographs of a stationary B601-RS into reviewed joint-center coordinates, link directions, relative joint angles, uncertainty summaries, and an auditable calibration-evidence package. Start with the left resting view, end effector pointing left, containing the three powered-joint features J2–J4 plus auxiliary rigid-link feature R34. This capture convention aids identification; it does not establish their motor identities or coordinate axes.
 
 **Current scope disclaimer:** J1 is deliberately excluded from measurement and calibration. Take care to photograph the robot's left face as nearly face-on as practical, with the robot in its resting pose and the end effector pointing left; correct residual image projection using the reviewed bolt patterns. This does not estimate or validate J1. Preserve any existing J1 value unchanged, and never substitute zero for an unmeasured J1. The present deliverable is resting-pose geometry/calibration evidence only, not calibration across the operating envelope.
 
-Physical joint-to-URDF mapping is deferred. The measurement workflow shall work now with the existing J2–J5 photo labels; a Settings tab shall reserve explicit per-feature X/Y/Z translation constants for a later URDF-center mapping. Unverified mapping constants are not applied to accepted robot calibration.
+Physical joint-to-URDF mapping is deferred. The measurement workflow shall work now with the versioned J2–J4 photo labels; a Settings tab shall reserve explicit per-feature X/Y/Z translation constants for a later URDF-center mapping. Unverified mapping constants are not applied to accepted robot calibration.
 
 The scale coin will be taped to the arm, with its reference face treated as coplanar with the measured joint plane. Record this operator-supplied mounting assumption; account for a material discrepancy from coin/tape thickness or stepped surfaces if discovered during validation.
 
@@ -75,15 +91,15 @@ All feature families retain original clicks, ROI, edge samples/corners, fitted p
 | Central ellipse | Center, axes, direction, flattening and residual | Useful alternative/diagnostic; did not independently improve the seven-image angle scatter |
 | Opening-rim circle/ellipse | Recess opening or visible rim/shadow boundary | Keep distinct from the metal head; bevel/shadow identity can be ambiguous |
 | Metal-head circle/ellipse | Visible metal-head perimeter and center | Reviewed ellipse-derived head centers supply POR perspective evidence; contour and bounded radial-gradient searches were used |
-| Local regular bolt-pattern similarity/affine/projective fit | Projected pattern center, distortion diagnostics | Optional alternative center source; J2/J3/J5 have six surrounding bolts, J4 four; not a whole-arm correction |
+| Local regular bolt-pattern similarity/affine/projective fit | Projected pattern center, distortion diagnostics | Optional alternative center source; J2/J3/J4 have six surrounding bolts; auxiliary R34 has four; not a whole-arm correction |
 | Strict closed-contour drive hexagon | Six-corner drive-mouth candidate | Historical search found 3 candidates |
-| Refined drive hexagon | More thresholds/convex hull candidates, then review | 61 proposals, 47 retained approximate fits; no complete four-joint coverage; off in POR measurements |
+| Refined drive hexagon | More thresholds/convex hull candidates, then review | 61 proposals, 47 retained approximate fits; no complete three-joint coverage; off in POR measurements |
 | Partial dark-edge drive template | Head-constrained hex hypothesis from two or more nonparallel supported sides | Diagnostic only: 141 hypotheses, 91 reached a search bound; never enters POR measurements |
 | Robust physical-edge line | Straight visible edge from many samples | Optional independent check; different from the line connecting two joint centers |
 | Shared affine correction | One image-wide uniform anisotropic deformation | Comparison mode; insufficient for observed position-dependent perspective |
 | Shared projective correction | One common-plane metric rectification fitted across usable regular patterns | POR correction, conditional on validation; best supported by current held-out pattern tests |
 
-Baseline primitive detection uses contour and fit-quality checks, including coverage. These software thresholds are detection heuristics, not calibration acceptance tolerances. Preserve an unresolved state instead of silently weakening thresholds or completing hidden edges. The current 1427 occluded group has no accepted metal-head pattern; its central point may be transformed using other patterns, but must be flagged as lacking local validation. The user-mentioned J6 has no separately validated mapping in the present J2–J5 dataset.
+Baseline primitive detection uses contour and fit-quality checks, including coverage. These software thresholds are detection heuristics, not calibration acceptance tolerances. Preserve an unresolved state instead of silently weakening thresholds or completing hidden edges. The current 1427 occluded group has no accepted metal-head pattern; its central point may be transformed using other patterns, but must be flagged as lacking local validation. The user-mentioned J6 has no separately validated mapping in the present J2–J4 dataset.
 
 Highly reflective metal can look black. Dark gaps and dull gray arm surfaces are useful segmentation cues but not definitive material labels. A fitted closed ellipse or convex hull does not demonstrate that its entire physical boundary was visible. Under perspective, an ellipse's geometric center can differ from the projection of the physical circle center; transforming the current circle center does not automatically fix this bias. A future edge-refit/physical-circle-center method must be tested as a separate branch.
 
@@ -94,13 +110,13 @@ Highly reflective metal can look black. Dark gaps and dull gray arm surfaces are
 1. **Ingest and freeze sources.** Hash images/recordings and preserve orientation, dimensions, metadata and capture grouping.
 2. **Apply compatible lens calibration if available.** POR reproduction currently uses no added lens correction. Do not apply a generic raw-lens correction to processed phone photos. If calibration is enabled, redetect in the corrected image coordinates.
 3. **Identify features.** Select the joint button and click within/on a candidate; auto-advance to the next label; permit explicit override and undo. Resolve overlapping candidates in a zoomed view. The saved center comes from the selected fit, not the click location.
-4. **Review boundary families and correspondence.** Distinguish central feature, opening rim, metal head and drive; assign physical pattern membership/slot with missing slots retained. Use the six/six/four/six priors. Do not invent an unobserved bolt or a cross-image physical slot match.
+4. **Review boundary families and correspondence.** Distinguish central feature, opening rim, metal head and drive; assign physical pattern membership/slot with missing slots retained. Use six bolts each for J2, J3 and J4, and four for auxiliary R34. Do not invent an unobserved bolt or a cross-image physical slot match.
 5. **Estimate one shared projective transform per image.** Use reviewed surrounding metal-head centers and regular polygon geometry. Each pattern has independent position, orientation and radius. Fit residuals in original observed pixels. Do not include agreement of central joint angles or repeated-photo means in this objective.
-6. **Validate and qualify the transform.** Check invertibility, denominators, conditioning/bounds, spatial coverage and held-out whole-pattern error. Current complete-pattern admission is at least five of six centers, or all four for J4; require spatially separated usable patterns. Fewer than three usable groups is not eligible for automatic POR approval. If common-plane evidence fails, leave the image uncorrected/flagged; do not silently substitute affine or baseline results.
+6. **Validate and qualify the transform.** Check invertibility, denominators, conditioning/bounds, spatial coverage and held-out whole-pattern error. Current complete-pattern admission is at least five of six centers, or all four for auxiliary R34; require spatially separated usable patterns. Fewer than three usable groups is not eligible for automatic POR approval. If common-plane evidence fails, leave the image uncorrected/flagged; do not silently substitute affine or baseline results.
 7. **Transform joint centers and reference geometry.** Apply the same coordinate chain to centers, boundary samples and scale-reference samples. Preserve both raw and corrected values. The POR central-center estimator remains the reviewed original circle-center proxy so correction comparisons do not also change the center estimator.
-8. **Determine scale.** For relative reproduction, compute the mean area-equivalent diameter of the four transformed original central-circle boundaries. For metric analysis, use the approved coplanar reference instead. Do not apply both divisors or borrow a previous image's scale silently.
+8. **Determine scale.** For relative reproduction, compute the mean area-equivalent diameter of the three transformed J2/J3/J4 original central-circle boundaries. For metric analysis, use the approved coplanar reference instead. Do not apply both divisors or borrow a previous image's scale silently.
 9. **Create output frames.** Preserve rectified plane coordinates and any independently established base reference; label the latter unavailable when absent. Separately subtract corrected J2 and rotate the corrected J2→J3 vector horizontal; apply the selected uniform scale. Keep the inverse transformation and frame name.
-10. **Construct links and measure.** Form J2→J3, J3→J4 and J4→J5 from corrected centers. Calculate line directions, slopes, interior angles and signed turning angles with explicit conventions. Use `atan2` for directions; vertical slopes are null, not infinity. Keep radians for robot-facing APIs and degrees for plots.
+10. **Construct links and measure.** Form only J2→J3 and J3→J4 from corrected centers. Do not draw lines to/from R34. Calculate these two line directions/slopes and the geometric interior angle at J3 with explicit conventions. J4 motor angle is unobserved without a downstream orientation reference. Use `atan2` for directions; vertical slopes are null, not infinity. Keep radians for robot-facing APIs and degrees for plots.
 11. **Aggregate and review exclusions.** Group compatible stationary captures and processing configurations. Generate all-data and sensitivity results before choosing a final retained set.
 12. **Export evidence and eligibility.** Include the settings, source hashes, full-data result, selected result and validation findings. Creating an export never applies robot calibration.
 
@@ -131,7 +147,7 @@ Store ROI, feature points, dimensions, units, detection method, scale uncertaint
 
 ## 7. Statistics, exclusions and uncertainty
 
-Each pose group shall show per-joint X/Y, three link directions/slopes, and interior angles at J3/J4. Plot retained mean, mean ±1 sample SD (n−1), and excluded observations as gray crosses. J2 and J3-Y constraints must be labeled fixed by construction. Show position covariance/coordinate spread; do not interpret constrained zeros as accuracy.
+Each pose group shall show per-joint X/Y, two link directions/slopes, and the interior angle at J3. Plot retained mean, mean ±1 sample SD (n−1), and excluded observations as gray crosses. J2 and J3-Y constraints must be labeled fixed by construction. Show position covariance/coordinate spread; do not interpret constrained zeros as accuracy.
 
 For consecutive corrected vectors a and b, the signed turn is `atan2(a_x*b_y-a_y*b_x, a·b)` with the coordinate handedness recorded. The interior angle uses the vectors from the middle pivot toward its neighbors. Do not mistake an unoriented line-axis angle (modulo 180°), an interior angle (0–180°), and a signed motor rotation for interchangeable quantities.
 
@@ -141,7 +157,7 @@ Outlier policy:
 
 1. Reject or quarantine objectively unusable features/images for recorded reasons such as occlusion, blur, incorrect identity, failed transform or incompatible reference plane.
 2. Report all remaining measurements as the default result. A robust estimate may be offered, with its method and weights recorded.
-3. Reproduce the current remove-one/remove-two diagnostic: sequentially remove the largest distance of the corrected J3/J4 angle pair from current medians, standardized by frozen full-set 1.4826×MAD scales. A zero robust scale must be handled explicitly, not divided by zero.
+3. Reproduce the current remove-one/remove-two diagnostic: sequentially remove the largest distance of the corrected J3 interior angle from current medians, standardized by frozen full-set 1.4826×MAD scales. A zero robust scale must be handled explicitly, not divided by zero.
 4. Do not hard-code photo numbers or label this a significance test. This rule currently selects 1436 and then 1437. Never keep removing points simply until SD meets a target.
 5. Final export contains both all-data and selected results, every excluded ID/reason and the review decision. A flagged point is not necessarily an erroneous measurement; see [NIST outlier guidance](https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm).
 
@@ -149,17 +165,18 @@ Convergence plots shall separate (a) changes as genuinely independent captures a
 
 Uncertainty must distinguish sample scatter, uncertainty of an ensemble mean, reference-scale uncertainty, feature/transform uncertainty and systematic errors. SD/sqrt(n) is not a complete accuracy estimate, especially for correlated video frames or post-selection means. Perturb/refit boundary evidence and the full transform chain to estimate within-image covariance; resample independent capture groups for between-capture uncertainty. Assess systematic error against independently measured resting geometry/angles and withheld resting-pose captures. Validation in other poses is deferred. Establish an uncertainty budget and acceptance thresholds from the intended robot accuracy requirement before promoting a result.
 
-### Current benchmark, not an acceptance threshold
+### Current J2–J4 benchmark, not an acceptance threshold
 
-| Processing, same seven images | J3 angle SD | J4 angle SD | J5 position RMS |
-| --- | ---: | ---: | ---: |
-| Original centers, no perspective correction | 1.6061° | 0.9120° | 0.13521 D |
-| Shared affine | 1.1037° | 0.4342° | 0.13190 D |
-| Shared projective POR | 0.1047° | 0.1399° | 0.06782 D |
-| Projective, diagnostic exclusion of 1436 | 0.0940° | 0.1062° | 0.04759 D |
-| Projective, diagnostic exclusion of 1436 and 1437 | 0.0830° | 0.0680° | 0.05167 D |
+All seven photos: geometric J3 interior angle mean **17.94232°**, sample SD
+**0.03995°**; J4 position RMS **0.05326 D**. D now averages only the three
+powered-joint central bolts after transformation. Baseline J3 SD is 0.33406°;
+shared-affine SD is 0.26158°. Shared projective is POR.
 
-D is the corrected mean central-bolt diameter, not a known millimeter value. Projective all-data mean interior angles are 59.6062° and 120.7434°. Median held-out whole-pattern RMS improves from 2.2253 to 0.7627 pixels; affine worsens it to 3.2553 pixels. The second exclusion improves angle SD but worsens J5 position RMS. These findings favor shared projective correction, not automatic two-photo removal.
+The revised single-angle ranking excludes IMG_1438 first (n=6, J3 SD 0.02841°,
+J4 RMS 0.04407 D), then IMG_1434 (n=5, J3 SD 0.01649°, J4 RMS 0.03448 D).
+These are sensitivity exclusions, not automatic rejection. Old 1436/1437
+rankings and the old J4-angle statistics are superseded. Removing observations
+selected on this angle can bias the retained mean and reduce SD by construction.
 
 ## 8. From image measurement to robot calibration
 
@@ -171,7 +188,7 @@ Retain independent scale evidence and any available base orientation. J1 is expl
 
 ### 8.2 Settings tab for deferred center mapping
 
-Provide one row per photo feature J2–J5. The fields are: enabled, photo label, target URDF link/joint/landmark, `offset_x_mm`, `offset_y_mm`, `offset_z_mm`, offset frame, mapping status, evidence/note and revision. Offsets are translation vectors **from the image-measured physical feature center to the desired URDF center**, not encoder-angle offsets. Initial numeric entries are 0 mm, but rows are disabled and marked **unverified**; zero placeholders must not imply known coincidence. Target URDF identities remain unset until selected, rather than assuming the photo label is a motor ID.
+Provide one row per powered photo feature J2–J4. The fields are: enabled, photo label, target URDF link/joint/landmark, `offset_x_mm`, `offset_y_mm`, `offset_z_mm`, offset frame, mapping status, evidence/note and revision. Offsets are translation vectors **from the image-measured physical feature center to the desired URDF center**, not encoder-angle offsets. Initial numeric entries are 0 mm, but rows are disabled and marked **unverified**; zero placeholders must not imply known coincidence. Target URDF identities remain unset until selected, rather than assuming the photo label is a motor ID.
 
 For the current fixed resting pose, use the URDF base/model coordinate frame as the explicit offset frame. Display its axis directions and handedness in the Settings tab. A separate plane-to-model registration must supply R and t before offsets can be interpreted in that frame:
 
@@ -233,7 +250,7 @@ Do not serialize nonfinite numbers or silently convert unavailable data to zero.
 
 Acceptance checks for implementation:
 
-1. Existing seven-photo POR reproduces the reported full-data metrics and exclusion sequence within numerical tolerances, without altering sources or optimizing on angle agreement.
+1. Current-schema seven-photo POR reproduces the revised full-data metrics and exclusion sequence within numerical tolerances, without altering sources or optimizing on angle agreement.
 2. Synthetic known homographies, scale references and joint layouts recover geometry; tests cover correction-before-alignment, unit conversion, angle wrapping, reflection and degenerate references.
 3. Circle/ellipse/hex toggles preserve provenance, cannot mix stale coordinate systems, and never silently substitute unresolved centers.
 4. Coin/ruler ROI workflows detect/review actual geometry; ambiguous ticks, wrong planes, missing references and unsupported coin identity block metric calibration eligibility.

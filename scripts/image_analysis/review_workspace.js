@@ -1,7 +1,7 @@
 // Optional workspace views; source annotations remain the authoritative editable data.
 var workspaceReady=false, workspaceTab='annotation', analysisManifest=null, correctionMultiplier=1;
 for(const id of ['fitJoint','warpJoint']){
- $(id).value='J2';for(const joint of ['J2','J3','J4','J5']){const b=document.createElement('button');b.textContent=joint;b.onclick=()=>{$(id).value=joint;renderWorkspace();};$(id).append(b);}
+ $(id).value='J2';for(const joint of POWERED_JOINTS){const b=document.createElement('button');b.textContent=joint;b.onclick=()=>{$(id).value=joint;renderWorkspace();};$(id).append(b);}
 }
 for(const [id,multiplier] of [['actualCorrection',1],['extraCorrection',5]])$(id).onclick=()=>{correctionMultiplier=multiplier;renderWorkspace();};
 const workspacePanels={annotation:'annotationPanel',fits:'fitsPanel',warp:'warpPanel',plots:'plotsPanel',methods:'methodsPanel',settings:'settingsPanel',repeats:'compare'};
@@ -44,8 +44,9 @@ function renderWorkspace(){
   }
  }
  if(workspaceTab==='plots'){
+  const excluded=analysisManifest?.exclusions?.[{all:0,one:1,two:2}[$('plotSubset').value]]||[];
   const url=analysisManifest?.plots?.[$('plotSubset').value]?.[$('plotKind').value];$('plotImage').hidden=!url;if(url)$('plotImage').src=url;
-  $('plotStatus').textContent=url?'Saved seven-photo study; independent of the currently opened photo set.':'Saved plots unavailable. Open this workspace using the local annotation launcher.';
+  $('plotStatus').textContent=url?'Saved J2–J4 study. Excluded: '+(excluded.join(', ')||'none')+'. Independent of current tags.':'Saved plots unavailable. Open this workspace using the local annotation launcher.';
  }
  if(workspaceTab==='methods'&&!$('methodFrame').src&&analysisManifest?.comparison)$('methodFrame').src=analysisManifest.comparison;
 }
@@ -69,7 +70,7 @@ function renderWholeCorrection(record,p){
  const corrected=registeredCorrection(h,fits.J2.central_circle.center_px,fits.J3.central_circle.center_px);
  const map=q=>{const r=corrected(q);return q.map((v,i)=>v+correctionMultiplier*(r[i]-v));};
  const centers=[],original=[];
- for(const [j,color] of [['J2','#22e4d1'],['J3','#ffd23f'],['J4','#ff8bd1'],['J5','#a2ed62']]){
+ for(const [j,color] of [['J2','#22e4d1'],['J3','#ffd23f'],['J4','#a2ed62']]){
   const d=fits[j];if(!d)continue;const center=d.central_circle.center_px,q=map(center);original.push(center);centers.push(q);
   for(const f of [d.central_circle,...(d.bolts||[]).flatMap(b=>[b.bolt_head,b.hole_mouth])]){fitOutline(svg,f,'#ffffff',true);fitOutline(svg,f,color,false,map);}
   el('line',{x1:center[0],y1:center[1],x2:q[0],y2:q[1],stroke:color,'stroke-width':3},svg);
@@ -90,13 +91,13 @@ function assignCoin(id){
  change(()=>{photo().scale={type:'coin',feature_id:id,fit:structuredClone(f),coin:$('coinType').value,diameter_mm:diameter,diameters_px:axes.slice(),mm_per_px:diameter/px,method:'local area-equivalent coin diameter; unrectified approximation',assumption:'Coin taped to arm in joint plane; local approximate scale only. Perspective requires independent rectification.'};selected=id;});
  mode='select';render();message(`Coin snapped: ${axes.map(v=>v.toFixed(2)).join(' × ')} px; local approximate scale ${(diameter/px).toFixed(5)} mm/px.`+(photo().plane?' Existing metric reference plane takes precedence.':''));
 }
-const mappingKey='robot-photo-review-mapping-v1';
-function defaultMapping(){return {frame:'urdf_base',units:'mm',enabled:false,status:'unverified',joints:Object.fromEntries(['J2','J3','J4','J5'].map(j=>[j,{target:null,offset_mm:[0,0,0]}]))};}
-function checkedMapping(m){if(m.frame!=='urdf_base'||m.units!=='mm'||m.enabled!==false||m.status!=='unverified')throw Error('Mapping must remain unverified and disabled.');for(const j of ['J2','J3','J4','J5']){const row=m.joints?.[j];if(!row||!(row.target===null||typeof row.target==='string')||!Array.isArray(row.offset_mm)||row.offset_mm.length!==3||!row.offset_mm.every(Number.isFinite))throw Error('Invalid mapping offsets.');}return structuredClone(m);}
-var mapping=defaultMapping();try{const saved=localStorage.getItem(mappingKey);if(saved)mapping=checkedMapping(JSON.parse(saved));}catch(e){$('mappingStatus').textContent=e.message;}
+const mappingKey='robot-photo-review-mapping-v2';
+function defaultMapping(){return {label_schema:LABEL_SCHEMA,frame:'urdf_base',units:'mm',enabled:false,status:'unverified',joints:Object.fromEntries(POWERED_JOINTS.map(j=>[j,{target:null,offset_mm:[0,0,0]}]))};}
+function checkedMapping(source){const m=structuredClone(source);if(!m.label_schema){m.legacy_joints=structuredClone(m.joints);m.joints={J2:m.joints.J2,J3:m.joints.J3,J4:m.joints.J5};m.label_schema=LABEL_SCHEMA;}if(m.label_schema!==LABEL_SCHEMA)throw Error('Unknown mapping schema');if(m.frame!=='urdf_base'||m.units!=='mm'||m.enabled!==false||m.status!=='unverified')throw Error('Mapping must remain unverified and disabled.');for(const j of POWERED_JOINTS){const row=m.joints?.[j];if(!row||!(row.target===null||typeof row.target==='string')||!Array.isArray(row.offset_mm)||row.offset_mm.length!==3||!row.offset_mm.every(Number.isFinite))throw Error('Invalid mapping offsets.');}return structuredClone(m);}
+var mapping=defaultMapping();try{const saved=localStorage.getItem(mappingKey)||localStorage.getItem('robot-photo-review-mapping-v1');if(saved)mapping=checkedMapping(JSON.parse(saved));}catch(e){$('mappingStatus').textContent=e.message;}
 function getMapping(){return structuredClone(mapping);}
 function importMapping(m){mapping=checkedMapping(m);localStorage.setItem(mappingKey,JSON.stringify(mapping));renderMapping();}
-function renderMapping(){const root=$('mappingRows');root.replaceChildren();const table=document.createElement('table');table.className='settings-grid';const head=table.insertRow();for(const t of ['Photo feature','URDF target (unset until mapped)','ΔX mm','ΔY mm','ΔZ mm'])head.insertCell().textContent=t;for(const j of ['J2','J3','J4','J5']){const row=table.insertRow();row.insertCell().textContent=j;const target=document.createElement('input');target.id='target'+j;target.value=mapping.joints[j].target||'';target.setAttribute('aria-label',j+' URDF target');row.insertCell().append(target);for(let i=0;i<3;i++){const input=document.createElement('input');input.id='offset'+j+i;input.type='number';input.step='any';input.value=mapping.joints[j].offset_mm[i];input.setAttribute('aria-label',j+' '+['X','Y','Z'][i]+' offset mm');row.insertCell().append(input);}}root.append(table);}
-$('saveMapping').onclick=()=>{try{const m=defaultMapping();for(const j of ['J2','J3','J4','J5']){m.joints[j].target=$('target'+j).value.trim()||null;m.joints[j].offset_mm=[0,1,2].map(i=>{const text=$('offset'+j+i).value;if(String(text).trim()==='')throw Error('Enter all three offsets.');return Number(text);});}importMapping(m);$('mappingStatus').textContent='Saved locally and included in Export review. Unverified; not applied.';}catch(e){$('mappingStatus').textContent=e.message;}};
+function renderMapping(){const root=$('mappingRows');root.replaceChildren();const table=document.createElement('table');table.className='settings-grid';const head=table.insertRow();for(const t of ['Photo feature','URDF target (unset until mapped)','ΔX mm','ΔY mm','ΔZ mm'])head.insertCell().textContent=t;for(const j of POWERED_JOINTS){const row=table.insertRow();row.insertCell().textContent=j;const target=document.createElement('input');target.id='target'+j;target.value=mapping.joints[j].target||'';target.setAttribute('aria-label',j+' URDF target');row.insertCell().append(target);for(let i=0;i<3;i++){const input=document.createElement('input');input.id='offset'+j+i;input.type='number';input.step='any';input.value=mapping.joints[j].offset_mm[i];input.setAttribute('aria-label',j+' '+['X','Y','Z'][i]+' offset mm');row.insertCell().append(input);}}root.append(table);}
+$('saveMapping').onclick=()=>{try{const m=defaultMapping();for(const j of POWERED_JOINTS){m.joints[j].target=$('target'+j).value.trim()||null;m.joints[j].offset_mm=[0,1,2].map(i=>{const text=$('offset'+j+i).value;if(String(text).trim()==='')throw Error('Enter all three offsets.');return Number(text);});}importMapping(m);$('mappingStatus').textContent='Saved locally and included in Export review. Unverified; not applied.';}catch(e){$('mappingStatus').textContent=e.message;}};
 renderMapping();workspaceReady=true;showWorkspace('annotation');
 if(typeof location!=='undefined'&&location.protocol==='http:')fetch('/analysis-manifest').then(r=>{if(!r.ok)throw Error('Saved analysis unavailable');return r.json();}).then(data=>{analysisManifest=data;renderWorkspace();}).catch(()=>{});

@@ -24,9 +24,9 @@ function setup(workspace=false){const nodes=new Map(),get=id=>{if(!nodes.has(id)
  get('wholeWarp').setAttribute('hidden','');
  get('lines').checked=true;get('width').value='100';get('height').value='50';
  const modes=['select','joint','line','scale','plane','boxzoom'].map(mode=>{const e=new Element('button');e.dataset.mode=mode;return e;});
- const initial=[0,1].map(i=>({id:String(i),image:`photo-${i}.jpg`,width:1000,height:800,calibration:null,metadata:{Model:'test'},correction:'none',name:`photo${i}`,pose:'',features:{C0:{kind:'circle',center_px:[100,100],radius_px:10,status:'candidate',label:'',role:'unassigned'}},measurements:[],scale:null,plane:null}));
+ const initial=[0,1].map(i=>({label_schema:'j2-j4-rigid-v2',id:String(i),image:`photo-${i}.jpg`,width:1000,height:800,calibration:null,metadata:{Model:'test'},correction:'none',name:`photo${i}`,pose:'',features:{C0:{kind:'circle',center_px:[100,100],radius_px:10,status:'candidate',label:'',role:'unassigned'}},measurements:[],scale:null,plane:null}));
  const ctx=vm.createContext({initial,document:{addEventListener:(name,fn)=>{get('document').handlers[name]=fn;},getElementById:get,createElement:tag=>new Element(tag),createElementNS:(ns,tag)=>new Element(tag),querySelectorAll:()=>modes},structuredClone,localStorage:{getItem:()=>null,setItem(){}},DOMPoint:class{constructor(x,y){this.x=x;this.y=y;}matrixTransform(){return this;}},console,Date,Blob,URL,setTimeout});
- vm.runInContext(fs.readFileSync(new URL('./review_math.js',import.meta.url),'utf8').replaceAll('export function','function')+'\n'+fs.readFileSync(new URL('./review.js',import.meta.url),'utf8')+(workspace?'\n'+fs.readFileSync(new URL('./review_workspace.js',import.meta.url),'utf8'):''),ctx);
+ vm.runInContext(fs.readFileSync(new URL('./joint_schema.js',import.meta.url),'utf8')+'\n'+fs.readFileSync(new URL('./review_math.js',import.meta.url),'utf8').replaceAll('export function','function')+'\n'+fs.readFileSync(new URL('./review.js',import.meta.url),'utf8')+(workspace?'\n'+fs.readFileSync(new URL('./review_workspace.js',import.meta.url),'utf8'):''),ctx);
  let now=100;ctx.Date={now:()=>++now};
  return {ctx,get,modes,run:s=>vm.runInContext(s,ctx),click:(x,y)=>get('scene').onclick({clientX:x,clientY:y})};}
 test('manual geometry, angle, scale, plane, undo and repeat workflow',()=>{
@@ -87,25 +87,25 @@ test('circle selection preserves fit, advances labels, overrides, and undoes',()
  assert.equal(circle.r,10);circle.handlers.click({stopPropagation(){}});
  assert.equal(run('photo().features.C0.label'),'J2');assert.equal(run('jointLabel'),'J3');
  assert.equal(run('photo().features.C0.center_px[0]'),100);
- run('markJoint("J5");assignCircle("C1")');assert.equal(run('jointLabel'),null);assert.equal(run('mode'),'select');
- assert.equal(run('photo().features.C1.label'),'J5');
- get('undo').onclick();assert.equal(run('jointLabel'),'J5');assert.equal(run('photo().features.C1.status'),'candidate');
+ run('markJoint("J4");assignCircle("C1")');assert.equal(run('jointLabel'),null);assert.equal(run('mode'),'select');
+ assert.equal(run('photo().features.C1.label'),'J4');
+ get('undo').onclick();assert.equal(run('jointLabel'),'J4');assert.equal(run('photo().features.C1.status'),'candidate');
  run('markJoint("J2");assignCircle("C1")');assert.equal(run('photo().features.C0.center_px[0]'),300);
  assert.equal(run('Object.values(photo().features).filter(f=>f.label==="J2").length'),1);
 });
 test('joint connections export directed interior angles and follow center edits',()=>{
  const {run,get}=setup();
- run('for(const [n,p] of [[2,[100,200]],[3,[200,200]],[4,[300,100]],[5,[300,300]]])photo().features["J"+n]={kind:"circle",center_px:p,radius_px:20,status:"accepted",label:"J"+n,role:"powered"}');
+ run('for(const [n,p] of [[2,[100,200]],[3,[200,200]],[4,[300,100]]])photo().features["J"+n]={kind:"circle",center_px:p,radius_px:20,status:"accepted",label:"J"+n,role:"powered"}');
  get('connectJoints').onclick();
- assert.equal(run('photo().measurements.filter(m=>m.kind==="joint_angle").length'),2);
- assert.equal(run('photo().measurements.filter(m=>m.kind==="distance").length'),3);
+ assert.equal(run('photo().measurements.filter(m=>m.kind==="joint_angle").length'),1);
+ assert.equal(run('photo().measurements.filter(m=>m.kind==="distance").length'),2);
  assert.equal(run('calc(photo().measurements.find(m=>m.label==="J2–J3–J4")).value'),135);
  run('photo().features.J4.center_px=[200,100];render()');
  assert.equal(run('calc(photo().measurements.find(m=>m.label==="J2–J3–J4")).value'),90);
  assert.equal(run('JSON.parse(serialized())[0].features["joint-link-3-4"].endpoints_px[1][0]'),200);
  run('photo().features.J3.status="rejected";render()');
  assert.equal(run('photo().measurements.filter(m=>m.kind==="joint_angle").length'),0);
- assert.equal(run('photo().measurements.filter(m=>m.kind==="distance").length'),1);
+ assert.equal(run('photo().measurements.filter(m=>m.kind==="distance").length'),0);
  get('connectJoints').onclick();assert.equal(run('Object.values(photo().features).filter(f=>f.generated).length'),0);
  assert.equal(run('photo().features.J2.label'),'J2');
 });
@@ -145,8 +145,8 @@ test('workspace views track current photo and keep mapping unverified',()=>{
 });
 test('joint buttons, saved boundary layers and whole-image correction toggles',()=>{
  const {get,run}=setup(true);
- assert.equal(get('fitJoint').children.map(b=>b.textContent).join(','),'J2,J3,J4,J5');
- assert.equal(get('warpJoint').children.map(b=>b.textContent).join(','),'J2,J3,J4,J5');
+ assert.equal(get('fitJoint').children.map(b=>b.textContent).join(','),'J2,J3,J4');
+ assert.equal(get('warpJoint').children.map(b=>b.textContent).join(','),'J2,J3,J4');
  run(`const circle={kind:'circle',center_px:[100,100],radius_px:10};const ellipse={kind:'ellipse',center_px:[100,100],diameters_px:[18,20],angle_deg:20,circle_fit:circle};
  photo().features.C0.label='J2';photo().features.C0.status='accepted';
  analysisManifest={photos:{'0':{fits:{J2:{roi:[50,50,100,100],central_circle:circle,central_ellipse:ellipse,bolts:[{bolt_head:ellipse,hole_mouth:ellipse}]},J3:{central_circle:{...circle,center_px:[300,100]},bolts:[]}},projective:[[1,0,0],[0,1.1,0],[0.0001,0,1]]}}};`);
@@ -162,4 +162,18 @@ test('joint buttons, saved boundary layers and whole-image correction toggles',(
  get('warpView').value='whole';get('warpView').onchange();assert.equal(get('wholeWarp').hasAttribute('hidden'),false);
  run('const correction=registeredCorrection(analysisManifest.photos["0"].projective,[100,100],[300,100])');
  for(const point of [[100,100],[300,100]])assert.ok(run(`Math.hypot(...correction(${JSON.stringify(point)}).map((v,i)=>v-${JSON.stringify(point)}[i]))`)<1e-9);
+});
+test('legacy migration preserves evidence, renames once and draws only the powered chain',()=>{
+ const {run}=setup();
+ run(`const legacy=structuredClone(photo());delete legacy.label_schema;legacy.features={};
+ for(const [j,p] of [['J2',[0,0]],['J3',[200,0]],['J4',[160,70]],['J5',[5,70]]])legacy.features[j]={kind:'circle',center_px:p,radius_px:20,status:'accepted',label:j,role:'unassigned'};
+ legacy.features.oldLine={kind:'line',status:'accepted',role:'edge',label:'J3–J4',generated:'joint-connections',joint_center_ids:['J3','J4'],endpoints_px:[[200,0],[160,70]]};
+ legacy.connect_joints=true;legacy.measurements=[{kind:'joint_angle',label:'J3–J4–J5',ids:['J3','J4','J5'],generated:'joint-connections'}];
+ const migrated=migratePhoto(legacy);photos[0]=migrated;syncConnections(migrated);`);
+ assert.equal(run('photo().features.J4.label'),'R34');assert.equal(run('photo().features.J5.label'),'J4');
+ assert.equal(run('photo().features.J4.role'),'reference');assert.equal(run('photo().features["joint-link-3-4"].joint_center_ids[1]'),'J5');
+ assert.equal(run('photo().measurements.length'),3);assert.equal(run('photo().measurements.filter(m=>m.kind==="joint_angle").length'),1);
+ assert.equal(run('photo().legacy_measurements.length'),1);assert.equal(run('legacy.features.J5.label'),'J5');
+ assert.equal(run('JSON.stringify(migratePhoto(photo()))'),run('JSON.stringify(photo())'));
+ assert.equal(run('photo().features["joint-link-4-5"]'),undefined);
 });

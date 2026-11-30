@@ -7,6 +7,7 @@ import json
 import mimetypes
 from urllib.parse import unquote, urlsplit
 from review_assets import saved_assets
+from joint_schema import migrate_photo, SCHEMA
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -43,7 +44,8 @@ def decode_photo(raw, candidates=False):
 
 def page(photos):
     return ((ROOT / 'review.html').read_text()
-            .replace('/*DATA*/', json.dumps(photos).replace('<', '\\u003c'))
+            .replace('/*SCHEMA*/', (ROOT / 'joint_schema.js').read_text())
+            .replace('/*DATA*/', json.dumps([migrate_photo(p) for p in photos]).replace('<', '\\u003c'))
             .replace('/*MATH*/', (ROOT / 'review_math.js').read_text().replace('export function', 'function'))
             .replace('/*WORKSPACE*/', (ROOT / 'review_workspace.js').read_text())
             .replace('/*APP*/', (ROOT / 'review.js').read_text())).encode()
@@ -118,7 +120,7 @@ def main():
                  metadata={}, calibration=None, correction='EXIF oriented; no extra lens correction')
         photos.append(p)
     if args.review:
-        reviewed = {p['id']: p for p in json.loads(args.review.read_text())['photos']}
+        reviewed = {p['id']: migrate_photo(p) for p in json.loads(args.review.read_text())['photos']}
         for p in photos:
             saved = reviewed.get(p['id'])
             if saved:
@@ -128,6 +130,9 @@ def main():
                 for key in ('measurements', 'pose', 'scale', 'plane'):
                     p[key] = saved[key]
                 p['connect_joints'] = bool(saved.get('connect_joints', False))
+                p['label_schema'] = SCHEMA
+                for key in ('legacy_features', 'legacy_measurements'):
+                    p[key] = saved.get(key, {} if key == 'legacy_features' else [])
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(lambda: page(photos)))
     print(f'Open http://127.0.0.1:{server.server_port} — Ctrl+C stops this annotation tool.', flush=True)
     try:

@@ -2,14 +2,15 @@
 import argparse,json,hashlib,os
 from pathlib import Path
 import numpy as np
+from joint_schema import migrate_records, JOINTS, SCHEMA
 from analyze_bolt_patterns import fit_geometry,project,write_csv
 
 
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('boundaries',type=Path);p.add_argument('--ellipses',type=Path,required=True);p.add_argument('--review',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--rectification',type=Path);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
- records=json.loads(a.boundaries.read_text())['records'];ellipses=json.loads(a.ellipses.read_text());photos=json.loads((a.review/'source-metadata.json').read_text());result=[];quality=[];pairs=[]
+ records=migrate_records(json.loads(a.boundaries.read_text())['records']);ellipses=migrate_records(json.loads(a.ellipses.read_text()));photos=json.loads((a.review/'source-metadata.json').read_text());result=[];quality=[];pairs=[]
  for photo in photos:
-  name=photo['name'];rr=[r for r in ellipses if r['photo']==name];variants={'central_circle':{},'central_ellipse':{}};details={};circles=[];areas=[]
+  name=photo['name'];rr=[r for r in ellipses if r['photo']==name and r['joint'] in JOINTS];variants={'central_circle':{},'central_ellipse':{}};details={};circles=[];areas=[]
   for r in rr:
    j=r['joint'];variants['central_circle'][j]=r['center'];variants['central_ellipse'][j]=r['central_ellipse']['center_px'];circles.append(2*r['radius']);areas.append(float(np.sqrt(np.prod(r['central_ellipse']['diameters_px']))))
    br=[b for b in records if b['photo']==name and b['joint']==j];by_index={b['bolt_index']:b for b in br}
@@ -36,7 +37,7 @@ def main():
       quality.append(info)
    details[j]=dict(roi=r['roi'],central_circle=dict(kind='circle',center_px=r['center'],radius_px=r['radius']),central_ellipse=r['central_ellipse'],bolts=[])
    for b in br:
-    item={k:b.get(k) for k in ['bolt_index','review_notes','drive_status','occlusion','partial_drive']}
+    item={k:b.get(k) for k in ['roi','source_center','bolt_index','review_notes','drive_status','occlusion','partial_drive']}
     for key in ['hole_mouth','bolt_head','drive_hex']:
      f=b.get(key);item[key]={k:v for k,v in f.items() if k not in ['edge_points','hex_candidates']} if f else None
     details[j]['bolts'].append(item)
@@ -61,7 +62,7 @@ def main():
       points=project(h,points);area=.5*abs(np.sum(points[:,0]*np.roll(points[:,1],-1)-points[:,1]*np.roll(points[:,0],-1)));sizes.append(2*np.sqrt(area/np.pi))
      scales[shape]=float(np.mean(sizes))
     photo['rectifications'][method]=dict(H=h.tolist(),scales=scales)
- payload=dict(photos=result,source_sha256=hashlib.sha256(a.boundaries.read_bytes()).hexdigest(),rectification_sha256=hashlib.sha256(a.rectification.read_bytes()).hexdigest() if a.rectification else None,counts={key:sum(r.get(key) is not None for r in records) for key in ['hole_mouth','bolt_head','drive_hex']},records=len(records))
+ payload=dict(label_schema=SCHEMA,photos=result,source_sha256=hashlib.sha256(a.boundaries.read_bytes()).hexdigest(),rectification_sha256=hashlib.sha256(a.rectification.read_bytes()).hexdigest() if a.rectification else None,counts={key:sum(r.get(key) is not None for r in records if r['joint'] in JOINTS) for key in ['hole_mouth','bolt_head','drive_hex']},records=sum(r['joint'] in JOINTS for r in records),auxiliary_records=sum(r['joint'] not in JOINTS for r in records))
  (a.output/'comparison-data.json').write_text(json.dumps(payload,indent=2));write_csv(a.output/'pattern-coverage.csv',quality);write_csv(a.output/'boundary-pairs.csv',pairs)
  root=Path(__file__).parent;html=(root/'boundary_comparison.html').read_text().replace('/*DATA*/',json.dumps(payload).replace('<','\\u003c')).replace('/*MATH*/',(root/'comparison_math.js').read_text().replace('export function','function'))
  (a.output/'index.html').write_text(html);print(json.dumps(dict(counts=payload['counts'],pairs=len(pairs),photos=len(result))))

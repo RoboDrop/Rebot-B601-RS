@@ -17,10 +17,10 @@ test('comparison controls, partial overlay, image navigation and box zoom',()=>{
  const get=id=>{if(!nodes.has(id))nodes.set(id,create(['photo','shape','pattern','scale','joint','metric1','metric2'].includes(id)?'select':'div'));return nodes.get(id);};
  for(const [k,v]of Object.entries({shape:'ellipse',pattern:'projective',scale:'circle',joint:'full'}))get(k).value=v;
  get('align').checked=true;get('common').checked=true;
- const centers={J2:[10,10],J3:[40,10],J4:[60,40],J5:[80,50]};
+ const centers={J2:[10,10],J3:[40,10],J4:[60,40]};
  const variants=Object.fromEntries(['central_circle','central_ellipse','hole_ellipse_projective','head_ellipse_projective','hole_circle_affine','head_circle_affine'].map(k=>[k,centers]));
  const details=Object.fromEntries(Object.keys(centers).map(j=>[j,{roi:[0,0,100,100],bolts:[{bolt_index:0,partial_drive:{kind:'partial_drive',vertices_px:[[1,1],[2,2],[3,2],[4,3],[3,4],[1,4]],supported_sides:[0,2],near_best_center_span_px:2}}]}]));
- const data={records:2,counts:{hole_mouth:0,bolt_head:0,drive_hex:0},photos:[0,1].map(i=>({name:'IMG_'+i,width:200,height:100,image:'test.jpg',variants,details,scales:{circle:20,ellipse:21}}))};
+ const data={label_schema:'j2-j4-rigid-v2',records:2,counts:{hole_mouth:0,bolt_head:0,drive_hex:0},photos:[0,1].map(i=>({name:'IMG_'+i,width:200,height:100,image:'test.jpg',variants,details,scales:{circle:20,ellipse:21}}))};
  const events={};const context=vm.createContext({document:{getElementById:get,createElement:create,createElementNS:(ns,tag)=>create(tag),querySelectorAll:q=>all.filter(e=>e.className===q.slice(1).split(':')[0]&&e.checked),addEventListener:(k,f)=>events[k]=f},DOMPoint:class{constructor(x,y){this.x=x;this.y=y;}matrixTransform(){return this;}},Blob,URL,setTimeout,console});
  const html=fs.readFileSync(new URL('./boundary_comparison.html',import.meta.url),'utf8');
  assert.match(html, /value="shared_projective" selected>Shared projective \(POR\)/);

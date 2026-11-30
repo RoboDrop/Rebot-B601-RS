@@ -2,12 +2,13 @@
 import argparse,json,hashlib
 from pathlib import Path
 import numpy as np
+from joint_schema import SCHEMA
 from analyze_bolt_patterns import plt,save,write_csv
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('analysis',type=Path);p.add_argument('--output',type=Path,required=True);p.add_argument('--exclude',nargs='*',default=[]);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
-    source=json.loads(a.analysis.read_text());records=source['photos'];frames=[r['methods']['shared_projective'] for r in records];points=np.array([f['centers'] for f in frames]);names=[r['photo'][4:8] for r in records];x=np.arange(1,len(names)+1);joints=['J2','J3','J4','J5'];colors=['#56616e','#166b8f','#a65e24','#16816f']
+    source=json.loads(a.analysis.read_text());assert source.get('label_schema')==SCHEMA, 'Rebuild analysis with current joint schema';records=source['photos'];frames=[r['methods']['shared_projective'] for r in records];points=np.array([f['centers'] for f in frames]);names=[r['photo'][4:8] for r in records];x=np.arange(1,len(names)+1);joints=['J2','J3','J4'];colors=['#56616e','#166b8f','#a65e24','#16816f']
     excluded=set(a.exclude);unknown=excluded-{r['photo'] for r in records}
     if unknown:raise ValueError(f'Unknown exclusions: {unknown}')
     keep=np.array([r['photo'] not in excluded for r in records]);n=int(keep.sum())
@@ -20,8 +21,8 @@ def main():
     for i,r in enumerate(records):
         row={'photo':r['photo'],'image_index':i+1,'retained':bool(keep[i])}
         for k,j in enumerate(joints):row[j+'_x']=points[i,k,0];row[j+'_y']=points[i,k,1]
-        for k,line in enumerate(['J2_J3','J3_J4','J4_J5']):row[line+'_axis_deg']=angles[i,k];row[line+'_slope']=0. if k==0 else frames[i]['slopes'][k]
-        row['J3_interior_deg']=frames[i]['J3'];row['J4_interior_deg']=frames[i]['J4'];rows.append(row)
+        for k,line in enumerate(['J2_J3','J3_J4']):row[line+'_axis_deg']=angles[i,k];row[line+'_slope']=0. if k==0 else frames[i]['slopes'][k]
+        row['J3_interior_deg']=frames[i]['J3'];rows.append(row)
     write_csv(a.output/'aligned-projective-measurements.csv',rows)
     for key in list(rows[0])[3:]:
         v=np.array([r[key] for r in rows if r['retained']],dtype=float);stats.append(dict(metric=key,mean=float(v.mean()),sample_sd=float(v.std(ddof=1)),min=float(v.min()),max=float(v.max())))
@@ -37,8 +38,8 @@ def main():
         ax.set_xticks(x,[f'{i}\n{n}' for i,n in zip(x,names)]);ax.set_xlabel('Image index / photo number');ax.set_ylabel(unit);ax.grid(alpha=.2);ax.ticklabel_format(axis='y',useOffset=False);ax.margins(y=.3)
         ax.text(.02,.95,'Fixed by alignment' if constrained else f'Mean {mean:.4f}  |  SD {std:.4f}  |  n={n}',transform=ax.transAxes,va='top',fontsize=10,bbox=dict(facecolor='white',alpha=.8,edgecolor='none'))
         if constrained:ax.set_ylim(-.01,.01)
-    footer=f"Retained n={n}/7; excluded: {', '.join(sorted(excluded)) or 'none'}. Dashed: retained mean; dotted/shading: ±1 sample SD; gray ×: excluded.\n"+' Shared projective correction → J2 translation → J2–J3 horizontal rotation → corrected mean-bolt scaling.\nCoordinates use mean corrected central-bolt diameters, not mm. Positive Y points down. Experimental common-plane geometry; not motor angles.'
-    fig,axes=plt.subplots(4,2,figsize=(14,13));fig.suptitle('Joint X and Y after projective correction and J2/J3 alignment',fontsize=17)
+    footer=f"Retained n={n}/7; excluded: {', '.join(sorted(excluded)) or 'none'}. Dashed: retained mean; dotted/shading: ±1 sample SD; gray ×: excluded.\n"+' Shared projective correction → J2 translation → J2–J3 horizontal rotation → corrected mean J2–J4 bolt scaling.\nCoordinates use mean corrected central-bolt diameters, not mm. Positive Y points down. POR common-plane geometry; not motor angles.'
+    fig,axes=plt.subplots(3,2,figsize=(14,11));fig.suptitle('Joint X and Y after projective correction and J2/J3 alignment',fontsize=17)
     for k,j in enumerate(joints):
         for d,label in enumerate(['X','Y']):
             ax=axes[k,d];ax.set_title(j+' — '+label,loc='left',weight='bold');decorate(ax,points[:,k,d],'Corrected bolt diameters',colors[k],k==0 or (k==1 and d==1))
@@ -58,16 +59,17 @@ def main():
         if k==0:ax.set_xlim(-.01,.01);ax.set_ylim(.01,-.01)
         else:ax.invert_yaxis()
         ax.set_aspect('equal',adjustable='box')
+    axes[1,1].axis('off')
     fig.tight_layout(rect=[0,.08,1,.96]);fig.text(.035,.02,footer,fontsize=9);save(fig,a.output,'joint-position-clusters')
-    fig,axes=plt.subplots(3,2,figsize=(14,11));fig.suptitle('Angles after shared projective correction and J2/J3 alignment',fontsize=17)
-    for k,line in enumerate(['J2–J3','J3–J4','J4–J5']):
+    fig,axes=plt.subplots(2,2,figsize=(14,9));fig.suptitle('Angles after shared projective correction and J2/J3 alignment',fontsize=17)
+    for k,line in enumerate(['J2–J3','J3–J4']):
         ax=axes[k,0];ax.set_title(line+' line direction',loc='left',weight='bold');decorate(ax,angles[:,k],'Axis angle (degrees)',colors[k+1],k==0)
-    for k,j in enumerate(['J3','J4']):
+    for k,j in enumerate(['J3']):
         ax=axes[k,1];ax.set_title('Interior angle at '+j,loc='left',weight='bold');decorate(ax,np.array([f[j] for f in frames]),'Interior angle (degrees)',colors[k+1])
-    axes[2,1].axis('off');axes[2,1].text(0,1,'Line directions: modulo 180°, in [−90°, 90°).\nPositive angle is clockwise (image Y down).\n\nInterior angles: between the two neighboring links.\nJ3: J2–J3–J4; J4: J3–J4–J5.\n\nJ2–J3 is exactly horizontal by construction.',va='top',fontsize=12)
+    axes[1,1].axis('off');axes[1,1].text(0,1,'Line directions: modulo 180°, in [−90°, 90°).\nPositive angle is clockwise (image Y down).\n\nInterior angles: between the two neighboring links.\nJ3: J2–J3–J4. J4 motor angle is not observable.\n\nJ2–J3 is exactly horizontal by construction.',va='top',fontsize=12)
     fig.tight_layout(rect=[0,.07,1,.96]);fig.text(.035,.02,footer,fontsize=10);save(fig,a.output,'joint-and-line-angles')
-    fig,axes=plt.subplots(3,1,figsize=(12,9));fig.suptitle('Link slopes after shared projective correction',fontsize=16)
-    for k,line in enumerate(['J2–J3','J3–J4','J4–J5']):
+    fig,axes=plt.subplots(2,1,figsize=(12,7));fig.suptitle('Link slopes after shared projective correction',fontsize=16)
+    for k,line in enumerate(['J2–J3','J3–J4']):
         v=np.array([0. if k==0 else f['slopes'][k] for f in frames]);axes[k].set_title(line,loc='left');decorate(axes[k],v,'Slope ΔY / ΔX',colors[k+1],k==0)
     fig.tight_layout(rect=[0,.08,1,.96]);fig.text(.035,.02,footer,fontsize=9);save(fig,a.output,'link-slopes')
     (a.output/'provenance.json').write_text(json.dumps(dict(source=str(a.analysis),sha256=hashlib.sha256(a.analysis.read_bytes()).hexdigest(),method='shared_projective',photos=len(records),retained=n,excluded=sorted(excluded),sd='sample SD (n-1); not standard error or confidence interval',alignment='J2=(0,0), J3=(positive X,0)',units='mean area-equivalent diameter of corrected original central-circle boundaries',roundoff_cleanup_only=['J2 coordinates','J3 Y','J2-J3 direction and slope']),indent=2))

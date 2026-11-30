@@ -2,6 +2,7 @@
 import argparse,json
 from pathlib import Path
 import numpy as np
+from joint_schema import migrate_records, JOINTS
 from PIL import Image
 from analyze_bolt_patterns import plt,save,project,fit_geometry
 from matplotlib.patches import Ellipse
@@ -9,9 +10,9 @@ from matplotlib.patches import Ellipse
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--analysis',type=Path,required=True);p.add_argument('--boundaries',type=Path,required=True);p.add_argument('--ellipses',type=Path,required=True);p.add_argument('--review',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
-    analysis=json.loads(a.analysis.read_text());bolts=json.loads(a.boundaries.read_text())['records'];ellipses=json.loads(a.ellipses.read_text());photos=json.loads((a.review/'source-metadata.json').read_text());colors=['#22e4d1','#ffd23f','#ff8bd1','#a2ed62'];links=[]
+    analysis=json.loads(a.analysis.read_text());bolts=migrate_records(json.loads(a.boundaries.read_text())['records']);ellipses=migrate_records(json.loads(a.ellipses.read_text()));photos=json.loads((a.review/'source-metadata.json').read_text());colors=['#22e4d1','#ffd23f','#ff8bd1','#a2ed62'];links=[]
     for record in analysis['photos']:
-        name=record['photo'];photo=next(p for p in photos if p['name']==name);rr=sorted([r for r in ellipses if r['photo']==name],key=lambda r:r['joint']);im=Image.open(a.review/photo['image']).convert('RGB');centers=np.array([r['center'] for r in rr]);h=np.array(record['methods']['shared_projective']['H_pixels_to_rectified'])
+        name=record['photo'];photo=next(p for p in photos if p['name']==name);rr=sorted([r for r in ellipses if r['photo']==name and r['joint'] in JOINTS],key=lambda r:r['joint']);im=Image.open(a.review/photo['image']).convert('RGB');centers=np.array([r['center'] for r in rr]);h=np.array(record['methods']['shared_projective']['H_pixels_to_rectified'])
         lo=np.maximum(0,centers.min(axis=0)-300);hi=np.minimum(im.size,centers.max(axis=0)+300);corners=np.array([lo,[hi[0],lo[1]],hi,[lo[0],hi[1]]]);rc=project(h,corners);rlo=rc.min(axis=0);rhi=rc.max(axis=0);factor=1400/(rhi[0]-rlo[0]);canvas=np.array([[factor,0,-rlo[0]*factor],[0,factor,-rlo[1]*factor],[0,0,1.]])@h;size=(1400,int(np.ceil((rhi[1]-rlo[1])*factor)));inv=np.linalg.inv(canvas);inv/=inv[2,2];warped=im.transform(size,Image.Transform.PERSPECTIVE,tuple(inv.ravel()[:8]),Image.Resampling.BICUBIC,fillcolor='#15202d');warped.save(a.output/(name[:8]+'-rectified-crop.jpg'),quality=94)
         fig,axes=plt.subplots(1,2,figsize=(18,9),facecolor='#121b26');fig.subplots_adjust(left=.02,right=.98,top=.85,bottom=.23,wspace=.03)
         axes[0].imshow(im);axes[0].set_xlim(lo[0],hi[0]);axes[0].set_ylim(hi[1],lo[1]);axes[1].imshow(warped)
@@ -34,8 +35,8 @@ def main():
                         grid=project(np.linalg.inv(h),project(fit,line));grid=grid if ai==0 else project(canvas,grid);ax.plot(grid[:,0],grid[:,1],color=col,lw=.7,alpha=.65)
         base=record['methods']['baseline'];corrected=record['methods']['shared_projective']
         fig.suptitle(name+'  |  One shared perspective correction from the bolt patterns',color='white',fontsize=21,y=.98)
-        fig.text(.035,.91,f"J3 angle {base['J3']:.2f}°   |   J4 angle {base['J4']:.2f}°",color='white',fontsize=14)
-        fig.text(.525,.91,f"J3 angle {corrected['J3']:.2f}°   |   J4 angle {corrected['J4']:.2f}°",color='white',fontsize=14)
+        fig.text(.035,.91,f"J3 angle {base['J3']:.2f}°",color='white',fontsize=14)
+        fig.text(.525,.91,f"J3 angle {corrected['J3']:.2f}°",color='white',fontsize=14)
         fig.text(.035,.17,'1  FIND EVIDENCE',color='#3af2de',weight='bold',fontsize=13);fig.text(.035,.125,'Small rings: observed bolt-head centers.\nColored curves/grid: predicted regular patterns.',color='white',fontsize=11)
         fig.text(.365,.17,'2  FIT ONE TRANSFORM',color='#3af2de',weight='bold',fontsize=13);fig.text(.365,.125,'One homography makes all usable patterns regular.\nEach pattern may have its own size and orientation.',color='white',fontsize=11)
         fig.text(.695,.17,'3  APPLY, THEN MEASURE',color='#3af2de',weight='bold',fontsize=13);fig.text(.695,.125,'Warp image + transform original joint centers.\nThen set J2 origin, J2–J3 horizontal, and rescale.',color='white',fontsize=11)
@@ -43,7 +44,7 @@ def main():
         missing=[r['joint'] for r in rr if r['joint'] not in record['patterns']]
         if missing:note+=' '+', '.join(missing)+' corrected from other patterns; no usable local pattern validation.'
         fig.text(.035,.065,note,color='#ffdc8a',fontsize=11)
-        fig.text(.035,.025,'Experimental common-plane geometry, not a whole-robot 3D pose. No lens correction or forced agreement across photos.\nImage crops are shown at independent display scales; grids are not exaggerated. Photo joint labels are not validated motor IDs.',color='#b7c5d4',fontsize=10)
+        fig.text(.035,.025,'POR common-plane geometry, not a whole-robot 3D pose. No lens correction or forced agreement across photos.\nImage crops are shown at independent display scales; grids are not exaggerated. Photo joint labels are not validated motor IDs.',color='#b7c5d4',fontsize=10)
         stem=name[:8]+'-before-after';save(fig,a.output,stem);links.append((name,stem+'.png'))
     html='<!doctype html><meta charset="utf-8"><title>Shared perspective correction</title><style>body{background:#121b26;color:white;font:17px system-ui;margin:24px}img{max-width:100%}a{color:#3af2de}nav{position:sticky;top:0;background:#121b26;padding:12px}</style><h1>How the shared perspective correction works</h1><p>Before/after overlays for all seven photos. Bolt patterns determine the correction; joint angles do not enter its fit.</p><nav>'+' · '.join(f'<a href="#{n[:8]}">{n[4:8]}</a>' for n,f in links)+'</nav>'
     for name,path in links:html+=f'<h2 id="{name[:8]}">{name}</h2><a href="{path}"><img src="{path}" alt="Before and after perspective correction for {name}"></a>'

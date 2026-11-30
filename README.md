@@ -661,7 +661,9 @@ physical tuning harnesses and damping trials are not part of this workflow.
 For independent offline photo measurements, see
 [`scripts/image_analysis/README.md`](scripts/image_analysis/README.md).
 The [measurement and calibration specification](scripts/image_analysis/SPECIFICATION.md)
-defines the draft process of record, metric references and staged robot integration.
+defines the process of record, metric references and staged robot integration.
+The current photo scope is J2–J4: old J5 is J4, and old J4 is the auxiliary
+rigid-link feature R34. The powered measurement chain connects only J2→J3→J4.
 The offline method-comparison page now separates opening rims, metal heads and
 hex drives, with selectable fits and a partial dark-edge diagnostic overlay.
 Its documented pipeline preserves unresolved/occluded features and compares

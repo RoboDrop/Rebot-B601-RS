@@ -60,6 +60,7 @@ def main():
                          calibration=profile,pose='',measurements=[],scale=None,plane=None))
     root=Path(__file__).parent
     source=(root/'review.html').read_text().replace('/*MATH*/',(root/'review_math.js').read_text().replace('export function','function'))
+    source=source.replace('/*SCHEMA*/',(root/'joint_schema.js').read_text())
     source=source.replace('/*WORKSPACE*/',(root/'review_workspace.js').read_text())
     source=source.replace('/*APP*/',(root/'review.js').read_text()).replace('/*DATA*/',json.dumps(data).replace('<','\\u003c'))
     (args.output/'index.html').write_text(source)
