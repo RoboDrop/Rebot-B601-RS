@@ -1,0 +1,781 @@
+{
+  "repository": "https://github.com/Seeed-Projects/reBot-DevArm",
+  "commit": "8494bdfa91f4e3712bb7e7743e7bbcc63b01b9af",
+  "upstream_folder": "hardware/reBot_B601_RS",
+  "files": [
+    {
+      "upstream_path": "LICENSE",
+      "local_path": "source/LICENSE",
+      "size": 14392,
+      "git_blob_sha1": "227e0cafa503c7184eeeb70ad0ec01cb390af1f2"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/01_Rail_Bracket.step",
+      "local_path": "source/3D_Printed_Parts/01_Rail_Bracket.step",
+      "size": 161405,
+      "git_blob_sha1": "33ed0e718561b759a01c9e39fbdab6f30d00af73"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-BASE-PLATE.step",
+      "local_path": "source/3D_Printed_Parts/1-BASE-PLATE.step",
+      "size": 153016,
+      "git_blob_sha1": "dbfdb2e215c2a781791364e6a8c2ff681791731d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-CLIP.step",
+      "local_path": "source/3D_Printed_Parts/1-CLIP.step",
+      "size": 148966,
+      "git_blob_sha1": "10f62a250a6c08fbf044a6f4e1f7b512c17d3dfe"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-COVER.step",
+      "local_path": "source/3D_Printed_Parts/1-COVER.step",
+      "size": 331433,
+      "git_blob_sha1": "123f3e2b71649fb1b7e3fa5e63fc1bbb2b8f3b2c"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-DOWN-DL.step",
+      "local_path": "source/3D_Printed_Parts/1-DOWN-DL.step",
+      "size": 143878,
+      "git_blob_sha1": "7e15f40fa1da3b5b14f5142dbea704037b5d897c"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-DOWN-DR.step",
+      "local_path": "source/3D_Printed_Parts/1-DOWN-DR.step",
+      "size": 175437,
+      "git_blob_sha1": "250d9bd5a376818e09e7586db31b0f662e07753b"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-HANDLE.step",
+      "local_path": "source/3D_Printed_Parts/1-HANDLE.step",
+      "size": 58572,
+      "git_blob_sha1": "d5eaec0c7fad54c5d83da00277e64384e597042f"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-RAIL-BASE-2.step",
+      "local_path": "source/3D_Printed_Parts/1-RAIL-BASE-2.step",
+      "size": 100415,
+      "git_blob_sha1": "713ca48cf1b665b719b1a8a65a1415203826aa49"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-RSM1-STATOR-1.step",
+      "local_path": "source/3D_Printed_Parts/1-RSM1-STATOR-1.step",
+      "size": 1613435,
+      "git_blob_sha1": "e25c891227ee9f3161062421d2f08c647b76305b"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-SPACE-UP.step",
+      "local_path": "source/3D_Printed_Parts/1-SPACE-UP.step",
+      "size": 162503,
+      "git_blob_sha1": "190946e5e448359e5680634d2a71a7d3ae945428"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-STOPPER-1.step",
+      "local_path": "source/3D_Printed_Parts/1-STOPPER-1.step",
+      "size": 83288,
+      "git_blob_sha1": "f8ddf7d909a638816d4eddca5c11429cb606862d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-UP-DL.step",
+      "local_path": "source/3D_Printed_Parts/1-UP-DL.step",
+      "size": 566553,
+      "git_blob_sha1": "5452bec278a805bb52cf6c2b5e709a0266d49e27"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/1-UP-DR.step",
+      "local_path": "source/3D_Printed_Parts/1-UP-DR.step",
+      "size": 594353,
+      "git_blob_sha1": "280da3d517bffba80f494f05b536e5e7d3141f8b"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/RS-power-Bottom Cover.stp",
+      "local_path": "source/3D_Printed_Parts/RS-power-Bottom Cover.stp",
+      "size": 61653,
+      "git_blob_sha1": "e0aa4f84871a01f3dd42fbdaaec0dba729e67834"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/RS-power-Top Cover-Sliding Cover.stp",
+      "local_path": "source/3D_Printed_Parts/RS-power-Top Cover-Sliding Cover.stp",
+      "size": 200913,
+      "git_blob_sha1": "09c324a73be1c097f4b288099960e5d2ceaeaa29"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/RS-power-Top Cover.stp",
+      "local_path": "source/3D_Printed_Parts/RS-power-Top Cover.stp",
+      "size": 142402,
+      "git_blob_sha1": "fb57c7028a9ee8a87875f2aefa8317e5d432b48e"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/RS_Motor1_wiring_harness_clip.stp",
+      "local_path": "source/3D_Printed_Parts/RS_Motor1_wiring_harness_clip.stp",
+      "size": 95891,
+      "git_blob_sha1": "82fcc29cebbb3fa12f5fc7809b5b54b0b159648a"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/Soft_Gripper/README.md",
+      "local_path": "source/3D_Printed_Parts/Soft_Gripper/README.md",
+      "size": 312,
+      "git_blob_sha1": "3966395a07eeb139f0c6a2f6d0f37f7fb1bef1ce"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/Soft_Gripper/README_zh.md",
+      "local_path": "source/3D_Printed_Parts/Soft_Gripper/README_zh.md",
+      "size": 298,
+      "git_blob_sha1": "f98715fd98218dc4e5d6b90b6139add661936293"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/Soft_Gripper/Soft_Gripper_Finger.step",
+      "local_path": "source/3D_Printed_Parts/Soft_Gripper/Soft_Gripper_Finger.step",
+      "size": 969427,
+      "git_blob_sha1": "9a0bf20df68a3565fbb5f22995363c2c4066431f"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/Soft_Gripper/Soft_Gripper_Mount.step",
+      "local_path": "source/3D_Printed_Parts/Soft_Gripper/Soft_Gripper_Mount.step",
+      "size": 147799,
+      "git_blob_sha1": "4201adce5f3214936e2690a7e99c59d6558ee8fe"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-3D-RAIL-BRACKET.png",
+      "local_path": "source/3D_Printed_Parts/images/02-3D-RAIL-BRACKET.png",
+      "size": 11503,
+      "git_blob_sha1": "5c13b95bd0f558a12d0981f70cabaaa75f4256f2"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-BASE.png",
+      "local_path": "source/3D_Printed_Parts/images/02-BASE.png",
+      "size": 18565,
+      "git_blob_sha1": "c6b838b2c43d058c3e8a6a05e28fe45d0339710d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-BASE_02.png",
+      "local_path": "source/3D_Printed_Parts/images/02-BASE_02.png",
+      "size": 156590,
+      "git_blob_sha1": "4d3e06956b84785198fc706cdaec3e7580308618"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-CLIP_1.png",
+      "local_path": "source/3D_Printed_Parts/images/02-CLIP_1.png",
+      "size": 6507,
+      "git_blob_sha1": "ccadc4d2e42b75cfe36a53f0796cfa025a21b585"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-DOWN-COVER.png",
+      "local_path": "source/3D_Printed_Parts/images/02-DOWN-COVER.png",
+      "size": 38752,
+      "git_blob_sha1": "faf4823e9c28a7f630a02df943b26a1baa943980"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-DOWN-FILLING.png",
+      "local_path": "source/3D_Printed_Parts/images/02-DOWN-FILLING.png",
+      "size": 14167,
+      "git_blob_sha1": "a70fe367714d4437c300675f02f73bf507b40604"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-DOWN_TRIM_1.png",
+      "local_path": "source/3D_Printed_Parts/images/02-DOWN_TRIM_1.png",
+      "size": 35900,
+      "git_blob_sha1": "0b34fffc84c70eb51668bc272bb00f23cd828291"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-DOWN_TRIM_2.png",
+      "local_path": "source/3D_Printed_Parts/images/02-DOWN_TRIM_2.png",
+      "size": 34383,
+      "git_blob_sha1": "d26968babe4af719695bc32dd5abc814966ad22d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-HANDLE.png",
+      "local_path": "source/3D_Printed_Parts/images/02-HANDLE.png",
+      "size": 34226,
+      "git_blob_sha1": "2ee15546e3205917c1d9778de189658da60146a0"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-SPACER.png",
+      "local_path": "source/3D_Printed_Parts/images/02-SPACER.png",
+      "size": 63490,
+      "git_blob_sha1": "59fb567ad83fbca1fdbd8515ed709cf51dd2b599"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-UP-TRIM_1.png",
+      "local_path": "source/3D_Printed_Parts/images/02-UP-TRIM_1.png",
+      "size": 42473,
+      "git_blob_sha1": "1de35a2eeea3fe70d4d1c186e2968d1794c4c0c1"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/02-UP-TRIM_2.png",
+      "local_path": "source/3D_Printed_Parts/images/02-UP-TRIM_2.png",
+      "size": 32139,
+      "git_blob_sha1": "9f8ec09e3a355890f7adc723be6e746ce21f555a"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/RS-power-Bottom Cover.png",
+      "local_path": "source/3D_Printed_Parts/images/RS-power-Bottom Cover.png",
+      "size": 594315,
+      "git_blob_sha1": "022f876745edf882947a7e3515bcde788c19fa9a"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/RS-power-Top Cover-Sliding Cover.png",
+      "local_path": "source/3D_Printed_Parts/images/RS-power-Top Cover-Sliding Cover.png",
+      "size": 1247125,
+      "git_blob_sha1": "caca5d8220f9b88095ab17123fb0f20edaa2b411"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/RS-power-Top Cover.png",
+      "local_path": "source/3D_Printed_Parts/images/RS-power-Top Cover.png",
+      "size": 779293,
+      "git_blob_sha1": "cf58cf63843c0add5339309f63cb24e3e1e19d68"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/3D_Printed_Parts/images/RS_Motor1_wiring_harness_clip.jpg",
+      "local_path": "source/3D_Printed_Parts/images/RS_Motor1_wiring_harness_clip.jpg",
+      "size": 112684,
+      "git_blob_sha1": "12b4819d0bc1a30b444c846fca13b74e7cc65d63"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-1.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-1.png",
+      "size": 2650864,
+      "git_blob_sha1": "5c9356d8f61760909f54bb9e25b3e4c0d37a6991"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-2(1).png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-2(1).png",
+      "size": 11269252,
+      "git_blob_sha1": "90394ea91b00cc94904b982ca8582ac76e5d30fd"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-2(2).png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-2(2).png",
+      "size": 9850765,
+      "git_blob_sha1": "27483162c5bcca9b5d2f618926691742b5d4017d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-2(3).png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-2(3).png",
+      "size": 13033348,
+      "git_blob_sha1": "3cea309eef59c3bc41a293e4deea29066439d7f7"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-3\uff081\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-3\uff081\uff09.png",
+      "size": 1126250,
+      "git_blob_sha1": "7b5a2860482be29eae4b480912c727859abfed3f"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-3\uff082\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-3\uff082\uff09.png",
+      "size": 1461166,
+      "git_blob_sha1": "45f4cf552ba3d822b4654fe7dcb4b7fd205951f9"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-4\uff081\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-4\uff081\uff09.png",
+      "size": 1515543,
+      "git_blob_sha1": "69c00d7cbbf7d9307af87eef188ca0034238150d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-4\uff082\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-4\uff082\uff09.png",
+      "size": 1643932,
+      "git_blob_sha1": "d3edfeabb0cb412e9bf5802253349988d5ca9139"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-5\uff081\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-5\uff081\uff09.png",
+      "size": 1985891,
+      "git_blob_sha1": "2ee10e17c8d549256c0c9c14874d2347be27c3f5"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-5\uff082\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-5\uff082\uff09.png",
+      "size": 2451389,
+      "git_blob_sha1": "d7adf53f96f48d30c68e92e9cc9e27998639e87e"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-6\uff081\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-6\uff081\uff09.png",
+      "size": 1025885,
+      "git_blob_sha1": "247d86959e4ed7c67f1ca419b392f51f7e165e57"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-6\uff082\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-6\uff082\uff09.png",
+      "size": 1266496,
+      "git_blob_sha1": "b7e8aa1f4aa7f6d77fa67170a8a9ebb2fbead323"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-7(2).png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-7(2).png",
+      "size": 1075689,
+      "git_blob_sha1": "66eef80029b687bcd064bff462d2d0eaa839c66d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-7\uff081\uff09.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-7\uff081\uff09.png",
+      "size": 1009210,
+      "git_blob_sha1": "4dfbe6b2b1988df1d958eb53650cbfec7760f9b6"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/1-8.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/1-8.png",
+      "size": 971243,
+      "git_blob_sha1": "74055613930d147c55dedcf3940894e5e8f88d72"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/2-1.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/2-1.png",
+      "size": 835812,
+      "git_blob_sha1": "cf1de3ae3f5294964320d5d9e20c440df1e848d4"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/2-2.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/2-2.png",
+      "size": 1029592,
+      "git_blob_sha1": "7a86b65a4cfd0201b4092fba48b3e7670e2183df"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/2-3(1).png",
+      "local_path": "source/Assembly_Steps/powerstep_images/2-3(1).png",
+      "size": 740082,
+      "git_blob_sha1": "b824862687e85139206a1df77c2be4681fdc7dc6"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/2-3(2).png",
+      "local_path": "source/Assembly_Steps/powerstep_images/2-3(2).png",
+      "size": 812205,
+      "git_blob_sha1": "9ba9bd71d8080024836e5c07ece4581b9750dfd2"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Assembly_Steps/powerstep_images/3.png",
+      "local_path": "source/Assembly_Steps/powerstep_images/3.png",
+      "size": 1703582,
+      "git_blob_sha1": "7a7e4d6e369d473f2a48220dcac894e7201b4aea"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/1-O-CLIP.step",
+      "local_path": "source/Metal_Parts/1-O-CLIP.step",
+      "size": 172657,
+      "git_blob_sha1": "c68c5f04c065d845f0644097668d1d3b6cf08c58"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-CD.step",
+      "local_path": "source/Metal_Parts/2-CD.step",
+      "size": 195787,
+      "git_blob_sha1": "e073d77e972ede47ff1f8e4d23dbfff9d0a86632"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-LINK-2_3.step",
+      "local_path": "source/Metal_Parts/2-LINK-2_3.step",
+      "size": 175096,
+      "git_blob_sha1": "fc929487ab1edaaed96685d8b192600b09094196"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-LINK-3_4-L.step",
+      "local_path": "source/Metal_Parts/2-LINK-3_4-L.step",
+      "size": 236856,
+      "git_blob_sha1": "f194f423c48ee3f0de6035517a99c6b2491f3e07"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-LINK-3_4-R.step",
+      "local_path": "source/Metal_Parts/2-LINK-3_4-R.step",
+      "size": 246567,
+      "git_blob_sha1": "986c7e0e44ff618ad355b75506f4ab5945d82d2e"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-LINK-4_5-L.step",
+      "local_path": "source/Metal_Parts/2-LINK-4_5-L.step",
+      "size": 159970,
+      "git_blob_sha1": "de682048f47d9df4825b32bb546c295ea75f7989"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-LINK-4_5-R.step",
+      "local_path": "source/Metal_Parts/2-LINK-4_5-R.step",
+      "size": 184954,
+      "git_blob_sha1": "3d71c5b9ae17e2ad286b4033bd7e636da65d6807"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-M6-ROTOR.step",
+      "local_path": "source/Metal_Parts/2-M6-ROTOR.step",
+      "size": 5831177,
+      "git_blob_sha1": "e32225ca4915756d54f27fae39bde13ac2d3ef91"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-M7-ROTOR.step",
+      "local_path": "source/Metal_Parts/2-M7-ROTOR.step",
+      "size": 63451,
+      "git_blob_sha1": "f8f552a69534a84af1790ab7c234a73805c338c8"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-M7-STATOR.step",
+      "local_path": "source/Metal_Parts/2-M7-STATOR.step",
+      "size": 120202,
+      "git_blob_sha1": "1c034f4ac32d75df2a0e33aa1aa28b357fc88d53"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-Motor_Back_Spacer.step",
+      "local_path": "source/Metal_Parts/2-Motor_Back_Spacer.step",
+      "size": 34553,
+      "git_blob_sha1": "4fd89c19917497c5f7d3b7dec4ec940adb796860"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RACK-1M.step",
+      "local_path": "source/Metal_Parts/2-RACK-1M.step",
+      "size": 358007,
+      "git_blob_sha1": "4a974a1b1eadfed1d0cdf73c6c975c371d2861e7"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RAIL-BASE-1.step",
+      "local_path": "source/Metal_Parts/2-RAIL-BASE-1.step",
+      "size": 87598,
+      "git_blob_sha1": "c307ae6c7aa3de7756ecd13f1df9d7e8f3b519f8"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM-ROTOR-L.step",
+      "local_path": "source/Metal_Parts/2-RSM-ROTOR-L.step",
+      "size": 462378,
+      "git_blob_sha1": "36384a8b0c06cf521d5ecc6f5b58d6a49adf62e5"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM-ROTOR-R.step",
+      "local_path": "source/Metal_Parts/2-RSM-ROTOR-R.step",
+      "size": 449669,
+      "git_blob_sha1": "7bedc5310da7be1c0dbf5e473fe6569b3e7ff446"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM1-ROTOR-1.step",
+      "local_path": "source/Metal_Parts/2-RSM1-ROTOR-1.step",
+      "size": 276962,
+      "git_blob_sha1": "c9ddebda0eb62deef344b23afed4f2618784ebd1"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM1-STATOR-2.step",
+      "local_path": "source/Metal_Parts/2-RSM1-STATOR-2.step",
+      "size": 280042,
+      "git_blob_sha1": "7a30f2534ed2554cd5d4d9a5f7fc2677c0648b12"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM2-STATOR-1.step",
+      "local_path": "source/Metal_Parts/2-RSM2-STATOR-1.step",
+      "size": 150963,
+      "git_blob_sha1": "9e375726887e1c00e25dbbfdbf80c78d764f6c81"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM2-STATOR-2.step",
+      "local_path": "source/Metal_Parts/2-RSM2-STATOR-2.step",
+      "size": 222123,
+      "git_blob_sha1": "2a8c7864ccd6ea17bf1437635218f997208c149c"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM3-ROTATOR-L.step",
+      "local_path": "source/Metal_Parts/2-RSM3-ROTATOR-L.step",
+      "size": 142339,
+      "git_blob_sha1": "d84faa3a2eabed1ab00ac278a119490dacb8a597"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM3-ROTATOR-R.step",
+      "local_path": "source/Metal_Parts/2-RSM3-ROTATOR-R.step",
+      "size": 146768,
+      "git_blob_sha1": "34639fcc79d30598e277aa384ce627a1496ff25f"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM5-STATOR.step",
+      "local_path": "source/Metal_Parts/2-RSM5-STATOR.step",
+      "size": 98592,
+      "git_blob_sha1": "d8dd8d64394cd8ab316b206968516e572c344bb5"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM6-RORATOR-1.step",
+      "local_path": "source/Metal_Parts/2-RSM6-RORATOR-1.step",
+      "size": 86977,
+      "git_blob_sha1": "921105d83bade9d6f30bb2675645355d82473c0c"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-RSM6-RORATOR-2.step",
+      "local_path": "source/Metal_Parts/2-RSM6-RORATOR-2.step",
+      "size": 78828,
+      "git_blob_sha1": "bb8454769ec6c777748daabf2635ca25aa9f92bb"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-SLIDER-FIX.step",
+      "local_path": "source/Metal_Parts/2-SLIDER-FIX.step",
+      "size": 29363,
+      "git_blob_sha1": "94eb51adfba3c630e292a77773ea796c883b8508"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-SPACE-M4-STATOR.step",
+      "local_path": "source/Metal_Parts/2-SPACE-M4-STATOR.step",
+      "size": 70344,
+      "git_blob_sha1": "a23369024a46d8c7d7ee4514ecfc74aec65a38b1"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-SPACE-UP-2.step",
+      "local_path": "source/Metal_Parts/2-SPACE-UP-2.step",
+      "size": 150650,
+      "git_blob_sha1": "a996285aa44d02c31759593a4faa52426b9e951b"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-Upper-Limit_L.stp",
+      "local_path": "source/Metal_Parts/2-Upper-Limit_L.stp",
+      "size": 131835,
+      "git_blob_sha1": "ac41767890568c88671ae134adc0c48c8a053cab"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/2-Upper-Limit_R.stp",
+      "local_path": "source/Metal_Parts/2-Upper-Limit_R.stp",
+      "size": 163438,
+      "git_blob_sha1": "9b4ca34711424b5c0ebf8e7d1e835c4c0a137da8"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/02_Base_Reinforcement_Part.png",
+      "local_path": "source/Metal_Parts/images/02_Base_Reinforcement_Part.png",
+      "size": 91283,
+      "git_blob_sha1": "80263505ac73c4e5f300b5484e85368370af3053"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/02_Gripper_Connector_A.png",
+      "local_path": "source/Metal_Parts/images/02_Gripper_Connector_A.png",
+      "size": 94499,
+      "git_blob_sha1": "e32263b8230bf3f93682b42a029296f5cc100e9d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/02_Gripper_Connector_B.png",
+      "local_path": "source/Metal_Parts/images/02_Gripper_Connector_B.png",
+      "size": 28443,
+      "git_blob_sha1": "b22e85f9c05486674069b525f0dae26220b8cd2d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/02_Motor_Back_Spacer.png",
+      "local_path": "source/Metal_Parts/images/02_Motor_Back_Spacer.png",
+      "size": 31539,
+      "git_blob_sha1": "be784caa6177408ec81e568220bbcf930cc612b8"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/02_Slider_Bracket.png",
+      "local_path": "source/Metal_Parts/images/02_Slider_Bracket.png",
+      "size": 81513,
+      "git_blob_sha1": "d60bc470060dafe455edd3485d1bfd4b5bb6ec63"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/02_Slider_Extension.png",
+      "local_path": "source/Metal_Parts/images/02_Slider_Extension.png",
+      "size": 16654,
+      "git_blob_sha1": "2cc4759d2878d2469fb5cd5c7b1421444947da6a"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/2-CD.png",
+      "local_path": "source/Metal_Parts/images/2-CD.png",
+      "size": 261602,
+      "git_blob_sha1": "6378aceb087d5de0419376b17a6b96b3e34930be"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/2-LINK-2_3.png",
+      "local_path": "source/Metal_Parts/images/2-LINK-2_3.png",
+      "size": 39964,
+      "git_blob_sha1": "d2e3cdd2b2982e7721b0eb2c7d4885940a2461e3"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/2-RSM3-ROTATOR-L.png",
+      "local_path": "source/Metal_Parts/images/2-RSM3-ROTATOR-L.png",
+      "size": 37473,
+      "git_blob_sha1": "a867c6b90aa6c32b69bcd85b61a8cb954b4d5e15"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/2-RSM3-ROTATOR-R.png",
+      "local_path": "source/Metal_Parts/images/2-RSM3-ROTATOR-R.png",
+      "size": 34624,
+      "git_blob_sha1": "30083ce556e8a6b85ed26a592a6d98fdf1391045"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link1_Bottom_Metal.png",
+      "local_path": "source/Metal_Parts/images/Link1_Bottom_Metal.png",
+      "size": 24068,
+      "git_blob_sha1": "7069d62ab479e94fb9d3776a19da834fa44ff08c"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link1_Left_Metal.png",
+      "local_path": "source/Metal_Parts/images/Link1_Left_Metal.png",
+      "size": 38143,
+      "git_blob_sha1": "c961b44b574b5788a38ad9afdd9ab0bec2189a03"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link1_Right_Metal.png",
+      "local_path": "source/Metal_Parts/images/Link1_Right_Metal.png",
+      "size": 50270,
+      "git_blob_sha1": "80cc4093922b17f6cd60b1528a7d67e1588be713"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link3-Left-Metal.png",
+      "local_path": "source/Metal_Parts/images/Link3-Left-Metal.png",
+      "size": 43007,
+      "git_blob_sha1": "8534c58c9d582137ac1c5580837277490f6ddafa"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link3-Right-Left-Link.png",
+      "local_path": "source/Metal_Parts/images/Link3-Right-Left-Link.png",
+      "size": 32308,
+      "git_blob_sha1": "e0f7da6b1e7fa49e40732ad77b5aeb9fe32645fb"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link3-Right-Metal.png",
+      "local_path": "source/Metal_Parts/images/Link3-Right-Metal.png",
+      "size": 36777,
+      "git_blob_sha1": "6454cbff56b5248197a874c91727389e658510a5"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link4-5_L.png",
+      "local_path": "source/Metal_Parts/images/Link4-5_L.png",
+      "size": 29548,
+      "git_blob_sha1": "5e9dc5b2a3cc4fb184211cd40f3bbf7a4bbaf0b2"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link4-5_R.png",
+      "local_path": "source/Metal_Parts/images/Link4-5_R.png",
+      "size": 54353,
+      "git_blob_sha1": "9b279d3e9e97c80f8830b0dce8404fab22eae7ea"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Link5.png",
+      "local_path": "source/Metal_Parts/images/Link5.png",
+      "size": 94425,
+      "git_blob_sha1": "cae0c36970d4090bfb557cd82523e57dc791cc05"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Motor4_Back_Extension.png",
+      "local_path": "source/Metal_Parts/images/Motor4_Back_Extension.png",
+      "size": 11836,
+      "git_blob_sha1": "69c4452842bdd5dfdf3604fd2d677afe2f84fb14"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Motor4_Cable_Fixing.png",
+      "local_path": "source/Metal_Parts/images/Motor4_Cable_Fixing.png",
+      "size": 35241,
+      "git_blob_sha1": "bfefee59a2ab43ce614c6149ff025053868bce4f"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/RS06_Back_Extesnion.png",
+      "local_path": "source/Metal_Parts/images/RS06_Back_Extesnion.png",
+      "size": 56754,
+      "git_blob_sha1": "3983bfd08b1a5bceab595acfbe2980dbb1218e05"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/RS06_Front_Extesnion.png",
+      "local_path": "source/Metal_Parts/images/RS06_Front_Extesnion.png",
+      "size": 44937,
+      "git_blob_sha1": "672c79eed9dafc2added569d26d4fbe33cf5997b"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Rack.png",
+      "local_path": "source/Metal_Parts/images/Rack.png",
+      "size": 35522,
+      "git_blob_sha1": "6d34eb0d788e412585ebe7eda728fec630c752ef"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Upper_limit_L.png",
+      "local_path": "source/Metal_Parts/images/Upper_limit_L.png",
+      "size": 25338,
+      "git_blob_sha1": "508a5afd5dc49da7de82a4b4e0c9b7b5b89682c1"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Upper_limit_R.png",
+      "local_path": "source/Metal_Parts/images/Upper_limit_R.png",
+      "size": 11192,
+      "git_blob_sha1": "005104b0488306ff0ee4cc1cb73da7da331792d8"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Wrist_Connector_A.png",
+      "local_path": "source/Metal_Parts/images/Wrist_Connector_A.png",
+      "size": 48931,
+      "git_blob_sha1": "35a87e751c9811982206eed39924d4bbb9b568b6"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/Wrist_Connector_B.png",
+      "local_path": "source/Metal_Parts/images/Wrist_Connector_B.png",
+      "size": 21128,
+      "git_blob_sha1": "cca6b1f682af21b2c0f7dd24242fc6bfcbff46f4"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Metal_Parts/images/XT30.png",
+      "local_path": "source/Metal_Parts/images/XT30.png",
+      "size": 100841,
+      "git_blob_sha1": "0c0aaaf06453d3c5fe2516cc7d191b52c6a7d37c"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/3-in-1 IEC Inlet Socket.png",
+      "local_path": "source/Purchased_Parts/3-in-1 IEC Inlet Socket.png",
+      "size": 574084,
+      "git_blob_sha1": "5c6f5eb37b593b19184216920f94f267f7de1b2d"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/3-in-1 Quick-Connect IEC 320-C14 Inlet.png",
+      "local_path": "source/Purchased_Parts/3-in-1 Quick-Connect IEC 320-C14 Inlet.png",
+      "size": 521608,
+      "git_blob_sha1": "5d294d5fa42dad9f17b91bd0e095d4ebdaee5261"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/CCC Certified China GB Plug to IEC C13 Power Cord.png",
+      "local_path": "source/Purchased_Parts/CCC Certified China GB Plug to IEC C13 Power Cord.png",
+      "size": 718063,
+      "git_blob_sha1": "150df84b3b5ed59b4ca83d3517db255fcbd44e65"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/LRS-600-48.png",
+      "local_path": "source/Purchased_Parts/LRS-600-48.png",
+      "size": 99129,
+      "git_blob_sha1": "6fb693ad9c9d8b03150b95063a44a41a2b7c5107"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/RV Grounding Wire Coil with Y-Terminal Lugs.png",
+      "local_path": "source/Purchased_Parts/RV Grounding Wire Coil with Y-Terminal Lugs.png",
+      "size": 704449,
+      "git_blob_sha1": "67c2093ad446f04a888fb3ffa22d4f0cfea3c335"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/US Standard AC Cable.png",
+      "local_path": "source/Purchased_Parts/US Standard AC Cable.png",
+      "size": 263398,
+      "git_blob_sha1": "b56e31ccc584f913114360ad722cec31047b7110"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/XT30U_female_to_XT60_male.png",
+      "local_path": "source/Purchased_Parts/XT30U_female_to_XT60_male.png",
+      "size": 367688,
+      "git_blob_sha1": "88b9ca34659f4468ef201127b9883bb10d968e6a"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/Purchased_Parts/XT60E Female to Copper Lug Pigtail.png",
+      "local_path": "source/Purchased_Parts/XT60E Female to Copper Lug Pigtail.png",
+      "size": 1323785,
+      "git_blob_sha1": "d408c46cebc5be8bb12eafb2bc7a20205ca8bd67"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/README.md",
+      "local_path": "source/README.md",
+      "size": 32138,
+      "git_blob_sha1": "7fe7dbafb5e84a8ffcf2c2fae9f22637f30a4d71"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/README_es.md",
+      "local_path": "source/README_es.md",
+      "size": 34440,
+      "git_blob_sha1": "17a43c44226865c9f927c6607e90fe0e5ed1b60a"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/README_fr.md",
+      "local_path": "source/README_fr.md",
+      "size": 43104,
+      "git_blob_sha1": "fa54e328493443247fbfbb61be28377e01461502"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/README_zh.md",
+      "local_path": "source/README_zh.md",
+      "size": 52999,
+      "git_blob_sha1": "2d49354233ff9bdc26b7c41646fe6d2ac59616b0"
+    },
+    {
+      "upstream_path": "hardware/reBot_B601_RS/reBot_B601_RS_v1.0_20260625.step",
+      "local_path": "source/reBot_B601_RS_v1.0_20260625.step",
+      "size": 37921121,
+      "git_blob_sha1": "858c878b1424587938dce61c1e1c63d567f19da4"
+    }
+  ]
+}

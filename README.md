@@ -452,6 +452,13 @@ source copies, or generated experiment reports in the source tree.
 
 ## Model provenance and maintenance
 
+The complete upstream B601-RS hardware folder, including the full-arm STEP
+assembly, individual CAD parts, BOM, and reference images, is available as an
+ignored local download. See [`docs/cad/rebot-b601-rs/README.md`](docs/cad/rebot-b601-rs/README.md)
+for the pinned download and offline verification commands. Only its guide,
+manifest, and downloader belong in Git; these references do not replace runtime
+robot assets.
+
 `public/robot/joint_profile.json` is the shared commissioned baseline for joint
 limits and CAD-origin corrections. Applied recordings override limits through
 the local hardware configuration; Python and the browser use the same active values. It references the

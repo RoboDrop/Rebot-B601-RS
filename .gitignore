@@ -17,3 +17,6 @@ config/hardware.local.json
 /docs/cad/rebot-wingman-adapter-v1.zip
 /docs/cad/rebot-wingman-adapter-v2.zip
 /docs/cad/triplea-wingman-STL-and-STEP.zip
+
+# Reproducible upstream hardware download; see its tracked README.
+/docs/cad/rebot-b601-rs/source/
