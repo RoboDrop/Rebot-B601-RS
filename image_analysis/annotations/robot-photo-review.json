@@ -1,0 +1,595 @@
+{
+  "version": 1,
+  "photos": [
+    {
+      "id": "2250584b626357732ba11a65aef7296c8ce0972e535a14549323b9d4b39e4e79",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1428.HEIC",
+      "features": {},
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "0e99c628e7749481e0071830ced17c9621d5f52e270edc14a8aef5e280871f8c",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1429.HEIC",
+      "features": {},
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "0d866f6fd791dfa7a519e5d1dce2d2053bd47c63dc590712a32e916ccbb27974",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1430.HEIC",
+      "features": {},
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "b05873119cad57bff30193c8a2625d0371ae0ab7e774462de23765f543de48e4",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1431.HEIC",
+      "features": {},
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "ca78aa4acab7afbcfdb01860ef2a22eaa21e28da5f68fd77f28fe1bf2437844c",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1432.HEIC",
+      "features": {},
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "d69f8641264056745a793a3bbfbad457956b2d4a16ecb4473aa9dd2284655e6a",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1433.HEIC",
+      "features": {
+        "M1795937276773": {
+          "kind": "circle",
+          "center_px": [
+            1780.4673267326732,
+            1616.792079207921
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937286570": {
+          "kind": "circle",
+          "center_px": [
+            2970.1069306930694,
+            1656.7128712871288
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937291703": {
+          "kind": "circle",
+          "center_px": [
+            2766.510891089109,
+            1281.4574257425745
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937298853": {
+          "kind": "circle",
+          "center_px": [
+            1824.3801980198018,
+            1249.520792079208
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "3ad5a9e87b1b5b826e5e188746634b5ecbaa418521213179aadf1d8970ca516d",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1434.HEIC",
+      "features": {
+        "M1795937315753": {
+          "kind": "circle",
+          "center_px": [
+            1696.6336633663366,
+            1604.8158415841585
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937319203": {
+          "kind": "circle",
+          "center_px": [
+            3065.9168316831683,
+            1668.6891089108913
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937321953": {
+          "kind": "circle",
+          "center_px": [
+            2858.3287128712873,
+            1237.5445544554455
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937325036": {
+          "kind": "circle",
+          "center_px": [
+            1752.5227722772277,
+            1197.6237623762377
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "956c03a32ac28bda16b5488fcd20dc1d95c433f4af37e1348613e4d45162b088",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1435.HEIC",
+      "features": {
+        "M1795937330636": {
+          "kind": "circle",
+          "center_px": [
+            1676.6732673267327,
+            1445.132673267327
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937333570": {
+          "kind": "circle",
+          "center_px": [
+            3357.3386138613864,
+            1528.9663366336636
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937337320": {
+          "kind": "circle",
+          "center_px": [
+            3113.8217821782177,
+            998.0198019801983
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937340203": {
+          "kind": "circle",
+          "center_px": [
+            1740.5465346534652,
+            930.1544554455445
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "73f1ee045e14ae4aa351203c32c6d5e5bc0c797501115f5ce1a6e0e3419ed020",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1436.HEIC",
+      "features": {
+        "M1795937346303": {
+          "kind": "circle",
+          "center_px": [
+            1509.0059405940592,
+            1640.7445544554457
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937349137": {
+          "kind": "circle",
+          "center_px": [
+            3481.093069306931,
+            1720.5861386138613
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937351820": {
+          "kind": "circle",
+          "center_px": [
+            3197.6554455445544,
+            1089.8376237623766
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937354603": {
+          "kind": "circle",
+          "center_px": [
+            1580.8633663366336,
+            1009.9960396039605
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "d43535ec7e16502219175844d9466771fbb82c9e63101161d84bf2cd2080dd57",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1437.HEIC",
+      "features": {
+        "M1795937377802": {
+          "kind": "circle",
+          "center_px": [
+            1505.0138613861386,
+            1748.5306930693068
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937381270": {
+          "kind": "circle",
+          "center_px": [
+            3640.7762376237624,
+            1840.348514851485
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937383786": {
+          "kind": "circle",
+          "center_px": [
+            3321.4099009900992,
+            1165.6871287128715
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937386436": {
+          "kind": "circle",
+          "center_px": [
+            1580.8633663366336,
+            1085.8455445544555
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "809969855b0d5d4c29a2ca7183c86fd1d2ca482557b0624a1ce5e3d28e2c9a78",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1438.HEIC",
+      "features": {
+        "M1795937393286": {
+          "kind": "circle",
+          "center_px": [
+            1656.7128712871286,
+            1528.9663366336636
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937395919": {
+          "kind": "circle",
+          "center_px": [
+            3473.108910891089,
+            1584.8554455445546
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937398436": {
+          "kind": "circle",
+          "center_px": [
+            3169.710891089109,
+            1002.0118811881188
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937400969": {
+          "kind": "circle",
+          "center_px": [
+            1724.5782178217821,
+            974.0673267326732
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "598305969bb439276869244e8e757f39d1cd1b4d7cc7186d714973589f042e93",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1425.HEIC",
+      "features": {
+        "M1795937409702": {
+          "kind": "circle",
+          "center_px": [
+            1619.7869723621004,
+            2817.4316942426844
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937413403": {
+          "kind": "circle",
+          "center_px": [
+            1769.4911006427956,
+            1778.4850439746592
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "3a49c33e0daf1978b6c40c3c8aaa38b5397f8769a97cc1758794972893404a23",
+      "width": 3024,
+      "height": 4032,
+      "name": "IMG_1426.HEIC",
+      "features": {
+        "M1795937419452": {
+          "kind": "circle",
+          "center_px": [
+            2146.745503910148,
+            3021.02930870443
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937423102": {
+          "kind": "circle",
+          "center_px": [
+            1491.0414220407026,
+            1431.1714663634466
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    },
+    {
+      "id": "03e300bdad197509fbba3832c2c05e96ff824ab58303e24f780be28636705313",
+      "width": 4032,
+      "height": 3024,
+      "name": "IMG_1427.HEIC",
+      "features": {
+        "M1795937428902": {
+          "kind": "circle",
+          "center_px": [
+            1125.7663366336633,
+            1648.7287128712874
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J2",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937431352": {
+          "kind": "circle",
+          "center_px": [
+            3153.742574257426,
+            1700.6257425742574
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J3",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937433702": {
+          "kind": "circle",
+          "center_px": [
+            2754.5346534653468,
+            1029.9564356435644
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J4",
+          "role": "powered",
+          "method": "manual center"
+        },
+        "M1795937436253": {
+          "kind": "circle",
+          "center_px": [
+            1189.639603960396,
+            1057.90099009901
+          ],
+          "radius_px": 10,
+          "status": "accepted",
+          "label": "J5",
+          "role": "powered",
+          "method": "manual center"
+        }
+      },
+      "measurements": [],
+      "pose": "",
+      "scale": null,
+      "plane": null,
+      "metadata": {},
+      "calibration": null,
+      "correction": "EXIF oriented; no extra lens correction"
+    }
+  ],
+  "results": []
+}

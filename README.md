@@ -397,6 +397,28 @@ physical tuning harnesses and damping trials are not part of this workflow.
 
 ## Project map
 
+For independent offline photo measurements, see
+[`scripts/image_analysis/README.md`](scripts/image_analysis/README.md).
+The [measurement and calibration specification](scripts/image_analysis/SPECIFICATION.md)
+defines the draft process of record, metric references and staged robot integration.
+The offline method-comparison page now separates opening rims, metal heads and
+hex drives, with selectable fits and a partial dark-edge diagnostic overlay.
+Its documented pipeline preserves unresolved/occluded features and compares
+methods on matching image sets; partial-drive hypotheses do not alter measurements.
+For click-to-label annotation, run `./start-photo-annotation.command` and open
+<http://127.0.0.1:8878>. This separate, manually launched local tool opens images
+or folders (including HEIC), labels joint centers, and exports review JSON.
+It preloads `image_analysis/joints/`; Ctrl+C stops it.
+This optional CLI detects circles and straight lines in a separate environment
+(ellipse detection is enabled; circle-only CLI remains available), exports review overlays and candidate image-plane
+angles at circle centers, and supports explicitly scaled
+approximate planar distances. It does not connect to hardware or update model
+references. Its offline HTML review supports accepted/manual geometry, explicit
+angle and distance measurements, scale and rectangular-plane references, and
+repeat-photo comparisons. iPhone metadata identifies the lens; residual distortion
+correction requires a matching measured calibration, never guessed EXIF coefficients.
+Keep its generated outputs under `.runtime/analysis/`.
+
 | Location | Responsibility |
 | --- | --- |
 | `web/src/main.jsx` | Shared document, history, playback, connection state, and app layout |

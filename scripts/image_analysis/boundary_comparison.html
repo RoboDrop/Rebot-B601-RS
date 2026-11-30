@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Photo measurement comparison</title>
+<style>
+body{font:15px system-ui;margin:24px;color:#24313c;background:#f7f8fa}h1{font-size:26px}h2{font-size:19px;margin-top:28px}label{display:inline-block;margin:5px 14px 5px 0}select,button{padding:6px;font:inherit}fieldset{border:1px solid #c8cdd2;margin:12px 0;background:white}table{border-collapse:collapse;background:white;width:100%}th,td{border-bottom:1px solid #ddd;padding:9px;text-align:right}th:first-child,td:first-child{text-align:left}.note{color:#55616d;max-width:1100px;line-height:1.5}.charts{display:flex;gap:20px;flex-wrap:wrap}.chart{flex:1;min-width:400px}.chart svg{background:white;width:100%;height:auto}#scene{background:#242424;width:100%;height:620px;touch-action:none}#notice{font-weight:600;color:#794b1a}summary{cursor:pointer}.legend span{margin-right:18px}ol{line-height:1.6}#flags{white-space:pre-wrap;font-size:13px}button{cursor:pointer}
+</style>
+<h1>Compare photo measurement methods</h1>
+<p class="note">Separate the opening rim, metal bolt head, and hex-drive mouth. These are different boundaries at different depths. Results below are observed 2D cross-view scatter, not validated physical accuracy. Original selections are preserved.</p>
+<details open><summary><b>Pipeline and order of operations</b></summary><ol>
+<li>Load original photos; apply EXIF orientation and preserve source hashes.</li>
+<li>Lens correction: <b>off</b>. No validated calibration is available. A new calibrated data set requires redetection in corrected coordinates.</li>
+<li>Identify boundaries independently: central feature, opening rim, metal head, and six-corner drive mouth. Reject highlights, inner bevels and unresolved shadows. Reflective metal, dark gaps and dull gray faces are cues, not definitive material labels. Flag edge termination at the recess rim as possible occlusion; do not treat a closed fitted shape or a convex hull as evidence for hidden edges. The six J5 heads in IMG_1427 are excluded for oblique recess/occlusion.</li>
+<li>Choose circle or ellipse fits to the same reviewed boundary samples. For drives, fit a regular hexagon to reviewed corners. Optional partial dark-edge search uses the head ellipse to constrain the interior; only supported sides are drawn. These unreviewed hypotheses stay out of measurements. Near-best center span describes search ambiguity, not calibrated uncertainty.</li>
+<li>Choose similarity, affine or projective fits of each surrounding regular bolt pattern to estimate its projected center. Hex layouts require ≥5 of 6 bolts; J4 requires all 4. This does <b>not</b> rectify the whole arm.</li>
+<li>Process of record (POR): apply shared projective plane correction fitted to reviewed metal-head patterns within this image. Shared affine remains an experimental comparison; Off (original) keeps the original perspective. It assumes a common plane; no cross-photo angle agreement is fitted. Recompute the selected mean diameter from transformed boundary areas. Then optionally subtract J2 and rotate J2→J3 horizontal, then divide coordinates by the selected per-image central-bolt scale. Slopes and angles are invariant to uniform scaling.</li>
+<li>Compare neighboring-joint angles, slopes and centers on explicitly selected, preferably common images. No automatic outlier removal.</li>
+<li>Export settings, source hash, coverage, fallback counts and calculated values. Reduced scatter does not establish improved accuracy.</li>
+</ol></details>
+<fieldset><legend>Analysis methods — switching these changes calculated results</legend><div id="methods"></div>
+<label>Plane correction <select id="correction"><option value="none">Off (original)</option><option value="shared_affine">Shared affine (experimental)</option><option value="shared_projective" selected>Shared projective (POR)</option></select></label><br>
+<label>Boundary fit <select id="shape"><option value="ellipse">Ellipse</option><option value="circle">Circle</option></select></label>
+<label>Local pattern / hex fit <select id="pattern"><option value="projective">Projective</option><option value="affine">Affine</option><option value="similarity">Similarity</option></select></label>
+<label>Per-image scale <select id="scale"><option value="circle">Mean original central-circle diameter</option><option value="ellipse">Mean central-ellipse area-equivalent diameter</option><option value="none">None: pixels</option></select></label><br>
+<label><input id="align" type="checkbox" checked>J2 origin; J2→J3 horizontal</label>
+<label><input id="common" type="checkbox" checked>Use the same available images for every enabled method</label>
+<label><input id="fallback" type="checkbox">Use original central-circle center for unresolved joints (mixed method)</label>
+<div id="photos"></div><button id="export">Export settings and results</button></fieldset>
+<p id="notice"></p><p id="coverage" class="note"></p><div id="stats"></div>
+<div class="charts"><div class="chart"><select id="metric1"></select><div id="plot1"></div></div><div class="chart"><select id="metric2"></select><div id="plot2"></div></div></div>
+<p class="note">RMS is distance from that method’s mean J5 position. SD uses n−1. J2 and the reference-line direction are fixed by construction when alignment is on. “Available” is before common-image filtering. Fallbacks count joints whose method lacked a result.</p>
+<h2>Inspect original photo boundaries — this view is not warped by the correction</h2>
+<button id="previous">←</button> <select id="photo"></select> <button id="next">→</button>
+<label>View <select id="joint"><option value="full">Full image</option><option>J2</option><option>J3</option><option>J4</option><option>J5</option></select></label>
+<button id="box">Box zoom</button> <button id="unzoom">Full image</button>
+<div id="layers"></div><div class="legend">Green: opening rim · Orange: metal head · Cyan: drive hexagon · White: original central circle · Pink: central ellipse · Magenta: supported partial-drive sides only</div>
+<svg id="scene" xmlns="http://www.w3.org/2000/svg"></svg><p id="flags" class="note"></p>
+<script>
+const data=/*DATA*/;
+/*MATH*/
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const labels={central_circle:'Original central circles',central_ellipse:'Central ellipses',hole:'Opening-rim pattern',head:'Metal-head pattern',drive:'Drive-hex pattern'};
+const colors={central_circle:'#56616e',central_ellipse:'#a25380',hole:'#16816f',head:'#ad641e',drive:'#166b8f'};
+for(const key of Object.keys(labels)){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=key;c.checked=key!=='drive';c.className='method';l.append(c,labels[key]);$('methods').append(l);c.onchange=update;}
+data.photos.forEach((p,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=p.name;c.checked=true;c.className='include';l.append(c,p.name);$('photos').append(l);c.onchange=update;const o=document.createElement('option');o.value=i;o.textContent=p.name;$('photo').append(o);});
+for(const [key,label]of Object.entries({hole_mouth:'Opening rims',bolt_head:'Metal heads',drive_hex:'Drive hexagons',partial_drive:'Partial dark-edge hypotheses (diagnostic only)',central_circle:'Central circles',central_ellipse:'Central ellipses'})){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=key;c.checked=['hole_mouth','bolt_head','drive_hex'].includes(key);c.className='layer';l.append(c,label);$('layers').append(l);c.onchange=renderPhoto;}
+const metrics={J3:['Interior angle at J3','degrees'],J4:['Interior angle at J4','degrees'],s0:['J2–J3 slope','ΔY/ΔX'],s1:['J3–J4 slope','ΔY/ΔX'],s2:['J4–J5 slope','ΔY/ΔX']};
+for(const j of ['J2','J3','J4','J5'])for(const a of ['X','Y'])metrics[j+a]=[j+' center '+a,'coordinate'];
+for(const id of ['metric1','metric2']){for(const [k,[label]]of Object.entries(metrics)){const o=document.createElement('option');o.value=k;o.textContent=label;$(id).append(o);}$(id).onchange=update;}$('metric1').value='J3';$('metric2').value='J4';
+const checked=cls=>[...document.querySelectorAll('.'+cls+':checked')].map(e=>e.value);
+function options(){return {methods:checked('method'),photos:checked('include'),correction:$('correction').value||'none',shape:$('shape').value,pattern:$('pattern').value,scale:$('scale').value,align:$('align').checked,common:$('common').checked,fallback:$('fallback').checked};}
+let current;
+function number(x,n=4){return x===null||!Number.isFinite(x)?'—':x.toFixed(n);}
+function update(){current=evaluateComparison(data,options());const opt=current.options;
+ $('notice').textContent=!opt.methods.length?'Select at least one analysis method.':opt.common&&!current.shared.length?'No common complete images. Disable a method with insufficient coverage, or explicitly enable the mixed-method fallback.':!opt.common?'Different image sets: apparent improvements are not matched comparisons.':opt.fallback?'Mixed-method fallback is enabled; see counts below.':'Matched-image comparison; no fallback centers.';
+ $('coverage').textContent=`${data.records} surrounding bolts: ${data.counts.hole_mouth} rim fits, ${data.counts.bolt_head} head fits, ${data.counts.drive_hex} reviewed approximate drive hexagons. Shared images: ${current.shared.join(', ')||'none'}.`;
+ const table=document.createElement('table');const tr=document.createElement('tr');for(const text of ['Method','Available','Compared n','Fallback joints','J3 mean °','J3 SD °','J4 mean °','J4 SD °','J5 RMS ('+current.units+')']){const th=document.createElement('th');th.textContent=text;tr.append(th);}table.append(tr);
+ for(const m of current.methods){const tr=document.createElement('tr');[labels[m.source],m.available,m.n,m.fallbacks,number(m.J3mean),number(m.J3sd),number(m.J4mean),number(m.J4sd),number(m.centerStats.J5.rms)].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});table.append(tr);}$('stats').replaceChildren(table);
+ chart('plot1',$('metric1').value);chart('plot2',$('metric2').value);renderPhoto();}
+function value(f,key){if(key==='J3'||key==='J4')return f[key];if(key[0]==='s')return f.slopes[Number(key[1])];return f.centers[key.slice(0,2)][key[2]==='X'?0:1];}
+function svgEl(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))e.setAttribute(k,v);parent.append(e);return e;}
+function textSvg(svg,x,y,text,extra={}){const e=svgEl('text',{x,y,'font-size':12,...extra},svg);e.textContent=text;return e;}
+function chart(id,key){const box=$(id);box.replaceChildren();const values=current.methods.flatMap(m=>m.frames.map(f=>value(f,key))).filter(v=>v!==null&&Number.isFinite(v));if(!values.length){box.textContent='No supported values for the selected comparison.';return;}
+ const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 650 360');box.append(svg);let lo=Math.min(...values),hi=Math.max(...values);const pad=Math.max((hi-lo)*.15,.001);lo-=pad;hi+=pad;const x=i=>70+i*530/Math.max(1,data.photos.length-1),y=v=>270-(v-lo)/(hi-lo)*210;
+ textSvg(svg,70,25,metrics[key][0],{'font-size':16});textSvg(svg,70,45,metrics[key][1]==='coordinate'?current.units:metrics[key][1]);
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;svgEl('line',{x1:65,x2:610,y1:y(v),y2:y(v),stroke:'#ddd'},svg);textSvg(svg,60,y(v)+4,number(v,3),{'text-anchor':'end'});}
+ data.photos.forEach((p,i)=>textSvg(svg,x(i),292,p.name.slice(4,8),{'text-anchor':'middle'}));textSvg(svg,310,315,'Image number');
+ current.methods.forEach((m,mi)=>{const points=m.frames.map(f=>({i:data.photos.findIndex(p=>p.name===f.name),v:value(f,key)})).filter(p=>p.v!==null&&Number.isFinite(p.v));
+ for(const p of points)svgEl('circle',{cx:x(p.i),cy:y(p.v),r:4,fill:colors[m.source]},svg);
+ textSvg(svg,70+(mi%3)*185,338+Math.floor(mi/3)*17,labels[m.source],{fill:colors[m.source],'font-size':10});});}
+for(const id of ['correction','shape','pattern','scale','align','common','fallback'])$(id).onchange=update;
+$('export').onclick=()=>{const blob=new Blob([JSON.stringify({source_sha256:data.source_sha256,rectification_sha256:data.rectification_sha256,...current},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='photo-method-comparison.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+let zoom=null,boxMode=false,start=null;
+function renderPhoto(){const p=data.photos[Number($('photo').value)||0],svg=$('scene');svg.replaceChildren();let view=zoom||($('joint').value==='full'?[0,0,p.width,p.height]:p.details[$('joint').value].roi);svg.setAttribute('viewBox',view.join(' '));svgEl('image',{href:p.image,x:0,y:0,width:p.width,height:p.height},svg);const layers=checked('layer');const notes=[];
+ function draw(f,color){if(!f)return;if(f.kind==='drive_hex'){svgEl('polygon',{points:f.vertices_px.map(p=>p.join(',')).join(' '),fill:'none',stroke:color,'stroke-width':1.5},svg);return;}
+ if(f.kind==='partial_drive'){for(const side of f.supported_sides){const a=f.vertices_px[side],b=f.vertices_px[(side+1)%6];svgEl('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'#ee74ff','stroke-width':2},svg);}return;}
+ const c=f.center_px;if(f.kind==='ellipse'){svgEl('ellipse',{cx:c[0],cy:c[1],rx:f.diameters_px[0]/2,ry:f.diameters_px[1]/2,transform:`rotate(${f.angle_deg} ${c[0]} ${c[1]})`,fill:'none',stroke:color,'stroke-width':1.5},svg);}else svgEl('circle',{cx:c[0],cy:c[1],r:f.radius_px,fill:'none',stroke:color,'stroke-width':1.5},svg);}
+ for(const [j,d]of Object.entries(p.details)){if(layers.includes('central_circle'))draw(d.central_circle,'white');if(layers.includes('central_ellipse'))draw(d.central_ellipse,'#ff88bf');for(const b of d.bolts){for(const [k,color]of [['hole_mouth','#42ed8e'],['bolt_head','#ffab42'],['drive_hex','#42cfff'],['partial_drive','#ee74ff']])if(layers.includes(k)){const f=b[k];draw(f&&!['drive_hex','partial_drive'].includes(k)&&$('shape').value==='circle'?f.circle_fit:f,color);}if($('joint').value==='full'||$('joint').value===j){if(layers.includes('partial_drive')&&b.partial_drive)notes.push(`${j} bolt ${b.bolt_index}: partial hypothesis, ${b.partial_drive.supported_sides.length} supported sides; near-best center span ${b.partial_drive.near_best_center_span_px.toFixed(2)} px${b.partial_drive.at_search_boundary?' [search boundary]':''}; excluded from measurements`);if(!b.hole_mouth||!b.bolt_head||!b.drive_hex)notes.push(`${j} bolt ${b.bolt_index}: rim ${b.hole_mouth?'fit':'unresolved'}, head ${b.bolt_head?'fit':'unresolved'}, hex ${b.drive_hex?'approximate fit':'unresolved'}`);}}}
+ if(p.name==='IMG_1427.HEIC'&&['full','J5'].includes($('joint').value))notes.unshift('J5: right-side head occlusion identified in this skewed view; metal-head and drive fits excluded. No hidden edges completed.');
+ $('flags').textContent=notes.join('\n');$('previous').disabled=Number($('photo').value)===0;$('next').disabled=Number($('photo').value)===data.photos.length-1;}
+function move(delta){$('photo').value=Math.max(0,Math.min(data.photos.length-1,Number($('photo').value)+delta));zoom=null;renderPhoto();}
+$('previous').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('photo').onchange=()=>{zoom=null;renderPhoto();};$('joint').onchange=()=>{zoom=null;renderPhoto();};$('unzoom').onclick=()=>{zoom=null;$('joint').value='full';renderPhoto();};$('box').onclick=()=>{boxMode=!boxMode;$('box').textContent=boxMode?'Drag a zoom box':'Box zoom';};
+function point(e){const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('scene').getScreenCTM().inverse());return [p.x,p.y];}
+$('scene').onpointerdown=e=>{if(!boxMode)return;start=point(e);$('scene').setPointerCapture(e.pointerId);};
+$('scene').onpointermove=e=>{if(!start)return;const q=point(e);document.getElementById('zoomBox')?.remove();svgEl('rect',{id:'zoomBox',x:Math.min(start[0],q[0]),y:Math.min(start[1],q[1]),width:Math.abs(q[0]-start[0]),height:Math.abs(q[1]-start[1]),fill:'none',stroke:'white','stroke-width':2},$('scene'));};
+$('scene').onpointerup=e=>{if(!start)return;const q=point(e);if(Math.abs(q[0]-start[0])>5&&Math.abs(q[1]-start[1])>5)zoom=[Math.min(start[0],q[0]),Math.min(start[1],q[1]),Math.abs(q[0]-start[0]),Math.abs(q[1]-start[1])];start=null;boxMode=false;$('box').textContent='Box zoom';renderPhoto();};
+document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;if(e.key==='ArrowLeft'){e.preventDefault();move(-1);}if(e.key==='ArrowRight'){e.preventDefault();move(1);}if(e.key==='Escape'){start=null;boxMode=false;$('box').textContent='Box zoom';renderPhoto();}});
+update();
+</script></html>
