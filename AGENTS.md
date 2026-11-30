@@ -60,6 +60,10 @@ background services without a new explicit request.
 
 # Working on this project
 
+- Allowed commands: `git add*` (the `git add` subcommand with any arguments)
+  is preauthorized in this workspace; do not ask for conversational confirmation
+  before staging task-related changes. Platform sandbox approval requirements
+  still apply.
 - Read README.md for setup, operation, module responsibilities, and units.
 - Prefer removing obsolete paths and sharing existing helpers over adding another
   abstraction, service, dependency, launcher, or copy of the same implementation.
