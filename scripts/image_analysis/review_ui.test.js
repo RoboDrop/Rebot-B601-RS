@@ -6,7 +6,10 @@ class Element {
  constructor(tag='div'){this.tag=tag;this.children=[];this.style={};this.value='';this.checked=false;this.textContent='';this.dataset={};this.handlers={};this.classList={toggle(){}};}
  append(e){this.children.push(e);if(this.tag==='select'&&this.children.length===1)this.value=String(e.value);}
  replaceChildren(){this.children=[];if(this.tag==='select')this.value='';}
- setAttribute(k,v){this[k]=v;}
+ setAttribute(k,v){if(k==='hidden')this.hiddenAttribute=String(v);else this[k]=v;}
+ hasAttribute(k){return k==='hidden'?this.hiddenAttribute!==undefined:Object.hasOwn(this,k);}
+ removeAttribute(k){if(k==='hidden')delete this.hiddenAttribute;else delete this[k];}
+ toggleAttribute(k,force){const show=force??!this.hasAttribute(k);if(show)this.setAttribute(k,'');else this.removeAttribute(k);return show;}
  addEventListener(k,v){this.handlers[k]=v;}
  get options(){return this.children;}
  insertRow(){const row=new Element('tr');this.append(row);return row;}
@@ -18,6 +21,7 @@ class Element {
  click(){}
 }
 function setup(workspace=false){const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element(['photo','centerA','centerB','lineA','lineB','role'].includes(id)?'select':'div'));return nodes.get(id);};
+ get('wholeWarp').setAttribute('hidden','');
  get('lines').checked=true;get('width').value='100';get('height').value='50';
  const modes=['select','joint','line','scale','plane','boxzoom'].map(mode=>{const e=new Element('button');e.dataset.mode=mode;return e;});
  const initial=[0,1].map(i=>({id:String(i),image:`photo-${i}.jpg`,width:1000,height:800,calibration:null,metadata:{Model:'test'},correction:'none',name:`photo${i}`,pose:'',features:{C0:{kind:'circle',center_px:[100,100],radius_px:10,status:'candidate',label:'',role:'unassigned'}},measurements:[],scale:null,plane:null}));
@@ -150,9 +154,12 @@ test('joint buttons, saved boundary layers and whole-image correction toggles',(
  run('showWorkspace("fits")');assert.equal(get('fitZoom').children.filter(e=>e.tag==='polyline').length,5);
  get('boltCircles').checked=false;get('boltCircles').onchange();assert.equal(get('fitZoom').children.filter(e=>e.tag==='polyline').length,3);
  get('fitJoint').children[2].onclick();assert.equal(get('fitJoint').value,'J4');assert.match(get('fitStatus').textContent,/Tag J4/);
- get('warpView').value='whole';run('showWorkspace("warp")');assert.equal(get('warpImage').hidden,true);assert.equal(get('wholeWarp').hidden,false);
+ get('warpView').value='whole';run('showWorkspace("warp")');assert.equal(get('warpImage').hidden,true);assert.equal(get('wholeWarp').hasAttribute('hidden'),false);
  assert.match(get('warpStatus').textContent,/1× correction/);const image=get('wholeWarp').children[0].href;
  get('extraCorrection').onclick();assert.match(get('warpStatus').textContent,/5× correction/);assert.equal(get('wholeWarp').children[0].href,image);
+ assert.equal(get('wholeWarp').hasAttribute('hidden'),false);
+ get('warpView').value='closeup';get('warpView').onchange();assert.equal(get('wholeWarp').hasAttribute('hidden'),true);
+ get('warpView').value='whole';get('warpView').onchange();assert.equal(get('wholeWarp').hasAttribute('hidden'),false);
  run('const correction=registeredCorrection(analysisManifest.photos["0"].projective,[100,100],[300,100])');
  for(const point of [[100,100],[300,100]])assert.ok(run(`Math.hypot(...correction(${JSON.stringify(point)}).map((v,i)=>v-${JSON.stringify(point)}[i]))`)<1e-9);
 });

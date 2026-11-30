@@ -35,7 +35,7 @@ function renderWorkspace(){
   $('fitStatus').textContent+=details?.central_ellipse?` · saved ellipse minor/major ${(Math.min(...details.central_ellipse.diameters_px)/Math.max(...details.central_ellipse.diameters_px)).toFixed(4)}`:' · No saved center ellipse or surrounding bolt fits available.';
  }
  if(workspaceTab==='warp'){
-  const whole=$('warpView').value==='whole';$('wholeControls').hidden=!whole;$('wholeWarp').hidden=!whole;
+  const whole=$('warpView').value==='whole';$('wholeControls').hidden=!whole;$('wholeWarp').toggleAttribute('hidden',!whole);
   if(whole){$('warpImage').hidden=true;renderWholeCorrection(record,p);}
   else{
   const source=record?.[$('warpView').value],url=typeof source==='object'?source?.[$('warpJoint').value]:source;
