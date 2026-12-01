@@ -28,7 +28,7 @@ existing steps. Edit a sequence step's tool label directly to change its snapsho
 Old unassigned poses must be assigned before planning a removable-tool sequence.
 
 A sequence may start and end with different carried-tool states. For example,
-start with the bare adapter, move to `docked` with **No carried tool** selected,
+use the bare adapter on the first move, then move to `docked` with **No carried tool** selected,
 then leave with another no-tool pose. The approach uses the carried geometry;
 at the dock a one-second stationary transfer interval switches to the docked
 geometry and unloaded wrist. To pick it up, arrive without the tool and select
@@ -38,8 +38,11 @@ between two carried assemblies or a load/TCP relabeling is rejected: return the
 carried assembly first. This model describes one fixed holder and one removable
 assembly per transfer; it does not invent an additional rack or latch actuator.
 
-The starting tool shown in Sequence is the current pose's tool, including when
-planning from fresh live joint feedback. **Physically Execute** uses that selected
+The starting tool shown in Sequence comes from the first movement step, including
+inside a repeat block or after an initial pause. It is already carried at the
+start; a different editor tool does not create an initial tool transfer or require
+a dock visit. Starting joint coordinates still come from the editor or fresh live
+feedback. Set the first move's tool label to choose the starting assembly. **Physically Execute** uses that selected
 starting load and the server-retained transfer schedule. **Start gravity teaching**
 uses the current pose's load. Motor-off capture records the selected pose load;
 powered capture must match the active session. Loading or editing a pose while

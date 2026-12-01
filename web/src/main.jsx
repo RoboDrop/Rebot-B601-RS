@@ -24,7 +24,7 @@ import {
 import { api, download } from "./utils.js";
 import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
-import { sequenceProblem, sequenceSize, executedStepCount, MAX_SEQUENCE_STEPS } from "./sequence.js";
+import { sequenceStartContext, sequenceProblem, sequenceSize, executedStepCount, MAX_SEQUENCE_STEPS } from "./sequence.js";
 import ScenePanel from "./panels/ScenePanel.jsx";
 import { toolContext, sameInstalledTool, planToolScene } from './toolScene.js';
 import ToolPanel from './panels/ToolPanel.jsx';
@@ -387,7 +387,7 @@ function App() {
       const result = await api("plan", {
         start_source: startSource,
         tool: doc.tool,
-        tool_scene: doc.tool_scene,
+        tool_scene: sequenceStartContext(doc).tool_scene,
         start: doc.q,
         steps: doc.steps,
         speed: doc.speed,
