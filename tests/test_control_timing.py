@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from rebot_planner.control_timing import ControlTiming
+from rebot_planner.control_timing import ControlTiming, _DarwinActivity
 from rebot_planner.model import ROOT
 from tests import test_gravity_support as gravity
 
@@ -68,6 +68,82 @@ class ControlTimingTests(unittest.TestCase):
         self.assertAlmostEqual(wait['returned'], .263)
         self.assertGreaterEqual(wait['cpu_returned'], wait['cpu_started'])
         self.assertGreaterEqual(wait['process_cpu_returned'], wait['process_cpu_started'])
+
+    def test_wait_records_longest_sleep_without_mutating_exported_evidence(self):
+        timing = ControlTiming()
+        timing.native = Mock()
+        timing.active = True
+        timing.begin_wait(100.02, lambda: 100.)
+        with patch('rebot_planner.control_timing.monotonic', side_effect=[100., 100.24, 100.24, 100.241]):
+            timing.sleep(.001)
+            first = timing.pause_evidence(100.)
+            timing.sleep(.001)
+        evidence = timing.pause_evidence(100.)['deadline_wait']
+        self.assertEqual(evidence['sleep_count'], 2)
+        self.assertEqual(first['deadline_wait']['sleep_count'], 1)
+        self.assertAlmostEqual(evidence['longest_sleep']['elapsed_s'], .24)
+        self.assertEqual(evidence['longest_sleep']['requested_s'], .001)
+        self.assertEqual(evidence['longest_sleep']['started'], 0.)
+        self.assertAlmostEqual(evidence['longest_sleep']['returned'], .24)
+        self.assertEqual(timing.last_wait['longest_sleep']['started'], 100.)
+
+    def test_native_wait_converts_ticks_and_handles_interrupt_and_failure(self):
+        native = _DarwinActivity()
+        native.system = Mock()
+        native.ticks_per_second = 24_000_000
+        native.system.mach_absolute_time.return_value = 100_000
+        for result in (0, 14):
+            native.system.mach_wait_until.return_value = result
+            native.sleep(.001)
+            native.system.mach_wait_until.assert_called_with(124_000)
+        native.system.mach_wait_until.return_value = 5
+        with self.assertRaisesRegex(RuntimeError, 'monotonic wait failed'):
+            native.sleep(.001)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS native deadline wait')
+    def test_powered_wait_uses_native_backend_at_both_rates_and_release_interrupts(self):
+        code = '''
+import json, threading, time
+from unittest.mock import patch
+from rebot_planner.control_timing import ControlTiming
+from rebot_planner.hardware import Hardware
+results = []
+def check():
+    hw = Hardware()
+    timing = hw.control_timing = ControlTiming()
+    timing.start()
+    try:
+        assert timing.metadata['wait_backend'] == 'mach_wait_until'
+        # The actual powered-worker entry point must bypass Python sleep.
+        with patch('rebot_planner.hardware.time.sleep', side_effect=AssertionError('Python sleep used')), patch('rebot_planner.control_timing.sleep', side_effect=AssertionError('fallback sleep used')):
+            for hz in (50, 100):
+                deadline = time.monotonic()
+                for _ in range(10):
+                    deadline += 1/hz
+                    hw._wait_control_tick(deadline)
+                    assert time.monotonic() >= deadline
+                results.append(timing.pause_evidence(0)['deadline_wait'])
+        setter = threading.Timer(.005, hw.abort.set)
+        setter.start()
+        began = time.monotonic()
+        hw._wait_control_tick(began + 1)
+        assert time.monotonic() - began < .1
+        setter.join()
+    finally:
+        timing.close()
+    results.append('released and closed')
+worker = threading.Thread(target=check)
+worker.start(); worker.join(5)
+assert not worker.is_alive() and len(results) == 3
+print(json.dumps(results[:2]))
+'''
+        result = subprocess.run([sys.executable, '-c', code], cwd=ROOT,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for evidence in json.loads(result.stdout):
+            self.assertGreater(evidence['sleep_count'], 0)
+            self.assertLessEqual(evidence['longest_sleep']['requested_s'], .001)
+            self.assertLess(evidence['returned'] - evidence['deadline'], .15)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'macOS native scheduling lifecycle')
     def test_real_native_activity_and_qos_lifecycle_in_isolated_process(self):

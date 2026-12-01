@@ -62,3 +62,47 @@ class SequenceLogicTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             expand_sequence([{'kind': 'loop', 'count': 20, 'steps': [child] * 3}, child])
         self.assertEqual(len(expand_sequence([{'kind': 'loop', 'count': 20, 'steps': [child] * 3}])), 60)
+
+    def test_delta_xyz_uses_each_prior_endpoint_through_pauses_and_repeats(self):
+        from tests.test_cartesian_motion import CurvedJointModel
+        from scipy.spatial.transform import Rotation
+        model = CurvedJointModel()
+        start = [0, .2, .3, 0, .1, .1, .025]
+        joint_target = [.02, .21, .31, -.02, .1, .1, .025]
+        delta = [.01, -.005, .008]
+        plan = plan_sequence({'start': start, 'speed': 20, 'steps': [
+            {'kind': 'move', 'q': joint_target}, {'kind': 'wait', 'seconds': .1},
+            {'kind': 'loop', 'count': 3, 'steps': [
+                {'kind': 'delta_xyz', 'delta_xyz': delta, 'speed': 10}]}]}, model)
+        origin = np.array(model.tcp(joint_target))
+        rotation = Rotation.from_quat(model.tcp_pose(joint_target)['quaternion'])
+        for index, segment in enumerate(plan['segments'][2:]):
+            self.assertEqual(segment['method'], 'Delta XYZ')
+            self.assertEqual(segment['source_path'], [2, 0])
+            self.assertEqual(segment['loop_iteration'], index + 1)
+            self.assertEqual(segment['speed'], 10)
+            metrics = segment['cartesian']
+            np.testing.assert_allclose(metrics['start_pose']['xyz'], origin + index * np.array(delta), atol=1e-9)
+            np.testing.assert_allclose(metrics['target_pose']['xyz'], origin + (index + 1) * np.array(delta), atol=1e-9)
+            for t in np.linspace(segment['start'], segment['end'], 19):
+                q = sample_plan(plan, t)
+                pose = model.tcp_pose(q)
+                self.assertEqual(q[6], start[6])
+                self.assertLess((rotation.inv() * Rotation.from_quat(pose['quaternion'])).magnitude(), .01)
+        np.testing.assert_allclose(model.tcp(plan['frames'][-1]['q']), origin + 3 * np.array(delta), atol=1e-9)
+
+    def test_delta_xyz_rejects_invalid_displacements_and_never_detours(self):
+        from tests.test_cartesian_motion import CurvedJointModel
+        model = CurvedJointModel()
+        payload = {'start': [0, .2, .3, 0, .1, .1, .025]}
+        for delta in (None, [], [.01, 0], [0, 0, 0, 0], [0, 0, 0],
+                      [float('nan'), 0, 0], [0, float('inf'), 0], [0, 0, 1.01], [True, 0, 0], ['.01', 0, 0]):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, 'Delta XYZ'):
+                plan_sequence({**payload, 'steps': [{'kind': 'delta_xyz', 'delta_xyz': delta}]}, model)
+        with patch('rebot_planner.planning.route', side_effect=AssertionError('No joint detour')), \
+             patch.object(model, 'ik_pose', side_effect=ValueError('unreachable')):
+            with self.assertRaisesRegex(ValueError, 'unreachable'):
+                plan_sequence({**payload, 'steps': [{'kind': 'delta_xyz', 'delta_xyz': [0, 0, .02]}]}, model)
+        with self.assertRaisesRegex(ValueError, 'saved joint pose'):
+            plan_sequence({**payload, 'steps': [{'kind': 'delta_xyz', 'delta_xyz': [.01, 0, 0],
+                'tool_context': {'tool': 'wingman', 'tool_scene': None}}]}, model)

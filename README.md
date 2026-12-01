@@ -187,8 +187,18 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
 2. Add saved poses to **Sequence**. Drag the numbered grip to reorder steps;
    the insertion marker shows the destination and cards animate into place.
    Numbers update automatically. A move stores a snapshot of its pose and tool.
-   **Add logic** offers **Timed pause**, **Repeat block**, and **Gripper action**
-   only when the gripper is selected. A timed pause holds the preceding pose for
+   **Add logic** offers **Delta XYZ**, **Joint movement**, **Timed pause**,
+   **Repeat block**, and **Gripper action** only when the gripper is selected.
+   Delta XYZ takes relative X/Y/Z distances in millimeters along robot-base axes,
+   starting at the preceding step’s endpoint (or the plan’s live/editor start for
+   the first step), with tool orientation fixed. Repeats apply the delta again
+   from each new endpoint. Enter a nonzero displacement, then plan to check the
+   complete straight path; unreachable or colliding paths are rejected without
+   substituting a joint detour. Joint movement starts as a copy of the editor
+   pose; expand **Edit joint target** to enter J1–J6 targets, displayed relative
+   to measured Home for Wingman. Gripper projects also expose finger travel.
+   These edits change only the sequence. Both movement types save their own
+   tool/load selection and support a step-speed override. A timed pause holds the preceding pose for
    0.05–30 seconds, then continues. Drag moves or pauses inside a repeat block
    and choose 2–20 total runs; drag them back out to remove them from the block.
    Blocks move together and do not nest. Children are numbered 2.1, 2.2, etc.
@@ -200,7 +210,7 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
 4. Choose **Motion speed** and **Motion ramps**, then **Plan sequence**. When
    connected, the server reads a fresh robot start pose. Otherwise it uses the
    editor pose. Changing the editor does not move the physical robot.
-   For a joint move, check **Step speed** to override only that
+   For a joint or Delta XYZ move, check **Step speed** to override only that
    arm movement. Uncheck it to inherit the global speed; ramps remain global.
 5. Play, pause, or scrub the preview at 1×, 2×, 4×, or 8×. Export the project to retain poses, steps,
    and obstacles; export the trajectory for calculations. Editing or importing
@@ -782,8 +792,11 @@ the motor loop. Per-motor host send times, feedback sequence IDs and receipt
 timestamps remain available. Missed deadlines are recorded and skipped, without
 catch-up bursts. The 150 ms overrun threshold, lease and watchdog limits are
 unchanged; supported timing interruptions use the latched fixed hold described above.
-The CAN deadline wait uses monotonic deadlines and relative sleeps of at most
-1 ms, checking explicit release before each sleep. It avoids macOS CPython
+The CAN deadline wait uses monotonic deadlines and waits of at most
+1 ms, checking explicit release before each wait. Powered macOS sessions use
+`mach_wait_until` directly, initialized before motor enable, instead of Python's
+`time.sleep`/`nanosleep` path. Other platforms and the emergency wait fallback
+use relative sleeps. There is no busy spin or catch-up burst. This also avoids macOS CPython
 3.11's wall-clock-based timed `Event.wait`, which an isolated native clock-fault
 test stretched from 20 ms to roughly 269 ms. The same injected clock fault
 leaves the replacement wait near 20 ms. This establishes and removes a concrete
@@ -799,6 +812,18 @@ and the last 16 garbage-collection intervals at an overrun. Comparing wall,
 control-thread CPU and process CPU time helps distinguish execution work from
 waiting; GC remains enabled with unchanged thresholds. These diagnostics do not
 by themselves prove which thread or OS policy caused a stall.
+The December 1 controller-jog trace recorded a 242 ms deadline wait where about
+17 ms remained, triggering the unchanged 150 ms interruption limit. The process
+used only about 3 ms CPU during that wait, with no overlapping recorded GC pause;
+the earlier wall-clock wait fix was already loaded. That evidence locates the
+stall in the wait interval but does not identify its OS/native/GIL trigger.
+The direct Mach wait removes the Python nanosleep path as a possible source;
+it is a mitigation, not proof that this incident cannot recur. Traces now retain
+the longest individual wait slice and its requested/actual duration. Their
+summary reports interruption count and maximum observed command age at an
+interruption separately from normal motion-sample intervals, which previously
+could appear healthy despite a late-wake cancellation. OS scheduling, interpreter,
+USB, power and drive outages can still interrupt control and expire the watchdog.
 Feedback is asynchronous; encoder tracking is not a direct vibration measurement.
 
 The optional physics environment is separate from the live controller:

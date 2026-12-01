@@ -112,7 +112,7 @@ class TelemetryTests(unittest.TestCase):
     def test_late_wakeup_without_gravity_records_gap_before_disabling(self):
         clock = SimpleNamespace(now=100.)
         clock.monotonic = lambda: clock.now
-        def wait(abort, deadline): clock.now = deadline + .151
+        def wait(abort, deadline, **kwargs): clock.now = deadline + .151
         plan = {"id": "test-wakeup", "start": HOME, "duration": 1.,
                 "frames": [{"t": 0, "q": HOME}, {"t": 1, "q": HOME}]}
         with patch('rebot_planner.hardware.time', clock), \

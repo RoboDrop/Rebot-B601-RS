@@ -83,3 +83,23 @@ test('wait-only and legacy sequences preserve the explicitly selected editor too
   doc.steps=[{kind:'move',q:[...HOME]}];
   assert.deepEqual(sequenceStartContext(doc),{tool:'gripper',tool_scene:null});
 });
+
+test('Delta XYZ snapshots round trip inside repeats, select the starting tool, and undo edits', () => {
+  const step={id:'delta',kind:'delta_xyz',name:'Lift',delta_xyz:[.01,-.02,.03],speed:12,tool_context:{tool:'gripper',tool_scene:null}};
+  const doc={...defaultDocument(),steps:[pause('before'),block([step],3)]};
+  const restored=validateDocument(JSON.parse(JSON.stringify(doc)));
+  const child=restored.steps[1].steps[0];
+  assert.deepEqual(child.delta_xyz,step.delta_xyz);
+  assert.equal(child.speed,12);
+  assert.deepEqual(child.tool_context,step.tool_context);
+  assert.equal(sequenceProblem(restored.steps,'gripper'),'');
+  assert.deepEqual(sequenceStartContext({...doc,tool:'wingman'}),step.tool_context);
+  for(const delta of [[],[1,2],[0,0,0,0],[NaN,0,0],[Infinity,0,0],[true,0,0],['.01',0,0],[0,0,1.01]])
+    assert.throws(()=>validateDocument({...doc,steps:[{...step,delta_xyz:delta}]}));
+  const zero=validateDocument({...doc,steps:[{...step,delta_xyz:[0,0,0]}]});
+  assert.match(sequenceProblem(zero.steps,'gripper'),/nonzero/);
+  const history=createHistory();history.record(doc);
+  const changed={...doc,steps:[{...step,delta_xyz:[0,0,.05]}]};
+  assert.deepEqual(history.undo(changed),doc);
+  assert.deepEqual(history.redo(doc),changed);
+});

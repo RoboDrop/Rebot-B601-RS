@@ -16,7 +16,7 @@ export function sequenceEntries(steps) {
 // The editor pose supplies coordinates, not an implicit initial tool transfer.
 export function sequenceStartContext(doc) {
   const first = sequenceEntries(doc.steps).find(({ step }) =>
-    ['move', 'cartesian', 'linear_xy'].includes(step.kind ?? 'move'))?.step;
+    ['move', 'cartesian', 'linear_xy', 'delta_xyz'].includes(step.kind ?? 'move'))?.step;
   const context = toolContext(first?.tool_context ?? doc);
   if (context.tool === 'wingman' && !context.tool_scene && doc.tool_scene) {
     context.tool_scene = { ...structuredClone(doc.tool_scene), attachment: 'docked', loads: {} };
@@ -28,6 +28,8 @@ export const executedStepCount = steps => steps.reduce((n, s) => n + (s.kind ===
 export function sequenceProblem(steps, tool) {
   const entries = sequenceEntries(steps);
   if (entries.some(({step}) => step.kind === 'linear_xy')) return 'Remove legacy Linear XY steps to plan.';
+  if (entries.some(({step}) => step.kind === 'delta_xyz' && Math.hypot(...step.delta_xyz) < 1e-6))
+    return 'Enter a nonzero Delta XYZ displacement before planning.';
   if (tool === 'wingman' && entries.some(({step}) => step.kind === 'gripper')) return 'Gripper actions require J7. Remove those steps before planning with Wingman.';
   if (steps.some(s => s.kind === 'loop' && !s.steps.length)) return 'Drag at least one step into each repeat block.';
   if (executedStepCount(steps) > MAX_SEQUENCE_STEPS) return 'Repeats exceed 60 executed steps. Reduce the repeat count or remove steps.';

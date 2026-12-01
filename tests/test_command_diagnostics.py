@@ -96,6 +96,17 @@ class CommandPathTests(unittest.TestCase):
         first['feedback_sequence'][1] = 99
         self.assertEqual(trace.snapshot()['samples'][0]['feedback_sequence'], [2**54 + 1, 2, 3, 4, 5, 6, None])
 
+    def test_trace_summary_exposes_interruption_even_without_a_motion_sample(self):
+        trace = MotionTrace({'duration': 1}, 50)
+        trace.metadata['control_overruns'] = {'count': 1,
+            'first': {'command_age_s': [.244, .243, None]}}
+        summary = trace.snapshot()['summary']
+        self.assertEqual(summary['motion_samples'], 0)
+        self.assertEqual(summary['control_overruns'], 1)
+        self.assertEqual(summary['max_interruption_command_age_ms'], 244.)
+        trace.metadata['control_overruns']['max_command_age_s'] = .3
+        self.assertEqual(trace.snapshot()['summary']['max_interruption_command_age_ms'], 300.)
+
     def test_settling_window_covers_five_seconds_for_initial_and_held_runs(self):
         for alignment, legacy in ((0., False), (1.4, False), (1., True)):
             trace = MotionTrace({'duration': 2.}, 50)

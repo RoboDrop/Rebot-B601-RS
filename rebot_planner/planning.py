@@ -234,20 +234,20 @@ def validate_cartesian_sample(model, q, offset, expected, metrics):
     return pose["xyz"]
 
 
-def linear_xy_target(model, start, offset, raw_delta):
-    """Translate in robot-base XY, holding this step's starting Z and rotation."""
-    if (not isinstance(raw_delta, (list, tuple)) or len(raw_delta) != 2
+def translation_target(model, start, offset, raw_delta, dimensions, label):
+    """Translate from this step's starting TCP in base axes, preserving rotation."""
+    if (not isinstance(raw_delta, (list, tuple)) or len(raw_delta) != dimensions
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw_delta)):
-        raise ValueError("Linear XY needs two finite displacements in meters, within ±1 m")
+        raise ValueError(f"{label} needs {dimensions} finite displacements in meters, within ±1 m")
     delta = np.asarray(raw_delta, dtype=float)
     if not np.all(np.isfinite(delta)) or np.any(np.abs(delta) > 1):
-        raise ValueError("Linear XY needs two finite displacements in meters, within ±1 m")
+        raise ValueError(f"{label} needs {dimensions} finite displacements in meters, within ±1 m")
     if np.linalg.norm(delta) < 1e-6:
-        raise ValueError("Linear XY needs a nonzero X or Y displacement")
+        raise ValueError(f"{label} needs a nonzero displacement")
     pose = model.tcp_pose(start, offset)
     target = {"xyz": list(pose["xyz"]), "quaternion": list(pose["quaternion"])}
-    target["xyz"][0] += float(delta[0])
-    target["xyz"][1] += float(delta[1])
+    for axis, displacement in enumerate(delta):
+        target["xyz"][axis] += float(displacement)
     return target
 
 
@@ -354,7 +354,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         kind = step.get("kind", "move")
         transfer_after = None
         saved = step.get('tool_context')
-        if saved is None and scene is not None and kind in ('move', 'cartesian', 'linear_xy'):
+        if saved is None and scene is not None and kind in ('move', 'cartesian', 'linear_xy', 'delta_xyz'):
             raise ValueError(f"Pose {step.get('name', '')!r} has no saved tool. Select its tool on the sequence step.")
         if saved is not None and not same_installed_tool(validate_context(saved), context):
             if kind != 'move':
@@ -368,7 +368,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 raise ValueError(f"Pose {step.get('name', '')!r}: tool changes require a move to or from the saved docking pose")
         if kind == "gripper" and tool != "gripper":
             raise ValueError(f"Step {index + 1} requires the removed gripper; remove the action or switch tools")
-        if kind not in ("move", "wait", "gripper", "cartesian", "linear_xy"):
+        if kind not in ("move", "wait", "gripper", "cartesian", "linear_xy", "delta_xyz"):
             raise ValueError("Unknown step type")
         if "speed" in step and kind in ("wait", "gripper"):
             raise ValueError("Step speed applies to arm movements only")
@@ -376,7 +376,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             raise ValueError("Step speed must be numeric")
         step_speed = bounded(step.get("speed", speed), 0.05, MAX_SPEED, "Step speed")
         step_limits = motion_limits(step_speed, ramp)
-        is_cartesian = kind in ("cartesian", "linear_xy")
+        is_cartesian = kind in ("cartesian", "linear_xy", "delta_xyz")
         began = clock
         cartesian_metrics = {}
         if kind == "wait":
@@ -402,8 +402,10 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     cartesian_remaining = cartesian_budget
                 cartesian_started = time.monotonic()
                 cartesian_deadline = cartesian_started + cartesian_remaining
-                target = (linear_xy_target(model, current, offset, step.get("delta_xy"))
-                          if kind == "linear_xy" else step.get("target"))
+                target = (translation_target(model, current, offset, step.get("delta_xy"), 2, "Linear XY")
+                          if kind == "linear_xy" else
+                          translation_target(model, current, offset, step.get("delta_xyz"), 3, "Delta XYZ")
+                          if kind == "delta_xyz" else step.get("target"))
                 try:
                     path, desired = cartesian_route(
                         model, current, target, offset,
@@ -411,18 +413,17 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     )
                 except ValueError as exc:
                     raise ValueError(f"Step {index + 1} ({step.get('name', kind)}): {exc}") from exc
-                goal, method = path[-1], "Linear XY" if kind == "linear_xy" else "Cartesian"
+                goal, method = path[-1], {"linear_xy": "Linear XY", "delta_xyz": "Delta XYZ"}.get(kind, "Cartesian")
                 cartesian_waypoints += len(path) - 1
                 cartesian_metrics = {
                     "waypoints": len(path) - 1,
                     "max_position_error_m": 0.0,
                     "max_angular_error_rad": 0.0,
                 }
-                if kind == "linear_xy":
-                    cartesian_metrics.update(
-                        start_pose=model.tcp_pose(current, offset), target_pose=target,
-                        delta_xy=list(step["delta_xy"]),
-                    )
+                if kind in ("linear_xy", "delta_xyz"):
+                    key = "delta_xy" if kind == "linear_xy" else "delta_xyz"
+                    cartesian_metrics.update(start_pose=model.tcp_pose(current, offset), target_pose=target,
+                                             **{key: list(step[key])})
             elif kind == "gripper":
                 goal[6] = bounded(step.get("opening"), 0, 0.05, "Finger travel")
                 if not edge_valid(model, current, goal):
