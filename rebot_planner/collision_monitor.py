@@ -18,23 +18,30 @@ class GravityPoseLag(RuntimeError):
     """Healthy worker result no longer represents the moving arm closely enough."""
 
 
-def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_collisions=True):
+def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_collisions=True, tool_scene=None, tool_scenes=None):
     q = None
     try:
         configure_limits(limits)
-        model = RobotModel(obstacles, tool=tool)
-        if gravity_profile is not None:
-            from .gravity import GravityModel
-            gravity = GravityModel(model, gravity_profile)
-        else:
-            gravity = None
+        models = []
+        for scene in tool_scenes or [tool_scene]:
+            model = RobotModel(obstacles, tool=tool, tool_scene=scene)
+            if gravity_profile is not None:
+                from .gravity import GravityModel
+                gravity = GravityModel(model, gravity_profile)
+            else:
+                gravity = None
+            models.append((model, gravity))
         pipe.send({"ready": True})
         while True:
             q = pipe.recv()
             if q is None:
                 break
+            selected = 0
+            if isinstance(q, dict):
+                selected, q = q['tool_index'], q['q']
+            model, gravity = models[selected]
             report = model.collision_report(q) if check_collisions else None
-            result = {"collision": report["detail"] if report else None, "q": list(q)}
+            result = {"collision": report["detail"] if report else None, "q": list(q), 'tool_index': selected}
             if gravity is not None:
                 result['gravity_nm'] = gravity.evaluate(q)[0]
             pipe.send(result)
@@ -50,7 +57,9 @@ def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_
 
 
 class CollisionMonitor:
-    def __init__(self, obstacles, check_abort, tool="gripper", gravity_profile=None, check_collisions=True):
+    def __init__(self, obstacles, check_abort, tool="gripper", gravity_profile=None, check_collisions=True, tool_scene=None, tool_scenes=None):
+        self.tool_index = 0
+        self.tool_count = len(tool_scenes) if tool_scenes else 1
         self.disabled = not check_collisions and gravity_profile is None
         if self.disabled:
             check_abort()
@@ -58,7 +67,7 @@ class CollisionMonitor:
         context = multiprocessing.get_context("spawn")
         self.pipe, child = context.Pipe()
         self.process = context.Process(
-            target=_serve, args=(child, obstacles if check_collisions else [], active_limits(), tool, gravity_profile, check_collisions), daemon=True
+            target=_serve, args=(child, obstacles if check_collisions else [], active_limits(), tool, gravity_profile, check_collisions, tool_scene, tool_scenes), daemon=True
         )
         self.pending_since = None
         self.latest = None
@@ -77,7 +86,7 @@ class CollisionMonitor:
             raise CollisionMonitorError("Collision monitor: " + result["error"], result.get("q"))
         if result.get("collision"):
             raise CollisionMonitorError("Live pose collision: " + result["collision"], result.get("q"))
-        if 'q' in result:
+        if 'q' in result and result.get('tool_index', 0) == self.tool_index:
             self.latest = result
             # Age starts at submission, not receipt of a potentially slow result.
             self.latest_at = self.pending_since
@@ -98,7 +107,7 @@ class CollisionMonitor:
             check_abort()
             return
         self.pending_since = time.monotonic()
-        self.pipe.send(list(q))
+        self._send(q)
         self._wait(5, check_abort)
         self.pending_since = None
 
@@ -113,6 +122,16 @@ class CollisionMonitor:
         if np.max(np.abs(np.asarray(q)[:6] - np.asarray(result['q'])[:6])) > .03:
             raise GravityPoseLag('Gravity calculation fell behind the measured pose')
         return effort
+
+    def select_scene(self, index):
+        if not 0 <= index < self.tool_count:
+            raise RuntimeError('Unknown planned tool model')
+        if index != self.tool_index:
+            self.tool_index = index
+            self.latest = self.latest_at = None
+
+    def _send(self, q):
+        self.pipe.send({'q': list(q), 'tool_index': self.tool_index} if self.tool_count > 1 else list(q))
 
     def check(self, q):
         if self.disabled:
@@ -129,7 +148,7 @@ class CollisionMonitor:
             elif now - self.pending_since > 0.25:
                 raise RuntimeError("Live collision check exceeded 250 ms")
         if self.pending_since is None:
-            self.pipe.send(list(q))
+            self._send(q)
             self.pending_since = now
 
     def close(self):

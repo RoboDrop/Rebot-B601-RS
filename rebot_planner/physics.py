@@ -12,7 +12,8 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .model import URDF, PROFILE, LOWER, UPPER, NAMES
+from .model import URDF, PROFILE, LOWER, UPPER, NAMES, ROOT, robot_root, tool_name, active_limits
+from .tool_loads import tool_scene as validate_tool_scene, require_carried_load, identity as tool_identity
 
 
 def digest(value):
@@ -64,10 +65,27 @@ class PhysicsParameters:
             raise ValueError("Invalid payload COM")
 
 
-def build_xml(parameters=PhysicsParameters()):
+def build_xml(parameters=PhysicsParameters(), *, tool="gripper", tool_scene=None):
     parameters.validate()
     p = parameters
-    source = ET.parse(URDF).getroot()
+    tool = tool_name(tool)
+    scene = validate_tool_scene(tool_scene, tool)
+    require_carried_load(scene)
+    if tool == 'wingman' and p.payload_kg:
+        raise ValueError('Wingman uses the explicit attached assembly; generic payload would double-count it')
+    source = robot_root(tool, scene)
+    if tool == 'wingman':
+        # The existing estimated robot-side mass/COM is retained. Its inertia
+        # is an explicit uniform-box approximation, not removed gripper data.
+        load = json.loads((ROOT / 'config/gravity.wingman.json').read_text())['loads']['link6']
+        manifest = json.loads((ROOT / 'public/robot/tools/wingman/manifest.json').read_text())
+        bounds = np.array([p['bounds_m'] for p in manifest['parts'].values()])
+        size = bounds[:, 1].max(0) - bounds[:, 0].min(0)
+        diagonal = load['mass_kg'] / 12 * (sum(size**2) - size**2)
+        inertia = ET.SubElement(source.find("link[@name='link6']"), 'inertial')
+        ET.SubElement(inertia, 'origin', xyz=numbers(load['com_m']))
+        ET.SubElement(inertia, 'mass', value=str(load['mass_kg']))
+        ET.SubElement(inertia, 'inertia', ixx=str(diagonal[0]), iyy=str(diagonal[1]), izz=str(diagonal[2]), ixy='0', ixz='0', iyz='0')
     root = ET.Element("mujoco", model="rebot_whole_arm_v1")
     ET.SubElement(root, "compiler", angle="radian", inertiafromgeom="false", fusestatic="false")
     option = ET.SubElement(root, "option", timestep=str(p.timestep), gravity="0 0 -9.81",
@@ -89,18 +107,19 @@ def build_xml(parameters=PhysicsParameters()):
         body = ET.SubElement(parent, "body", **attributes)
         bodies[name] = body
         inertial = link.find("inertial")
-        origin = inertial.find("origin")
-        tensor = inertial.find("inertia")
-        inertia = np.array([[float(tensor.get("i"+a+b if a <= b else "i"+b+a))
-                             for b in "xyz"] for a in "xyz"])
-        rotation = Rotation.from_euler("xyz", xyz(origin, "rpy")).as_matrix()
-        inertia = rotation @ inertia @ rotation.T * p.mass_scale
-        eigen = np.linalg.eigvalsh(inertia)
-        if np.min(eigen) <= 0 or 2 * max(eigen) > sum(eigen) + 1e-12:
-            raise ValueError(f"Invalid URDF inertia for {name}; never silently rebalance")
-        ET.SubElement(body, "inertial", pos=numbers(xyz(origin)),
-                      mass=str(float(inertial.find("mass").get("value")) * p.mass_scale),
-                      fullinertia=numbers([*np.diag(inertia), inertia[0, 1], inertia[0, 2], inertia[1, 2]]))
+        if inertial is not None:
+            origin = inertial.find("origin")
+            tensor = inertial.find("inertia")
+            inertia = np.array([[float(tensor.get("i"+a+b if a <= b else "i"+b+a))
+                                 for b in "xyz"] for a in "xyz"])
+            rotation = Rotation.from_euler("xyz", xyz(origin, "rpy")).as_matrix()
+            inertia = rotation @ inertia @ rotation.T * p.mass_scale
+            eigen = np.linalg.eigvalsh(inertia)
+            if np.min(eigen) <= 0 or 2 * max(eigen) > sum(eigen) + 1e-12:
+                raise ValueError(f"Invalid URDF inertia for {name}; never silently rebalance")
+            ET.SubElement(body, "inertial", pos=numbers(xyz(origin)),
+                          mass=str(float(inertial.find("mass").get("value")) * p.mass_scale),
+                          fullinertia=numbers([*np.diag(inertia), inertia[0, 1], inertia[0, 2], inertia[1, 2]]))
         if joint is not None and joint.get("type") != "fixed":
             index = NAMES.index(joint.get("name")); motor = min(index, 6)
             armature = (p.armature[motor] if index < 6 else p.armature[6] / p.finger_m_per_rad**2 / 2)
@@ -111,19 +130,21 @@ def build_xml(parameters=PhysicsParameters()):
                           solreflimit="0.002 1", solimplimit="0.9999 0.9999 0.001",
                           armature=str(armature), damping=str(p.viscous[motor] * scale),
                           frictionloss=str(p.coulomb[motor] * (1 if index < 6 else 1/p.finger_m_per_rad/2)))
-    ET.SubElement(bodies["gripper_end"], "site", name="tcp", pos="0 0 0", size="0.003")
+    tcp_link = 'tool_tcp' if scene and scene['attachment'] == 'attached' else ('wingman_tcp' if tool == 'wingman' else 'gripper_end')
+    ET.SubElement(bodies[tcp_link], "site", name="tcp", pos="0 0 0", size="0.003")
     if p.payload_kg:
         payload = ET.SubElement(bodies["gripper_end"], "body", name="payload", pos=numbers(p.payload_com_m))
         ET.SubElement(payload, "inertial", pos="0 0 0", mass=str(p.payload_kg),
                       diaginertia=numbers([.4*p.payload_kg*p.payload_radius_m**2]*3))
-    fingers = ET.SubElement(tendon, "fixed", name="finger_mean")
-    for name in NAMES[6:]:
-        ET.SubElement(fingers, "joint", joint=name, coef="0.5")
-    equality = ET.SubElement(root, "equality")
-    ET.SubElement(equality, "joint", joint1=NAMES[7], joint2=NAMES[6], polycoef="0 1 0 0 0",
-                  solref="0.002 1", solimp="0.9999 0.9999 0.001")
+    if tool == 'gripper':
+        fingers = ET.SubElement(tendon, "fixed", name="finger_mean")
+        for name in NAMES[6:]:
+            ET.SubElement(fingers, "joint", joint=name, coef="0.5")
+        equality = ET.SubElement(root, "equality")
+        ET.SubElement(equality, "joint", joint1=NAMES[7], joint2=NAMES[6], polycoef="0 1 0 0 0",
+                      solref="0.002 1", solimp="0.9999 0.9999 0.001")
     actuators = ET.SubElement(root, "actuator")
-    for i in range(7):
+    for i in range(6 if tool == "wingman" else 7):
         transmission = {"joint": NAMES[i]} if i < 6 else {"tendon": "finger_mean"}
         maximum = (36 if i < 3 else 14) / (1 if i < 6 else p.finger_m_per_rad)
         ET.SubElement(actuators, "general", name=f"servo{i+1}", **transmission,
@@ -134,20 +155,26 @@ def build_xml(parameters=PhysicsParameters()):
 
 class ArmPhysics:
     """Offline rigid-body kinematics, inertia, gravity and inverse dynamics."""
-    def __init__(self, parameters=PhysicsParameters()):
+    def __init__(self, parameters=PhysicsParameters(), *, tool="gripper", tool_scene=None):
         import mujoco
         self.mj = mujoco
         self.parameters = parameters
-        self.xml = build_xml(parameters)
+        self.tool = tool_name(tool)
+        self.tool_scene = validate_tool_scene(tool_scene, tool)
+        self.xml = build_xml(parameters, tool=tool, tool_scene=self.tool_scene)
         self.model = mujoco.MjModel.from_xml_string(self.xml)
         self.data = mujoco.MjData(self.model)
-        self.link_indices = np.array([self.model.joint(n).qposadr[0] for n in NAMES])
+        self.link_indices = np.array([self.model.joint(n).qposadr[0] for n in (NAMES[:6] if tool == "wingman" else NAMES)])
         self.B = np.zeros((self.model.nv, 7))
         self.B[self.link_indices[:6], np.arange(6)] = 1
-        self.B[self.link_indices[6:], 6] = 1
-        self.identity = {"version": "rebot-physics-v1", "mujoco": mujoco.__version__,
+        if tool == "gripper":
+            self.B[self.link_indices[6:], 6] = 1
+        self.identity = {"tool": tool, "tool_scene": self.tool_scene,
+                         "tool_identity": tool_identity(self.tool_scene),
+                         "wingman_wrist_inertia": 'Estimated mass/COM from gravity profile; uniform bounding-box inertia surrogate, not measured' if tool == 'wingman' else None,
+                         "version": "rebot-physics-v1", "mujoco": mujoco.__version__,
                          "urdf_sha256": hashlib.sha256(URDF.read_bytes()).hexdigest(),
-                         "profile": digest(PROFILE), "parameters": asdict(parameters),
+                         "profile": digest(PROFILE), "joint_limits": active_limits(), "parameters": asdict(parameters),
                          "mjcf_sha256": hashlib.sha256(self.xml.encode()).hexdigest()}
 
     def set_state(self, q, velocity=None):
@@ -155,6 +182,8 @@ class ArmPhysics:
         velocity = np.zeros(7) if velocity is None else np.asarray(velocity, dtype=float)
         if q.shape != (7,) or velocity.shape != (7,) or not np.isfinite([q, velocity]).all():
             raise ValueError("Finite seven-coordinate state required")
+        if self.tool == 'wingman' and (q[6] != 0 or velocity[6] != 0):
+            raise ValueError('Wingman legacy J7 slot must be zero')
         self.data.qpos[:] = self.B @ q
         self.data.qvel[:] = self.B @ velocity
         self.mj.mj_forward(self.model, self.data)
@@ -176,6 +205,8 @@ class ArmPhysics:
         acceleration = np.asarray(acceleration, dtype=float)
         if acceleration.shape != (7,) or not np.isfinite(acceleration).all():
             raise ValueError("Finite seven-coordinate acceleration required")
+        if self.tool == 'wingman' and acceleration[6] != 0:
+            raise ValueError('Wingman legacy J7 acceleration must be zero')
         # Rigid inertia + Coriolis/centrifugal + gravity. No invented friction cancellation.
         return mass @ acceleration + bias
 

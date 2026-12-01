@@ -33,6 +33,7 @@ from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
 from .gravity import load_profile, identity as gravity_identity, EndpointAccuracy, TeachingTransition
+from .tool_loads import tool_scene, tool_context, validate_context, same_installed_tool, identity as load_identity, require_carried_load
 
 
 class SupportPause(RuntimeError):
@@ -139,6 +140,10 @@ class Hardware:
     ):
         self.config = json.loads(config_path.read_text()) if config_path else None
         self.tool = tool_name((self.config or {}).get("tool", "gripper"))
+        self.tool_scene = None
+        self._tool_context = tool_context(self.tool)
+        self._tool_identity = load_identity(None)
+        self.tool_generation = secrets.token_hex(16)
         self.control_hz = (self.config or {}).get("control_hz", 50)
         self.setup_fingerprint = joint_recording.fingerprint(self.config)
         self.config_path = config_path
@@ -266,6 +271,10 @@ class Hardware:
                 self.setup_fingerprint = joint_recording.fingerprint(config)
                 self.software = {**self.software, "hardware_config_sha256": hashlib.sha256(self.config_path.read_bytes()).hexdigest()}
             self.tool = tool
+            self.tool_scene = None
+            self._tool_context = tool_context(tool)
+            self._tool_identity = load_identity(None)
+            self.tool_generation = secrets.token_hex(16)
             self.gravity_profile, self.gravity_status = load_profile(self.gravity_profile_path, self.config or {'tool': tool})
             self.recording_draft = None
             self.setup_generation += 1
@@ -274,9 +283,50 @@ class Hardware:
             self.feedback_sample_at = None
             return self.status()
 
+    def set_tool_scene(self, scene):
+        with self.lock:
+            if self.phase != 'disconnected' or self.controller or (self.worker and self.worker.is_alive()):
+                raise ValueError('Disconnect the robot before changing its installed assembly')
+            scene = tool_scene(scene, self.tool)
+            require_carried_load(scene)
+            self.tool_scene = deepcopy(scene)
+            self._tool_context = tool_context(self.tool, scene)
+            self._tool_identity = load_identity(scene)
+            self.tool_generation = secrets.token_hex(16)
+            self.setup_generation += 1
+            return self.status()
+
+    def check_tool_context(self, context):
+        if not same_installed_tool(context, self._tool_context):
+            raise ValueError('Project or saved pose differs from the active installed tool/load. End the active run before selecting a different load.')
+
+    def bind_tool_plan(self, plan):
+        if not plan.get('pose_tools'):
+            self.check_tool_context(tool_context(plan.get('tool', 'gripper'), plan.get('tool_scene')))
+        plan['tool_generation'] = self.tool_generation
+        # Retain the checked workspace geometry, not the installation's old dock.
+        plan['tool_context'] = tool_context(self.tool, plan.get('tool_scene'))
+        return plan
+
     def _check_plan_tool(self, plan):
         if plan.get("tool", "gripper") != self.tool:
             raise ValueError("Plan tool differs from the installed tool; replan")
+        if not plan.get('pose_tools'):
+            self.check_tool_context(tool_context(plan.get('tool', 'gripper'), plan.get('tool_scene')))
+        if self.tool_scene is not None or plan.get('tool_scene') is not None or plan.get('tool_changes'):
+            if plan.get('tool_generation') != self.tool_generation:
+                raise ValueError('Installed tool changed since planning; replan')
+            if not self.gravity_status['ready']:
+                raise ValueError('An installed assembly requires a ready gravity model')
+            require_carried_load(plan.get('tool_scene'))
+            for change in plan.get('tool_changes', []):
+                require_carried_load(change['tool_scene'])
+            if plan.get('jog'):
+                raise ValueError('Controller jogging is unavailable with removable assemblies; use tool-aware teaching and sequence playback')
+        elif plan.get('tool_generation', self.tool_generation) != self.tool_generation:
+            raise ValueError('Installed tool changed since planning; replan')
+        if 'tool_context' in plan and not plan.get('pose_tools'):
+            self.check_tool_context(plan['tool_context'])
 
     def status(self):
         sample_elapsed = (time.monotonic() - self.feedback_sample_at
@@ -292,10 +342,14 @@ class Hardware:
         return {
             "configured": bool(self.config),
             "tool": self.tool, "motor_count": self.motor_count,
+            "tool_context": deepcopy(self._tool_context),
+            "tool_generation": self.tool_generation,
             "tool_name": TOOLS[self.tool]["name"],
             "software": self.software,
             "control_hz": self.control_hz,
             "gravity": {**self.gravity_status, "active": self.support_enabled,
+                        "tool_identity": self._tool_identity,
+                        "load": deepcopy(self.tool_scene["loads"].get(self.tool_scene["configuration"])) if self.tool_scene and self.tool_scene["attachment"] == "attached" else None,
                         "effort_nm": self.gravity_effort.tolist()},
             "teaching": self.teaching_session,
             "jog": self.jog_session,
@@ -445,7 +499,11 @@ class Hardware:
         self.gravity_effort = effort
         return effort
 
-    def teach(self, obstacles):
+    def teach(self, obstacles, context=None):
+        context = validate_context(context or tool_context(self.tool))
+        if context['tool'] != self.tool:
+            raise ValueError('Pose motor assembly differs from the connected robot')
+        require_carried_load(context['tool_scene'])
         if not self.allow_execution:
             raise ValueError('Physical execution is disabled')
         if not self.gravity_status['ready'] or self.tool != 'wingman':
@@ -459,6 +517,9 @@ class Hardware:
                 'start': q, 'duration': duration, 'speed': .05, 'ramp': .25,
                 'interpolation': 'septic', 'obstacles': deepcopy(obstacles), 'segments': [],
                 'pieces': [{'start': 0., 'end': duration, 'q0': q, 'q1': q}]}
+        plan["tool_scene"] = deepcopy(context['tool_scene'])
+        plan['pose_tools'] = True
+        self.bind_tool_plan(plan)
         return self.execute(plan)
 
     def to_motor_command_position(self, target):
@@ -943,7 +1004,7 @@ class Hardware:
 
     def resume_teaching(self, lease, generation):
         """Queue an explicit transition on the existing worker, without cycling torque."""
-        if self.gravity_status.get('installation_sha256') != gravity_identity(self.config):
+        if self.gravity_status.get('installation_sha256') != gravity_identity(self.config or {'tool': self.tool}):
             raise ValueError('Gravity model or hardware configuration changed; restart the controller to reload it')
         with self.transition_lock:
             self._check_teaching_resume(lease, generation)
@@ -999,7 +1060,8 @@ class Hardware:
         if home:
             queued_plan['gravity_compensation'] = self.support_enabled
             # Construct and warm geometry on the request thread, never CAN.
-            monitor = CollisionMonitor(self.active_obstacles, self._check_abort, tool=self.tool)
+            monitor = CollisionMonitor(self.active_obstacles, self._check_abort, tool=self.tool,
+                                       tool_scene=plan.get('tool_scene'))
             try:
                 monitor.initial(state['measured'], self._check_abort)
                 with self.transition_lock:
@@ -1113,7 +1175,7 @@ class Hardware:
                 raise ValueError(self.gravity_status['reason'])
             if self.gravity_status['ready'] and self.tool != 'wingman':
                 raise ValueError('Loaded gravity profile does not match installed tool')
-            if self.gravity_status['ready'] and self.gravity_status['installation_sha256'] != gravity_identity(self.config):
+            if self.gravity_status['ready'] and self.gravity_status['installation_sha256'] != gravity_identity(self.config or {'tool': self.tool}):
                 raise ValueError('Gravity model or hardware configuration changed; restart the controller to reload it')
             if max_run_seconds is not None:
                 if (type(max_run_seconds) not in (int, float)
@@ -1164,6 +1226,12 @@ class Hardware:
                 raise ValueError(
                     "Live pose differs from plan start. Capture the live pose and replan."
                 )
+            if plan.get('pose_tools'):
+                # The explicit Execute/Teach request uses the selected pose's load.
+                # Planning and editor changes alone never change powered support.
+                self.tool_scene = deepcopy(plan.get('tool_scene'))
+                self._tool_context = tool_context(self.tool, self.tool_scene)
+                self._tool_identity = load_identity(self.tool_scene)
             self.lease = secrets.token_urlsafe(24)
             self.last_heartbeat = time.monotonic()
             self.error = ""
@@ -1435,10 +1503,27 @@ class Hardware:
         tolerance = np.array([0.035] * 6 + [0.001])
         plan_start = np.asarray(plan["start"])
         timing = self.control_timing = ControlTiming()
+        tool_changes = plan.get('tool_changes', [])
+        tool_index = 0
+        transfer_pending = None
+        transfer_settled = True
+        # Prevalidated immutable contexts; no hashing or serialization in CAN.
+        tool_contexts = [tool_context(self.tool, c['tool_scene']) for c in tool_changes]
+        tool_identities = [load_identity(c['tool_scene']) for c in tool_changes]
+        tool_scenes = [plan.get('tool_scene')]
+        scene_indices = []
+        for change in tool_changes:
+            if change['tool_scene'] not in tool_scenes:
+                tool_scenes.append(change['tool_scene'])
+            scene_indices.append(tool_scenes.index(change['tool_scene']))
         try:
             if self.support_enabled and not self.teaching_session and not self.jog_session:
                 accuracy = EndpointAccuracy(plan, self.gravity_profile)
             options = {'gravity_profile': self.gravity_profile} if self.support_enabled else {}
+            if plan.get('tool_scene') is not None:
+                options['tool_scene'] = plan['tool_scene']
+            if tool_changes:
+                options['tool_scenes'] = tool_scenes
             if self.jog_session:
                 options['check_collisions'] = False
             monitor = CollisionMonitor(plan.get("obstacles", []), self._check_abort, tool=self.tool, **options)
@@ -1568,15 +1653,40 @@ class Hardware:
                     measured = np.array(self.measured)
                     if self.teaching_session:
                         self._check_teaching_feedback()
+                    elapsed_tool = max(0., now - trajectory_began)
+                    if tool_index < len(tool_changes) and now >= trajectory_began:
+                        change = tool_changes[tool_index]
+                        if elapsed_tool >= change['start']:
+                            if (elapsed_tool >= change['end'] or
+                                    np.any(np.abs(measured - change['q']) > HOLD_TARGET_TOLERANCE) or
+                                    np.max(np.abs(self.actual_velocity[:6])) > .02):
+                                raise SupportPause('Tool transfer did not reach a stationary dock pose; powered hold requested')
+                            tool_index += 1
+                            monitor.select_scene(scene_indices[tool_index - 1])
+                            transfer_pending = now
+                            transfer_settled = False
+                            self.tool_scene = change['tool_scene']
+                            self._tool_context = tool_contexts[tool_index - 1]
+                            self._tool_identity = tool_identities[tool_index - 1]
                     monitor.check(measured)
+                    if transfer_pending is not None:
+                        if monitor.latest is not None:
+                            transfer_pending = None
+                        elif now - transfer_pending > .25:
+                            raise SupportPause('Tool transfer model feedback missing; powered hold requested')
                     if self.home_monitor is not None:
                         self.home_monitor.check(measured)
                         if time.monotonic() - self.home_input_at > .35:
                             if self.support_enabled:
                                 raise SupportPause('Controller input lost during Return Home; powered hold requested')
                             raise InterruptedError('Controller input lost during Return Home')
-                    if self.support_enabled:
+                    if self.support_enabled and transfer_pending is None:
                         self._gravity_update(monitor, measured, period)
+                    if not transfer_settled and elapsed_tool >= tool_changes[tool_index - 1]['end']:
+                        if (transfer_pending is not None or (self.support_enabled and
+                                np.max(np.abs(monitor.gravity_effort(measured) - self.gravity_effort)) > .01)):
+                            raise SupportPause('Tool load did not settle before departure; powered hold requested')
+                        transfer_settled = True
                     stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
                     hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
                                                     measured, self.feedback_sample_at)
@@ -1669,6 +1779,7 @@ class Hardware:
                     stages.append(("sends_done", sent_at - trace_began, thread_time()))
                     row = {
                         "process_cpu_s": process_time(),
+                        'tool_index': tool_index,
                         "control_stages": stages,
                         "wall_time": now - trace_began, "trajectory_time": elapsed if jog_stream and not self.returning_home else min(elapsed, plan["duration"]),
                         "phase": ("alignment" if now < trajectory_began else ('settling' if jog_stopped else 'motion') if jog_stream and not self.returning_home else self.phase if self.teaching_session else "motion"

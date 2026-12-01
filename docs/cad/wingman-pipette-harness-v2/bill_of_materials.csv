@@ -1,0 +1,12 @@
+quantity,item,specification,notes
+1,Main saddle,reinforced_saddle_PROTOTYPE.stl,Print after fit check
+1,Lower cradle,wraparound_cradle_PROTOTYPE.stl,Print after fit check
+4,Wingman mounting screws,M6 x 16 socket head,Verify insertion is 5 mm nominal and no more than 6.5 mm
+4,Mounting washers or shims,6.4 mm ID; at most 12 mm OD; measured 1.0 mm thick,12 mm flange has 2 mm counterbore leaving 10 mm stack
+1,Locating pin,Nominal diameter 6 x 10 mm,Use existing pin if supplied; confirm actual recess depths
+4,Clamp screws,M4 x 25 socket head,Inspect engagement and protrusion after adjusting
+4,Clamp nuts,M4 full nut; nominal 7 mm AF x 3.2 mm thick,7.3 mm AF pockets
+4,Clamp head washers,At most 9 mm OD x 0.8 mm thick,Under screw heads
+4,Clamp stop washers,At most 9 mm OD x 1.0 mm thick,Between ears; not force limiters
+1,Soft liner sheet,Nominal 2 mm silicone,Trim segmented nonoverlapping pads to actual fit
+1,Existing metal Wingman tool-side,WM1-P-02-01-01,Assembly reference; do not print

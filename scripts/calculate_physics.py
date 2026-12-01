@@ -8,14 +8,9 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rebot_planner.model import HOME, vector
+from rebot_planner.model import HOME, vector, configure_limits
 from rebot_planner.physics import ArmPhysics, PhysicsParameters
 from rebot_planner.planning import sample_plan_derivatives
-
-
-def require_gripper_inertials(tool):
-    if tool != "gripper":
-        raise ValueError("Wingman inertials are not measured; the gripper physics model cannot analyze this tool")
 
 
 def calculate(arm, q, velocity, acceleration):
@@ -24,7 +19,7 @@ def calculate(arm, q, velocity, acceleration):
     acceleration = np.asarray(acceleration, dtype=float)
     if acceleration.shape != (7,) or not np.isfinite(acceleration).all():
         raise ValueError("Finite seven-coordinate acceleration required")
-    effort = mass @ acceleration + bias
+    effort = arm.inverse(q, velocity, acceleration)
     position, rotation = arm.tcp()
     return {
         "q": q.tolist(), "velocity": list(velocity), "acceleration": list(acceleration),
@@ -35,7 +30,11 @@ def calculate(arm, q, velocity, acceleration):
 
 
 def trajectory_summary(arm, plan, interval):
-    require_gripper_inertials(plan.get("tool", "gripper"))
+    if plan.get('tool', 'gripper') != arm.tool:
+        raise ValueError('Wingman inertials require a matching Wingman physics model')
+    from rebot_planner.tool_loads import identity, tool_scene, plan_tool_scene
+    if identity(tool_scene(plan.get('tool_scene'), arm.tool)) != identity(arm.tool_scene):
+        raise ValueError('Trajectory and physics attachment models differ')
     duration = float(plan["duration"])
     if not np.isfinite(duration) or not 0 < duration <= 600:
         raise ValueError("Trajectory duration must be between 0 and 600 seconds")
@@ -44,14 +43,33 @@ def trajectory_summary(arm, plan, interval):
     if not plan.get("pieces"):
         raise ValueError("Export a new trajectory with polynomial motion pieces")
     times = np.unique(np.r_[np.linspace(0, duration, int(np.ceil(duration / interval)) + 1),
-                            [p["end"] for p in plan["pieces"]]])
+                            [p["end"] for p in plan["pieces"]],
+                            [max(0., np.nextafter(c['start'], -np.inf)) for c in plan.get('tool_changes', [])]])
     peaks = np.zeros((4, 7))
+    envelope = (arm.tool_scene or {}).get('effort_envelope')
+    static_peak = np.zeros(6)
+    models = {identity(arm.tool_scene): arm}
+    for change in plan.get('tool_changes', []):
+        selected = tool_scene(change['tool_scene'], arm.tool)
+        key = identity(selected)
+        if key not in models:
+            models[key] = ArmPhysics(arm.parameters, tool=arm.tool, tool_scene=selected)
     for t in times:
         q, v, a, jerk = sample_plan_derivatives(plan, t)
         vector(q)
+        arm = models[identity(plan_tool_scene(plan, t))]
+        envelope = (arm.tool_scene or {}).get('effort_envelope')
         effort = arm.inverse(q, v, a)
+        if arm.tool == 'wingman':
+            gravity = arm.inverse(q, np.zeros(7), np.zeros(7))[:6]
+            static_peak = np.maximum(static_peak, abs(gravity))
+            if envelope and np.any(abs(gravity) > envelope['limit_nm']):
+                raise ValueError('Static gravity exceeds the declared effort envelope; slowing cannot make this route feasible')
+            if envelope and np.any(abs(effort[:6]) > envelope['limit_nm']):
+                raise ValueError('Dynamic effort exceeds the declared envelope; reduce motion speed/ramps and replan')
         peaks = np.maximum(peaks, np.abs([v, a, jerk, effort]))
     return {"duration_s": duration, "samples": len(times), "max_interval_s": interval,
+            'effort_envelope': envelope, 'sampled_peak_gravity_nm': static_peak.tolist() if arm.tool == 'wingman' else None,
             "sampled_peak_velocity": peaks[0].tolist(),
             "sampled_peak_acceleration": peaks[1].tolist(),
             "sampled_peak_jerk": peaks[2].tolist(),
@@ -65,6 +83,7 @@ def main():
     source.add_argument("--project", type=Path, help="Use the editor pose in an exported project")
     source.add_argument("--trajectory", type=Path, help="Sample an exported trajectory's derivatives and effort")
     parser.add_argument("--tool", choices=["gripper", "wingman"], default="gripper")
+    parser.add_argument('--stdin-trajectory', action='store_true', help='Read a trajectory JSON from stdin; offline only')
     parser.add_argument("--velocity", type=float, nargs=7, default=[0.] * 7)
     parser.add_argument("--acceleration", type=float, nargs=7, default=[0.] * 7)
     parser.add_argument("--payload-kg", type=float, default=0.)
@@ -73,18 +92,19 @@ def main():
     parser.add_argument("--output", type=Path, help="Write JSON; otherwise print it")
     args = parser.parse_args()
     try:
-        document = json.loads((args.project or args.trajectory).read_text()) if args.project or args.trajectory else {}
-        require_gripper_inertials(document.get("tool", args.tool))
+        document = json.load(sys.stdin) if args.stdin_trajectory else (json.loads((args.project or args.trajectory).read_text()) if args.project or args.trajectory else {})
+        configure_limits(document.get('joint_limits'))
         parameters = PhysicsParameters(payload_kg=args.payload_kg, payload_com_m=tuple(args.payload_com))
-        arm = ArmPhysics(parameters)
-        if args.trajectory:
+        arm = ArmPhysics(parameters, tool=document.get('tool', args.tool), tool_scene=document.get('tool_scene'))
+        if args.trajectory or args.stdin_trajectory:
             result = trajectory_summary(arm, document, args.interval)
         else:
-            q = document["q"] if args.project else args.q or HOME
+            q = document["q"] if args.project else args.q or ([*HOME[:6], 0.] if arm.tool == 'wingman' else HOME)
             result = calculate(arm, q, args.velocity, args.acceleration)
         report = {
             "physical_execution": False,
-            "units": "J1–J6 rad and N·m; J7 equal finger travel m and combined finger force N; time s",
+            "units": ("J1–J6 rad and N·m; legacy J7 slot zero; time s" if arm.tool == 'wingman' else
+                      "J1–J6 rad and N·m; J7 equal finger travel m and combined finger force N; time s"),
             "model": arm.identity,
             "limitations": "Nominal rigid-body model; friction, flex, backlash, servo tracking and contact are not predicted. Sampled peaks are estimates, not certified maxima.",
             **result,

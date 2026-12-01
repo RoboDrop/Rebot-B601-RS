@@ -1,8 +1,8 @@
 .setup/
-.venv/
+.venv
 .ruff_cache/
 .pytest_cache/
-node_modules/
+node_modules
 dist/
 __pycache__/
 *.pyc

@@ -94,6 +94,8 @@ test('Pose library keeps measured capture enabled during a stable teaching hold'
     assert.doesNotMatch(save, /disabled/);
     assert.doesNotMatch(html.match(/<input[^>]*aria-label="Pose name"[^>]*>/)[0], /disabled/);
     assert.doesNotMatch(html, /Save editor pose/);
+    assert.match(html, /aria-label="Assign tool for Default Home"/);
+    assert.doesNotMatch(html, /aria-label="Delete Default Home"/);
     const editor = renderToStaticMarkup(React.createElement(PosePanel, {...props, showPoseEditor:true}));
     assert.match(editor.match(/<button[^>]*>＋ Save editor pose<\/button>/)[0], /disabled/);
     const unsettled = renderToStaticMarkup(React.createElement(PosePanel, {...props,
@@ -140,5 +142,26 @@ test('playback reports a missed accuracy target without offering teaching contro
       if (phase === 'running') assert.match(text(tree), /Sequence playback active/);
       if (phase === 'holding') assert.match(text(tree), /Sequence finished/);
     }
+  } finally { await server.close(); }
+});
+
+test('pose-selected tools require no separate Settings installation confirmation', async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false}, appType:'custom'});
+  try {
+    const {default:React} = await import('react');
+    const {renderToStaticMarkup} = await import('react-dom/server');
+    const {default:ToolPanel} = await server.ssrLoadModule('/web/src/panels/ToolPanel.jsx');
+    const {initialToolScene} = await server.ssrLoadModule('/web/src/toolScene.js');
+    const doc={tool:'wingman',tool_scene:initialToolScene([{name:'docked',q:[0,0,0,0,0,0,0]}])};
+    const before=JSON.stringify(doc);
+    const props={doc,hardware:{phase:'ready',tool_context:{tool:'wingman',tool_scene:null}},
+      edit:assert.fail,message:assert.fail,installTool:assert.fail,locked:false};
+    const bare=renderToStaticMarkup(React.createElement(ToolPanel,props));
+    assert.doesNotMatch(bare,/Editor and installed assembly differ/);
+    const attached=renderToStaticMarkup(React.createElement(ToolPanel,{...props,
+      doc:{...doc,tool_scene:{...doc.tool_scene,attachment:'attached'}}}));
+    assert.doesNotMatch(attached,/Editor and installed assembly differ|Confirm bare adapter installed|Confirm pipette installed/);
+    assert.match(attached,/Current pose: Bare adapter/);
+    assert.equal(JSON.stringify(doc),before);
   } finally { await server.close(); }
 });

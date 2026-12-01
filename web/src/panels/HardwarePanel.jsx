@@ -55,7 +55,7 @@ export default function HardwarePanel({
       </dl>
       <div className="section-label">GRAVITY SUPPORT</div>
       <Help label={hardware.gravity?.ready ? "Load estimate" : "Unavailable"}>{hardware.gravity?.ready
-        ? `Estimated Wingman wrist load: ${Math.round(hardware.gravity.load_kg * 1000)} g. Playback uses gravity support and reports measured position error.`
+        ? `Estimated fixed wrist: ${Math.round(hardware.gravity.load_kg * 1000)} g; carried assembly: ${Math.round((hardware.gravity.load?.mass_kg ?? 0) * 1000)} g. Teaching and playback use this load and report measured position error.`
         : hardware.gravity?.reason || "Restart the controller to load the gravity support update."}</Help>
       <button className="full" disabled={locked || !online || !hardware.allowed ||
         !hardware.calibrated || !hardware.gravity?.ready || hardware.phase !== "ready" ||

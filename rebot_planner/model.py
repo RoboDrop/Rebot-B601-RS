@@ -5,6 +5,7 @@ import time
 import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
+from .tool_loads import tool_scene as validate_tool_scene, CATALOGUE, carried_load
 
 ROOT = Path(__file__).resolve().parents[1]
 URDF = ROOT / "public/robot/urdf/ReBot_Arm_RS.urdf"
@@ -34,7 +35,8 @@ def tool_pose(q, tool):
     return q
 
 
-def robot_root(tool="gripper"):
+def robot_root(tool="gripper", tool_scene=None):
+    scene = validate_tool_scene(tool_scene, tool)
     root = ET.parse(URDF).getroot()
     if tool_name(tool) == "wingman":
         for element in list(root):
@@ -46,7 +48,73 @@ def robot_root(tool="gripper"):
         # Complete rigid output assembly, including the retained J6 rotor.
         assembly = ET.parse(ROOT / "public/robot/tools/wingman/assembly.urdf").getroot()
         root.extend(list(assembly))
+        if scene:
+            add_tool_scene(root, scene)
     return root
+
+
+def coupling_transform(q):
+    """Pure FK of the commissioned chain, also used to freeze the rack datum.
+
+    Deliberately does not bound or clip saved evidence to active travel limits.
+    """
+    root = robot_root('wingman')
+    frames = {'base_link': np.eye(4)}
+    for joint in root.findall('joint'):
+        parent = joint.find('parent').get('link')
+        origin = joint.find('origin')
+        transform = np.eye(4)
+        transform[:3, 3] = np.fromstring(origin.get('xyz', '0 0 0'), sep=' ')
+        rpy = PROFILE.get('cad_joint_origins', {}).get(joint.get('name'), {}).get('rpy')
+        rpy = rpy if rpy is not None else np.fromstring(origin.get('rpy', '0 0 0'), sep=' ')
+        transform[:3, :3] = Rotation.from_euler('xyz', rpy).as_matrix()
+        if joint.get('name') in NAMES[:6]:
+            axis = np.fromstring(joint.find('axis').get('xyz'), sep=' ')
+            transform[:3, :3] = transform[:3, :3] @ Rotation.from_rotvec(axis * q[NAMES.index(joint.get('name'))]).as_matrix()
+        frames[joint.find('child').get('link')] = frames[parent] @ transform
+    return frames['wingman_tcp']
+
+
+def add_tool_scene(root, scene):
+    dock = coupling_transform(scene['dock']['q'])
+    colors = {'holder': '.35 .42 .48 1', 'tool_side': '.65 .68 .72 1',
+              'saddle': '.725 .835 .118 1', 'cradle': '.725 .835 .118 1', 'pipette': '.92 .93 .95 1'}
+    def part_link(name, parts, parent, frame):
+        link = ET.SubElement(root, 'link', name=name)
+        for part in parts:
+            geometries = [('visual', part+'.stl')] + [('collision', filename) for filename in CATALOGUE['parts'][part]['collision_files']]
+            for kind, filename in geometries:
+                item = ET.SubElement(link, kind)
+                mesh = ET.SubElement(ET.SubElement(item, 'geometry'), 'mesh',
+                                     filename=f'../tools/wingman/attachments/{filename}')
+                if kind == 'visual':
+                    ET.SubElement(ET.SubElement(item, 'material', name=part), 'color', rgba=colors[part])
+        joint = ET.SubElement(root, 'joint', name=name+'_fixed', type='fixed')
+        ET.SubElement(joint, 'parent', link=parent)
+        ET.SubElement(joint, 'child', link=name)
+        ET.SubElement(joint, 'origin', xyz=' '.join(map(str, frame[:3, 3])),
+                      rpy=' '.join(map(str, Rotation.from_matrix(frame[:3, :3]).as_euler('xyz'))))
+        return link
+    part_link('tool_holder', ['holder'], 'base_link', dock)
+    attached = scene['attachment'] == 'attached'
+    coupling = root.find("joint[@name='wingman_tcp_fixed']/origin")
+    wrist = np.eye(4)
+    wrist[:3, 3] = np.fromstring(coupling.get('xyz'), sep=' ')
+    wrist[:3, :3] = Rotation.from_euler('xyz', np.fromstring(coupling.get('rpy'), sep=' ')).as_matrix()
+    link = part_link('wingman_payload' if attached else 'docked_tool',
+                    CATALOGUE['configurations'][scene['configuration']]['parts'],
+                    'link6' if attached else 'base_link', wrist if attached else dock)
+    load = carried_load(scene)
+    if load:
+        inertial = ET.SubElement(link, 'inertial')
+        ET.SubElement(inertial, 'mass', value=str(load['mass_kg']))
+        ET.SubElement(inertial, 'origin', xyz=' '.join(map(str, load['com_m'])), rpy='0 0 0')
+        tensor = np.array(load['inertia_kg_m2'])
+        ET.SubElement(inertial, 'inertia', **{'i'+a+b: str(tensor[i, j]) for i, a in enumerate('xyz') for j, b in enumerate('xyz') if i <= j})
+    if attached:
+        part_link('tool_tcp', [], 'wingman_payload', np.eye(4))
+        root.find("joint[@name='tool_tcp_fixed']/origin").set('xyz', ' '.join(map(str, scene['tcp_m'])))
+    root.set('xmlns:tesseract', 'http://wiki.ros.org/tesseract')
 
 
 def validate_limits(limits):
@@ -136,8 +204,8 @@ def cartesian_target(target):
     return xyz, Rotation.from_quat(quaternion)
 
 
-def model_xml(obstacles, tool="gripper"):
-    root = robot_root(tool)
+def model_xml(obstacles, tool="gripper", tool_scene=None):
+    root = robot_root(tool, tool_scene)
     # Keep motor/encoder and saved-pose coordinates unchanged. Apply the
     # measured model references in the joints' fixed parent transforms.
     for name, alignment in PROFILE.get("cad_joint_origins", {}).items():
@@ -174,7 +242,7 @@ def model_xml(obstacles, tool="gripper"):
                 mesh.set("tesseract:make_convex", "false")
             link.append(collision)
     # CAD collision meshes are convexified by the Tesseract Bullet manager.
-    # Exclude only actual connected parts, plus the fixed gripper assembly.
+    # Preserve connected-assembly exclusions when separating mating geometry.
     pairs = [
         (j.find("parent").get("link"), j.find("child").get("link"))
         for j in root.findall("joint")
@@ -183,6 +251,36 @@ def model_xml(obstacles, tool="gripper"):
         ("link6", "gripper_left"),
         ("link6", "gripper_right"),
     ]
+    mating_pairs = []
+    if tool == "wingman" and tool_scene:
+        # Collision-only children keep the original visual, load and TCP frames.
+        # Never waive a whole payload or wrist just to allow changer contact.
+        split_links = {}
+        def separate(parent, name, filenames):
+            source = root.find(f"link[@name='{parent}']")
+            child = ET.SubElement(root, "link", name=name)
+            for collision in list(source.findall("collision")):
+                filename = Path(collision.find("geometry/mesh").get("filename")).name
+                if filename in filenames:
+                    source.remove(collision)
+                    child.append(collision)
+            if not child.findall("collision"):
+                raise ValueError(f"Missing tool-changer collision geometry for {name}")
+            joint = ET.SubElement(root, "joint", name=name+"_fixed", type="fixed")
+            ET.SubElement(joint, "parent", link=parent)
+            ET.SubElement(joint, "child", link=name)
+            ET.SubElement(joint, "origin", xyz="0 0 0", rpy="0 0 0")
+            split_links[parent] = [parent, name]
+
+        separate("link6", "wingman_changer", {"adapter_collision.stl", "robot_side_collision.stl"})
+        payload = "wingman_payload" if tool_scene["attachment"] == "attached" else "docked_tool"
+        separate(payload, "wingman_tool_side", set(CATALOGUE["parts"]["tool_side"]["collision_files"]))
+        pairs = [(first, second) for a, b in pairs
+                 for first in split_links.get(a, [a]) for second in split_links.get(b, [b])]
+        pairs += [(parent, children[1]) for parent, children in split_links.items()]
+        mating = ["tool_holder", "wingman_changer", "wingman_tool_side"]
+        mating_pairs = [(first, second) for i, first in enumerate(mating) for second in mating[i+1:]]
+
     root.set("name", "rebot_rs")
     root.set("xmlns:tesseract", "http://wiki.ros.org/tesseract")
     root.set("tesseract:make_convex", "true")
@@ -196,6 +294,9 @@ def model_xml(obstacles, tool="gripper"):
         ET.SubElement(
             srdf, "disable_collisions", link1=a, link2=b, reason="Connected assembly"
         )
+    for a, b in mating_pairs:
+        ET.SubElement(srdf, "disable_collisions", link1=a, link2=b,
+                      reason="Tool-changer mating contact")
     # The reference grid is not a measured table/ground obstacle.
     items = []
     if not isinstance(obstacles, list) or len(obstacles) > 20:
@@ -235,7 +336,7 @@ def model_xml(obstacles, tool="gripper"):
 
 
 class RobotModel:
-    def __init__(self, obstacles=None, tool="gripper"):
+    def __init__(self, obstacles=None, tool="gripper", tool_scene=None):
         from tesseract_robotics import ensure_configured
         from tesseract_robotics.tesseract_common import (
             GeneralResourceLocator,
@@ -253,8 +354,10 @@ class RobotModel:
         ensure_configured()
         self.locator = GeneralResourceLocator()
         self.tool = tool_name(tool)
-        self.tcp_link = TOOLS[self.tool]["tcp"]
-        xml, semantic = model_xml(obstacles or [], self.tool)
+        self.tool_scene = validate_tool_scene(tool_scene, self.tool)
+        attached = self.tool_scene and self.tool_scene['attachment'] == 'attached'
+        self.tcp_link = 'tool_tcp' if attached else TOOLS[self.tool]["tcp"]
+        xml, semantic = model_xml(obstacles or [], self.tool, self.tool_scene)
         graph = parseURDFString(xml, self.locator)
         srdf = SRDFModel()
         srdf.initString(graph, semantic, self.locator)
@@ -267,6 +370,8 @@ class RobotModel:
         self.manager.setActiveCollisionObjects(
             ["link" + str(i) for i in range(1, 7)]
             + (["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])
+            + (["wingman_changer"] if self.tool_scene else [])
+            + (["wingman_payload", "wingman_tool_side"] if attached else [])
         )
         margins = CollisionMarginData(0.002)
         # Operator-selected tolerance for shallow modeled self-contact. Apply
@@ -274,6 +379,8 @@ class RobotModel:
         # workers, use the same threshold. Workcell obstacles retain 2 mm clearance.
         robot_links = ["base_link", *[f"link{i}" for i in range(1, 7)],
                        *(["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])]
+        if self.tool_scene:
+            robot_links.append("wingman_changer")
         for i, first in enumerate(robot_links):
             for second in robot_links[i + 1:]:
                 margins.setPairCollisionMargin(first, second, -SELF_COLLISION_TOLERANCE_M)

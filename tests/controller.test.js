@@ -25,11 +25,17 @@ test('jog feedback explains constraints without pausing and preserves interrupti
   assert.equal(jogFeedback({}),null);
 });
 
-test('default directions, diagonals and tool-aware finger controls', () => {
-  assert.deepEqual(controllerDirection({...neutral,buttons:['up','right']},DEFAULT_MAPPING,'wingman'), {x:1,y:1});
+test('restored teaching defaults preserve directions, diagonals and tool-aware finger controls', () => {
+  assert.deepEqual(controllerDirection({...neutral,buttons:['up']},DEFAULT_MAPPING,'wingman'), {x:1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['down']},DEFAULT_MAPPING,'wingman'), {x:-1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['left']},DEFAULT_MAPPING,'wingman'), {y:1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['right']},DEFAULT_MAPPING,'wingman'), {y:-1});
+  assert.deepEqual(controllerDirection({...neutral,buttons:['up','right']},DEFAULT_MAPPING,'wingman'), {x:1,y:-1});
   assert.deepEqual(controllerDirection({...neutral,axes:{ly:-1}},DEFAULT_MAPPING,'wingman'), {z:1});
   assert.deepEqual(controllerDirection({...neutral,axes:{lx:1}},DEFAULT_MAPPING,'wingman'), {});
-  assert.deepEqual(controllerDirection({...neutral,axes:{rx:1,ry:-1}},DEFAULT_MAPPING,'wingman'), {j4:1,j5:1});
+  assert.deepEqual(controllerDirection({...neutral,axes:{rx:1}},DEFAULT_MAPPING,'wingman'), {j5:-1});
+  assert.deepEqual(controllerDirection({...neutral,axes:{ry:-1}},DEFAULT_MAPPING,'wingman'), {j4:1});
+  assert.deepEqual(controllerDirection({...neutral,axes:{rx:-1,ry:1}},DEFAULT_MAPPING,'wingman'), {j4:-1,j5:1});
   assert.deepEqual(controllerDirection({...neutral,buttons:['L']},DEFAULT_MAPPING,'wingman'), {j6:-1});
   assert.deepEqual(controllerDirection({...neutral,buttons:['R']},DEFAULT_MAPPING,'wingman'), {j6:1});
   assert.deepEqual(controllerDirection({...neutral,buttons:['ZL']},DEFAULT_MAPPING,'wingman'), {j1:-1});
@@ -96,7 +102,7 @@ test('new directional defaults replace old layout while keeping unrelated custom
     const old={...structuredClone(DEFAULT_MAPPING),buttons:{...DEFAULT_MAPPING.buttons,up:'j2+',minus:'slower',A:'pause'},deadzone:.2};
     globalThis.localStorage={getItem:key => key===MAPPING_KEY ? null : JSON.stringify(old)};
     const mapping=loadMapping();
-    assert.equal(mapping.buttons.up,'y+');
+    assert.equal(mapping.buttons.up,'x+');
     assert.equal(mapping.buttons.minus,'rewind');
     assert.equal(mapping.buttons.A,'pause');
     assert.equal(mapping.deadzone,.2);

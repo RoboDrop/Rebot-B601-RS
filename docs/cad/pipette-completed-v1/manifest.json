@@ -1,0 +1,54 @@
+{
+  "sources": {
+    "upper": {
+      "path": "docs/cad/wingman-pipette-harness-v2/references/fidelity_pipet_export.stl",
+      "sha256": "01b9d9359fca95e901dfe0110fdba542df2ba422ac36b6d4bf7ac43449dcbf45"
+    },
+    "lower_reference": {
+      "path": "docs/cad/pipette-completed-v1/references/best_estimate_pipette_v2_symmetric_mm.stl",
+      "sha256": "6b87d285c21dd9e8fa54a880a6bc0105b09aab73a4e69a5be1075aaa8d7be7da"
+    }
+  },
+  "registration_sha256": "ffc19dc5452b1ee703ac2202007f61570c67396db0246b3f32f8fbcb201aeee4",
+  "mesh_sha256": "22e5f4f95700bda23e0650524f0579725dbd78689cc6ef5115f8a7f21b090a2a",
+  "triangles": 80106,
+  "watertight": true,
+  "connected_solids": 1,
+  "bounds_mm": [
+    [
+      -45.373268127441406,
+      -20.607784271240234,
+      -92.06190490722656
+    ],
+    [
+      28.602787017822266,
+      23.125337600708008,
+      185.4471893310547
+    ]
+  ],
+  "bare_nozzle_fidelity_mm": [
+    0.8434905994539605,
+    -1.1459852770337826,
+    -92.04459461174936
+  ],
+  "source_surface_checks": {
+    "upper": {
+      "vertices_checked": 5237,
+      "max_surface_deviation_mm": 0.0
+    },
+    "lower": {
+      "vertices_checked": 10992,
+      "max_surface_deviation_mm": 3.81062710498098e-06
+    }
+  },
+  "harness_intersection_mm3": {
+    "reinforced_saddle_PROTOTYPE.stl": 0.0,
+    "wraparound_cradle_PROTOTYPE.stl": 0.0
+  },
+  "method": "Boolean union of unchanged fidelity solid with the registered reference cropped below Z=40 mm. The overlap is internal; no invented connecting surface or duplicate shell.",
+  "limitations": [
+    "Registration reconciles estimated CAD surfaces, not physical metrology.",
+    "Use only the lower reference region; the fidelity head, controls and upper grip remain authoritative.",
+    "The bare nozzle is modeled; no disposable tip, physical TCP calibration or mass properties are inferred."
+  ]
+}

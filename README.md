@@ -9,6 +9,139 @@ camera/vision services, automated grasp policies, and damping/controller-tuning
 experiments have been removed. Select either the original gripper or the
 Wingman v2 adapter with the bare robot-side tool changer.
 
+### Removable Wingman tools and taught poses
+
+The pose library supports the bare tool-side adapter and the adapter with the
+reinforced v2 harness and completed INTEGRA pipette. Select the tool under
+**Pose library → Current pose tool**, or load a saved pose to use its tool as
+the starting state. Each saved pose and sequence move has its own editable tool
+label. There is no separate carried-tool confirmation in Settings. Selecting a
+tool changes the editor only; it never connects hardware, enables motors or
+moves the arm. The original seven-motor gripper versus six-motor Wingman choice
+still requires disconnection.
+
+**Scene → Tool holder** places the holder from a frozen snapshot of the saved
+`docked` pose. Editing that library pose does not move the holder. **Settings →
+Load model & tool tip** edits sourced mass properties and TCP. Poses and sequence
+steps retain independent snapshots; changing a library pose does not rewrite
+existing steps. Edit a sequence step's tool label directly to change its snapshot.
+Old unassigned poses must be assigned before planning a removable-tool sequence.
+
+A sequence may start and end with different carried-tool states. For example,
+start with the bare adapter, move to `docked` with **No carried tool** selected,
+then leave with another no-tool pose. The approach uses the carried geometry;
+at the dock a one-second stationary transfer interval switches to the docked
+geometry and unloaded wrist. To pick it up, arrive without the tool and select
+the adapter on the departure pose. Transfers are accepted only at the saved
+coupling transform, with both before/after collision checks. A direct change
+between two carried assemblies or a load/TCP relabeling is rejected: return the
+carried assembly first. This model describes one fixed holder and one removable
+assembly per transfer; it does not invent an additional rack or latch actuator.
+
+The starting tool shown in Sequence is the current pose's tool, including when
+planning from fresh live joint feedback. **Physically Execute** uses that selected
+starting load and the server-retained transfer schedule. **Start gravity teaching**
+uses the current pose's load. Motor-off capture records the selected pose load;
+powered capture must match the active session. Loading or editing a pose while
+motors are off does not alter a running session's gravity model.
+
+Preview, exported trajectories, offline dynamics and live collision/gravity
+workers follow the same transfer schedule. Worker models are prepared before
+motor enable. At a transfer, live feedback must be near the dock and stationary;
+a fresh result for the new model is required before departure, and feedforward
+changes retain the existing slew limits. Failed transfer checks cancel motion
+into powered hold. Traces retain the schedule and active tool index. There is no
+physical attachment sensor: these are operator-declared tool states and nominal
+geometry, not proof that the mechanical changer latched. Existing fresh-start,
+lease, watchdog, bounds, collision, temperature and fault checks remain active.
+Controller jogging remains unavailable with removable assemblies.
+
+Default estimates are **156 g** for the bare tool side and **470 g** for the complete
+pipette assembly. The [TripleA datasheet, E-3](https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure_Datasheet_WM1-P-.pdf)
+lists the tool side at 156 g. The supplied CAD is treated as an assumed INTEGRA
+VIAFLO single-channel family; the [INTEGRA product description](https://www.integra-biosciences.com/sites/default/files/documents/Product_Description_VIAFLO_2022.pdf)
+and operating manual did not establish its exact SKU or weight. **200 g for the
+complete pipette is a guess**, not a manufacturer specification. Harness mass is
+about 102 g using the user's PLA/20% infill instruction, assumed density
+1.24 g/cm³, six 0.4 mm walls and eight 0.15 mm caps; add a 12 g fastener/liner allowance.
+Printed shell/interior volume is integrated on a 0.6 mm voxel grid. Stock parts use
+uniform CAD volume for COM/inertia; aggregate tensors use the parallel-axis theorem.
+No disposable tip or liquid is included. The stationary holder and existing
+robot-side wrist mass are excluded from these payload totals.
+
+**Settings → Load model & tool tip → Use estimated load** populates editable mass properties. New pose tool selections use these estimates when no saved load is available,
+preserving existing saved load inputs and the selected TCP. Full assumptions and source mesh hashes are in
+`docs/hardware/wingman-tool-load-estimates-2026-11-30.json`; runtime values are in
+`public/robot/tools/wingman/attachments/load_estimates.json`. Reproduce them with
+`.runtime/cad-venv/bin/python scripts/estimate_tool_loads.py` (offline CAD environment
+only). Replace estimates with measured values in **Assembly mass properties**, then
+teach/reassign poses and replan with the revised load. This does not
+retroactively rewrite saved pose or sequence load snapshots.
+
+For scene-only docking, expand **Scene → Tool holder**, load the docking pose,
+then choose **Pick up tool in preview** or **Return tool in preview** while disconnected. The holder stays
+fixed and the assembly changes parent between rack and wrist. These preview
+transfers only change the current editor tool state. Import
+`projects/wingman-docked-preview.json` to inspect the supplied geometry; it never
+executes automatically.
+
+The supplier's **30 mm assembled stack** places the tool mounting face 6 mm
+beyond the existing coupling reference. The holder's separate CAD registration
+is provisional: the saved joint pose alone does not measure its mechanical
+mount. Source hashes, transforms and limitations are in
+`public/robot/tools/wingman/attachments/manifest.json`; the actual saved reference
+is retained in `docs/hardware/wingman-dock-reference-2026-12-01.json`, with the
+previous reference retained alongside it. The project
+`projects/rebot-holder-at-docked-2026-12-01.json` applies that Docked reference
+consistently to scene, pose, sequence and Home snapshots while preserving joint
+angles and carried tools. The supplied
+upper pipette body is retained at its original scale. The missing lower chamber,
+collar and bare nozzle now come from `best_estimate_pipette_v2_symmetric_mm.stl`,
+rigidly registered and joined through the overlapping neck. The head and upper
+grip are unchanged; no disposable tip is invented. Source hashes and the exact
+registration are in `docs/cad/pipette-completed-v1/`. The default TCP is now the
+estimated bare nozzle end. Existing saved TCP entries are preserved; choose
+**Use model tip reference** to reset one explicitly. Measure the operating tip
+before physical use.
+
+**Assembly mass properties** accepts the complete carried mass in kg, COM in
+meters from the coupling reference, and a symmetric positive inertia tensor in
+kg·m² about COM, expressed in coupling-frame axes. Include fasteners, liners and
+the pipette; record the measurement or estimate source. Missing load data blocks
+loaded execution until supplied. With sourced load
+data and the optional physics environment installed, planning calls the offline
+calculator in a bounded separate process and reports sampled joint effort.
+Exported tool plans carry the active recorded joint limits into that calculation.
+The Wingman model has six degrees of freedom; its legacy seventh array slot is
+zero. It uses the existing estimated wrist mass/COM with an explicitly labeled
+uniform-box wrist inertia approximation, never the removed gripper inertials.
+
+An optional project `tool_scene.effort_envelope` object accepts `limit_nm` (six
+positive joint-effort limits) and `source`. Exceeding it rejects the plan;
+static overload reports that slowing cannot resolve it. Without an envelope,
+effort is reported without claiming load-dependent timing qualification. These
+are sampled rigid-body estimates, not certified maxima or actuator ratings.
+Loaded playback requires the isolated
+physics calculation and rejects sampled static or dynamic efforts exceeding the
+existing gravity support envelope. Live compensation remains static gravity
+feedforward; inertia is used for planning analysis, not a new inverse-dynamics
+controller. No gains or limits are widened.
+
+Rebuild the source-derived assets with
+`./scripts/python.sh scripts/build_wingman_assets.py --attachments`. This leaves
+the commissioned robot-side asset manifest intact. The pipette CAD union can
+also be rebuilt with `--reconcile-pipette` in the isolated CAD environment,
+using the dependencies recorded with its source registration. Collision pieces enclose
+every source triangle in 8 mm spatial cells with a 1 µm outward thickness for
+planar cells. The holder, robot-side changer/mounting adapter, and removable
+tool-side connector are allowed to contact each other in both attached and docked
+states. Their collision meshes are separated from the wrist rotor and carried
+harness/pipette, so the allowance does not exempt those parts, arm links, or
+workcell obstacles. The same rules apply to pose checks, planning and isolated
+live geometry workers. This contact allowance does not verify holder registration,
+physical latch engagement, prototype fit/strength, mass distribution or controller
+tracking.
+
 ## Start the studio
 
 Requires Python 3.11, Node 22.12+, and uv. On a fresh checkout:
@@ -40,13 +173,25 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
 
 1. Adjust joint angles and modeled finger travel, or drag joints in the 3D view.
    Use **Save editor pose** while the editor is open to save the displayed pose.
-   The **Edit / Hide** button toggles numeric joint controls and **XYZ** sliders. The XYZ sliders edit the tool position
+   Editors start closed. Each pose's slider icon expands compact joint controls
+   directly beneath that pose, with a short expansion animation (disabled for
+   reduced-motion preferences). **New pose** opens the current preview for saving
+   a new editor pose. **XYZ position & IK** reveals the Cartesian controls. The XYZ sliders edit the tool position
    along one world axis while preserving orientation and the other coordinates;
    unreachable targets are rejected. They do not command hardware or certify a
    collision-free path. **Position target (IK)** solves an XYZ
    endpoint with free orientation.
-2. Add saved poses to **Sequence**. Add waits or gripper actions; reorder or
-   remove steps as needed. A move stores a snapshot of its pose.
+2. Add saved poses to **Sequence**. Drag the numbered grip to reorder steps;
+   the insertion marker shows the destination and cards animate into place.
+   Numbers update automatically. A move stores a snapshot of its pose and tool.
+   **Add logic** offers **Timed pause**, **Repeat block**, and **Gripper action**
+   only when the gripper is selected. A timed pause holds the preceding pose for
+   0.05–30 seconds, then continues. Drag moves or pauses inside a repeat block
+   and choose 2–20 total runs; drag them back out to remove them from the block.
+   Blocks move together and do not nest. Children are numbered 2.1, 2.2, etc.
+   Keyboard: focus the grip, press Space, use Up/Down to choose a slot,
+   Right/Left to enter/leave a repeat, Enter to place, or Escape to cancel.
+   Reordering supports undo/redo; reduced-motion preferences disable animation.
 3. Add measured workcell boxes in **Scene**. The visual grid is not a floor
    obstacle. Collision checks cover the modeled arm and enabled boxes.
 4. Choose **Motion speed** and **Motion ramps**, then **Plan sequence**. When
@@ -58,12 +203,23 @@ profile and execution flag. The Vite proxy still targets the normal port 8776.
    and obstacles; export the trajectory for calculations. Editing or importing
    a project invalidates its plan and requires replanning.
 
+Repeat blocks are expanded before planning into at most 60 executed steps and
+the existing five-minute maximum. Each repetition is checked, including the
+return from its last pose to its first. Per-step speeds and saved tool loads
+are retained. Preview highlights the child step and current run; exported
+trajectory segments retain their source step and iteration. Empty or excessive
+repeat drafts can be saved, but must be fixed before planning. A timed pause is
+an automatic dwell; operator-controlled Stop/Pause and its powered-hold behavior
+are unchanged. No indefinite wait, automatic tool swap, or unimplemented logic
+is offered in the menu.
+
 Use **Connect**, **Capture live pose**, and **Disconnect** in the upper-right header.
 **Settings** contains **Hotkeys**, **Import project**, and **Export project**.
 The camera lock and joint-circle toggle sit beside **Isometric**, **Front**, and
 **Top**. Hold **Shift** and drag anywhere on the model to pan; camera lock
 blocks orbit, pan, and zoom. Hiding the circles preserves existing joint locks.
-The pose editor’s ▲/▼ buttons adjust numeric values. Hover or focus an info
+The pose editor’s compact −/+ buttons adjust joint angles by 1° and XYZ by 1 mm.
+Hover or focus an info
 button for larger explanatory text.
 
 To teach a pose by hand, first use **Connect** in the header.
@@ -77,34 +233,44 @@ motors off (or stable powered teaching after its gain transition, described belo
 An out-of-bounds measurement is rejected rather than clipped;
 capture is not a collision certification. Plan and preview before executing.
 
-Use the small pencil button beside a saved pose to edit it. Adjust the sliders
-or name, then **Save changes** to update that pose. **Cancel edit** restores its
+Use the slider icon beside a saved pose to expand its editor in place. Adjust
+the sliders or numeric controls, then **Save changes** to update that pose. **Cancel edit** restores its
 saved angles without changing the library. Existing sequence snapshots stay
 unchanged; saved edits use normal autosave and undo/redo.
 
-Use **Rename** beside any saved pose, enter its new name, and choose **Save
+Use the pencil **Rename** icon beside any saved pose, enter its new name, and choose **Save
 name** (or press Enter). Cancel or Escape discards the rename. Captures and
 renames autosave, support undo/redo, and survive project export/import. Existing
 sequence steps retain their saved pose/name snapshots; newly added steps use
 the renamed library entry.
 
-**Default Home** has a lock icon and cannot be deleted. Existing projects
+**Default Home** uses the same card layout as saved poses and cannot be deleted. Existing projects
 receive the current Studio Home for each tool: Wingman's measured folded Home
-and the gripper's Ready pose. The small house button (**Set as Home**) on any saved pose replaces the
-default for the selected tool; the controller dialog also offers **Set selected
+and the gripper's Ready pose. **Set as Home** replaces the
+default angles and saved tool for the selected robot configuration and is shown only inside that pose's
+expanded editor. The controller dialog also offers **Set selected
 point as Home** while paused. Home is stored separately from the deletable pose
 library, supports undo/redo, and survives autosave and project export/import.
 Older imports without Home data receive the existing Studio references.
+Default Home has the same editable tool label as other poses: select no carried
+tool, the bare adapter, or the pipette, then **Save tool**. Home retains its own
+load/TCP snapshot through autosave, undo/redo and import/export. Loading Home
+or adding a new Home sequence step uses that snapshot; changing another pose or
+the editor assembly does not overwrite it. Existing Home sequence steps keep
+their previous snapshots and must be re-added to pick up a new assignment.
+Legacy Homes without a saved tool show **Tool unassigned**, never an inferred load.
 Loading Default Home only updates the editor. Customizing it does not change
 the measured angle-display reference, calibration, encoder zeros, or limits.
+Pose checks distinguish actual reported collisions from joint-limit or other
+validation failures. Changing the tool does not change saved joint coordinates.
 
 Projects autosave under `rebot-project-v1` in this browser's local storage.
 Existing project exports in `projects/` are retained; they are never loaded
 or executed automatically. Legacy Linear XY steps are retained on import for recovery, but must be removed
 before planning in Studio. Existing example files remain unchanged.
 
-With Wingman selected, **Home / zero** loads the measured folded reference in
-the editor. The six arm angle controls and pose summaries display angles
+With Wingman selected, **Reset to Home** loads the measured folded reference in
+the editor. The six arm angle controls display angles
 relative to that home, so the reference reads 0°. This is a display reference:
 saved project/API coordinates, hardware mapping, motor zeros, and travel limits
 are unchanged. **Reset ready** retains the original gripper-ready pose for the
@@ -179,10 +345,10 @@ playback retain their collision checks.
 
 | Control | Default command |
 | --- | --- |
-| D-pad left / right, up / down | World X − / +, Y + / −; fixed tool orientation |
+| D-pad up / down, left / right | World X + / −, Y + / −; fixed tool orientation |
 | Left stick up / down | World Z + / −; fixed tool orientation |
 | Left stick horizontal | Unassigned |
-| Right stick left / right, up / down | J4 − / +, J5 + / − wrist movement |
+| Right stick left / right, up / down | J5 + / −, J4 + / − wrist movement |
 | L1 / R1 (L / R) | J6 wrist rotation − / + |
 | L2 / R2 (ZL / ZR) | J1 base rotation − / + |
 | − / + | Rewind / redo the last completed jog movement |
@@ -191,6 +357,11 @@ playback retain their collision checks.
 | GL / GR | Decrease / increase jog speed by 10% |
 | Y | Reset jog speed to 30% |
 | B or Home, or Escape | Pause jogging |
+
+The defaults match the custom layout used to teach the latest docked poses:
+right-stick horizontal and vertical are both reversed, with a 15% dead zone.
+**Restore default mapping** restores this layout; saved browser overrides still
+take precedence on reopening the dialog.
 
 **Edit commands & directions** changes each stick axis, reverses direction,
 assigns buttons, and adjusts the dead zone. Mappings persist in this browser.
@@ -302,7 +473,8 @@ center, 46 mm along +Z from the J6 output frame. No tool-side plate, electrical
 module, cable, or payload is included. The arm's joint origins, recorded limits,
 motor mapping, gains, and existing collision exclusions are preserved.
 
-Changing tools requires a disconnected controller and discards retained plans
+Changing between the gripper and Wingman motor assemblies requires a disconnected
+controller and discards retained plans
 and geometry caches. With a hardware profile, the choice is saved atomically
 as `"tool": "wingman"` in that profile; without a profile, it lasts for the
 server session. `"tool": "gripper"` (also the legacy default when omitted)
@@ -311,7 +483,8 @@ before selecting it and reconnecting. The seven-entry calibration arrays retain
 J7's mapping for this return; recording six joints does not recalibrate J7.
 
 Project exports retain their tool selection. Import and undo never change the
-installed hardware tool: resolve a mismatch in Settings before planning.
+six/seven-motor hardware assembly: resolve that mismatch in Settings before planning.
+Removable carried tools are selected directly on poses and sequence steps.
 Existing poses retain their seven-value format; Wingman planning uses J1–J6 and
 sets the unused J7 slot to zero. Saved finger values remain in the pose library.
 Explicit gripper actions are rejected, with the offending step identified;

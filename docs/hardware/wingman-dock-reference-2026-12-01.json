@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "source": "Current Motion Studio project exported via browser on 2026-12-01",
+  "source_sha256": "4a97d193387b0e57531b10d7accd0b1c33ffef75f11830553c4b6e1ba8c9e73b",
+  "project": "projects/rebot-holder-at-docked-2026-12-01.json",
+  "name": "Docked",
+  "q": [
+    0.8072387636639178,
+    1.3899578716955148,
+    0.8869235515740002,
+    -0.9678952099347953,
+    0.002761166833806783,
+    -1.8157877288758755,
+    0
+  ],
+  "coordinates": "Stored model radians; not Home-relative display or raw encoder angles",
+  "operator_observation": "As best I can tell docked is the correct position of the tool robot side in contact with the toolside connector before pulling away.",
+  "previous_reference": "wingman-dock-reference-2026-11-30.json",
+  "physical_registration_verified": false,
+  "note": "Operator-selected coupling datum. Fixed holder references reconciled across project scenes and pose/step snapshots. Existing holder-to-coupling CAD transform retained; no fitted offsets, collision exemptions, motor commands or calibration changes."
+}

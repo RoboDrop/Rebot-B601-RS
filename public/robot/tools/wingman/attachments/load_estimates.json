@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "loads": {
+    "adapter": {
+      "mass_kg": 0.156,
+      "com_m": [
+        7.980603815684026e-08,
+        0.0003645198222867408,
+        -0.005563212583335279
+      ],
+      "inertia_kg_m2": [
+        [
+          5.4377684239356246e-05,
+          1.465817488470961e-10,
+          -9.685227478445032e-11
+        ],
+        [
+          1.465817488470961e-10,
+          5.3854930212014976e-05,
+          3.955690086291001e-07
+        ],
+        [
+          -9.685227478445032e-11,
+          3.955690086291001e-07,
+          9.751036260532486e-05
+        ]
+      ],
+      "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+    },
+    "pipette": {
+      "mass_kg": 0.47014785497600003,
+      "com_m": [
+        0.02150021894544653,
+        0.0031328904464242796,
+        0.030424005128529774
+      ],
+      "inertia_kg_m2": [
+        [
+          0.0005104166295000172,
+          -9.239355080476247e-05,
+          -0.00023185640146533142
+        ],
+        [
+          -9.239355080476247e-05,
+          0.0013628635814762775,
+          -3.062040327896601e-05
+        ],
+        [
+          -0.00023185640146533142,
+          -3.062040327896601e-05,
+          0.0010797355902418264
+        ]
+      ],
+      "source": "Estimate 2026-11-30: Wingman tool side 156 g (TripleA datasheet); CAD uniform-volume COM/inertia. INTEGRA VIAFLO single-channel assumed, complete pipette 200 g guessed (not a published specification). PLA 1240 kg/m\u00b3, 20% infill, assumed 6 x 0.4 mm walls and 8 x 0.15 mm caps; 0.6 mm voxels, coupling-Z print axis. 12 g fasteners/liners allowance. No disposable tip or liquid. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+    }
+  }
+}

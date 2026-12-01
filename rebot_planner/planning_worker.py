@@ -7,7 +7,7 @@ import time
 
 
 def _serve(pipe):
-    from .model import RobotModel, configure_limits
+    from .model import RobotModel, configure_limits, tool_pose
     from .planning import plan_sequence
     from .jog import plan_jog, JogTransitionUnavailable, JogDirectionBlocked
 
@@ -21,13 +21,37 @@ def _serve(pipe):
             try:
                 payload = job["payload"]
                 configure_limits(job["joint_limits"])
-                key = json.dumps([payload.get("obstacles", []), job["joint_limits"], payload.get("tool", "gripper")], sort_keys=True, allow_nan=False)
+                key = json.dumps([payload.get("obstacles", []), job["joint_limits"], payload.get("tool", "gripper"), payload.get('tool_scene')], sort_keys=True, allow_nan=False)
                 if key not in models:
-                    models[key] = RobotModel(payload.get("obstacles", []), tool=payload.get("tool", "gripper"))
+                    models[key] = RobotModel(payload.get("obstacles", []), tool=payload.get("tool", "gripper"), tool_scene=payload.get('tool_scene'))
                     if len(models) > 3:
                         models.popitem(last=False)
                 models.move_to_end(key)
                 model = models[key]
+                query = payload.get('_query')
+                if query:
+                    # Rendering preserves saved dock evidence even outside the
+                    # active travel limits; motion/IK still enforce those limits.
+                    if query != 'tool-model':
+                        q = tool_pose(payload.get('q', payload.get('seed')), model.tool)
+                    if query == 'pose':
+                        answer = {'tcp': model.tcp(q), 'pose': model.tcp_pose(q, payload.get('tool_offset')), 'collision': model.collision(q)}
+                    elif query == 'ik':
+                        answer = {'q': model.ik(payload.get('target'), q)}
+                    elif query == 'ik-pose':
+                        answer = {'q': model.ik_pose(payload.get('target'), q, payload.get('tool_offset'))}
+                    elif query == 'tool-model':
+                        import xml.etree.ElementTree as ET
+                        from .model import robot_root, coupling_transform
+                        from .tool_loads import identity
+                        scene = model.tool_scene
+                        answer = {'tool_scene': scene, 'identity': identity(scene),
+                                  'dock_transform': coupling_transform(scene['dock']['q']).tolist(),
+                                  'urdf': ET.tostring(robot_root(model.tool, scene), encoding='unicode')}
+                    else:
+                        raise ValueError('Unknown geometry query')
+                    pipe.send({'id': job['id'], 'plan': answer})
+                    continue
                 # This check also belongs in the child: even one CAD call can
                 # hold the GIL longer than the hardware control deadline.
                 collision = None if payload.get('jog_stream') else model.collision(job["measured"])

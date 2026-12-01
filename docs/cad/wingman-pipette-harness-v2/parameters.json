@@ -1,0 +1,79 @@
+{
+  "units": "mm",
+  "section_step": 4,
+  "section_vertices": 48,
+  "hard_shell_clearance": 2.0,
+  "shell_wall": 6.0,
+  "nominal_liner_thickness": 2.0,
+  "split_gap": 3.0,
+  "minimum_split_gap": 1.0,
+  "ear_outer_y": 35.0,
+  "clamp_bolt_y": 28.0,
+  "clamp_bolt_clearance": 4.5,
+  "clamp_nut_across_flats": 7.3,
+  "flange_diameter": 70.0,
+  "flange_bottom_z": 36.0,
+  "flange_thickness": 12.0,
+  "mount_bolt_circle": 50.0,
+  "mount_bolt_clearance": 6.6,
+  "pilot_diameter": 31.2,
+  "pilot_height": 2.5,
+  "index_hole_diameter": 6.2,
+  "index_hole_depth": 5.0,
+  "wingman_source_center": [
+    -7.043051796859,
+    -6.923215189213,
+    -4.471143722534
+  ],
+  "wingman_rotation_deg": 0.0,
+  "notes": "Fits supplied STL at original scale. X=source Z-39; Y=source X-1 (front); Z=source Y-0.7 (toward robot). User confirmed short tapered lower section is fixed housing; support extends toward nozzle to source Z=5. Open front ejector corridor retained.",
+  "side_support_wall": 6.0,
+  "front_keepout_min_y": 8.0,
+  "front_keepout_half_z": 28.0,
+  "source_mesh": "fidelity_pipet_export.stl",
+  "source_units_assumed": "mm; no scaling applied",
+  "source_axis_origin_z": 39.0,
+  "source_front_origin_x": 1.0,
+  "source_side_origin_y": 0.7,
+  "bands_source_z": [
+    [
+      27,
+      37
+    ],
+    [
+      41,
+      51
+    ]
+  ],
+  "support_source_z": [
+    5,
+    90
+  ],
+  "front_keepout_source_z": 55,
+  "mount_counterbore_depth": 2.0,
+  "mount_counterbore_diameter": 12.8,
+  "support_front_limit_y": 5.0,
+  "pedestal_sections": [
+    [
+      18,
+      40,
+      28,
+      3
+    ],
+    [
+      27,
+      46,
+      36,
+      4
+    ],
+    [
+      37,
+      56,
+      46,
+      5
+    ]
+  ],
+  "gusset_thickness": 8.0,
+  "lower_section_fixed_housing_confirmed_by_user": true,
+  "taper_extra_clearance": 0.7
+}

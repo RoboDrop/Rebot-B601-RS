@@ -1,0 +1,52 @@
+{
+  "units": "mm",
+  "sources": {
+    "upper": {
+      "path": "docs/cad/wingman-pipette-harness-v2/references/fidelity_pipet_export.stl",
+      "sha256": "01b9d9359fca95e901dfe0110fdba542df2ba422ac36b6d4bf7ac43449dcbf45"
+    },
+    "lower_reference": {
+      "path": "docs/cad/pipette-completed-v1/references/best_estimate_pipette_v2_symmetric_mm.stl",
+      "sha256": "6b87d285c21dd9e8fa54a880a6bc0105b09aab73a4e69a5be1075aaa8d7be7da"
+    }
+  },
+  "reference_to_fidelity_mm": [
+    [
+      0.05198165860652089,
+      0.9986429647380869,
+      0.003183731717009939,
+      0.8434905994539605
+    ],
+    [
+      -0.9985595000134081,
+      0.051934334389736866,
+      0.013481462994361823,
+      -1.1459852770337826
+    ],
+    [
+      0.01329782318609806,
+      -0.0038799343584037687,
+      0.9999040524009706,
+      -92.04459461174936
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "keep_reference_below_fidelity_z_mm": 40.0,
+  "registration_method": "Rigid trimmed ICP on overlapping upper body, retaining 85% of nearest-surface samples, then XY registration to area centroids of neck cross sections at fidelity Z=20..40 mm (11 sections). No scaling, mirroring or deformation.",
+  "neck_centroid_refinement_mm": [
+    0.7290621585557243,
+    0.16542408867511502,
+    0.0
+  ],
+  "composition": "Boolean union of unchanged fidelity solid with the registered reference cropped below Z=40 mm. The overlap is internal; no invented connecting surface or duplicate shell.",
+  "limitations": [
+    "Registration reconciles estimated CAD surfaces, not physical metrology.",
+    "Use only the lower reference region; the fidelity head, controls and upper grip remain authoritative.",
+    "The bare nozzle is modeled; no disposable tip, physical TCP calibration or mass properties are inferred."
+  ]
+}

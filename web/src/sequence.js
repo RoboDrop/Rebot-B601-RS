@@ -1,0 +1,41 @@
+// Editable sequence structure. Loops contain ordinary steps, not other loops.
+export const MAX_SEQUENCE_STEPS = 60;
+export const MAX_LOOP_COUNT = 20;
+export function sequenceEntries(steps) {
+  return steps.flatMap((step, index) => [
+    { step, parentId: null, index, number: String(index + 1), path: [index] },
+    ...(step.kind === 'loop' ? step.steps.map((child, childIndex) => ({
+      step: child, parentId: step.id, index: childIndex,
+      number: `${index + 1}.${childIndex + 1}`, path: [index, childIndex],
+    })) : []),
+  ]);
+}
+export const sequenceSize = steps => sequenceEntries(steps).length;
+export const executedStepCount = steps => steps.reduce((n, s) => n + (s.kind === 'loop' ? s.count * s.steps.length : 1), 0);
+export function sequenceProblem(steps, tool) {
+  const entries = sequenceEntries(steps);
+  if (entries.some(({step}) => step.kind === 'linear_xy')) return 'Remove legacy Linear XY steps to plan.';
+  if (tool === 'wingman' && entries.some(({step}) => step.kind === 'gripper')) return 'Gripper actions require J7. Remove those steps before planning with Wingman.';
+  if (steps.some(s => s.kind === 'loop' && !s.steps.length)) return 'Drag at least one step into each repeat block.';
+  if (executedStepCount(steps) > MAX_SEQUENCE_STEPS) return 'Repeats exceed 60 executed steps. Reduce the repeat count or remove steps.';
+  return '';
+}
+export function updateSequenceStep(steps, id, update) {
+  return steps.map(s => s.id === id ? update(s) : s.kind === 'loop' ? { ...s, steps: s.steps.map(c => c.id === id ? update(c) : c) } : s);
+}
+export function removeSequenceStep(steps, id) {
+  return steps.filter(s => s.id !== id).map(s => s.kind === 'loop' ? { ...s, steps: s.steps.filter(c => c.id !== id) } : s);
+}
+// Destination is an insertion slot in the original list, before removal.
+export function moveSequenceStep(steps, id, parentId, slot) {
+  const source = sequenceEntries(steps).find(entry => entry.step.id === id);
+  const parent = parentId === null ? null : steps.find(s => s.id === parentId && s.kind === 'loop');
+  if (!source || (parentId !== null && !parent) || (parent && source.step.kind === 'loop')) return steps;
+  const list = parent ? parent.steps : steps;
+  if (!Number.isInteger(slot) || slot < 0 || slot > list.length) return steps;
+  const index = slot - (source.parentId === parentId && source.index < slot ? 1 : 0);
+  if (source.parentId === parentId && source.index === index) return steps;
+  const next = removeSequenceStep(steps, id);
+  const insert = items => [...items.slice(0, index), source.step, ...items.slice(index)];
+  return parentId === null ? insert(next) : next.map(s => s.id === parentId ? { ...s, steps: insert(s.steps) } : s);
+}

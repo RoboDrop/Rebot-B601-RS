@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "source": "User Motion Studio project exported 2026-11-30; docked pose also present in the six-step sequence",
+  "source_sha256": "f497171b4d1f12b287cc6381f0c441f245ff2801e79a9ba46feb43d94964877f",
+  "name": "docked",
+  "q": [
+    0.806471771094948,
+    1.3991617825231515,
+    0.8911420107033337,
+    -0.9740311504865531,
+    0.020019948773551732,
+    -1.808884795755148,
+    0
+  ],
+  "coordinates": "Stored model radians; not Home-relative display or raw encoder angles",
+  "physical_registration_verified": false,
+  "note": "Saved pose establishes a nominal coupling frame. It does not measure the holder mount, verify coupling, or qualify the pipette assembly."
+}

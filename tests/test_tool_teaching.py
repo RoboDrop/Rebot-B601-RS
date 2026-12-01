@@ -1,0 +1,389 @@
+"""Tool snapshot, isolated load calculation and fake-motor integration checks."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import numpy as np
+
+from rebot_planner.model import ROOT, RobotModel
+from rebot_planner.gravity import GravityModel
+from rebot_planner.hardware import Hardware
+from rebot_planner.collision_monitor import CollisionMonitor
+from rebot_planner.server import Application
+from rebot_planner.planning import plan_sequence
+from rebot_planner.tool_loads import tool_context, installed_tool, same_installed_tool, load_properties, identity
+from tests.test_removable_tools import scene, DOCK
+from tests.test_gravity_support import Controller
+from tests.test_hardware import ClearMonitor
+
+ESTIMATES = json.loads((ROOT/'public/robot/tools/wingman/attachments/load_estimates.json').read_text())['loads']
+PROFILE = json.loads((ROOT/'config/gravity.wingman.json').read_text())
+
+
+def estimated_scene(configuration):
+    result = scene(configuration)
+    result['loads'] = deepcopy(ESTIMATES)
+    return result
+
+
+class ToolTeachingTests(unittest.TestCase):
+    def make(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        config = json.loads((ROOT/'config/hardware.example.json').read_text())
+        config.update(tool='wingman', calibration_verified=True, profile_verified=True)
+        path = Path(temp.name)/'hardware.json'
+        path.write_text(json.dumps(config))
+        hw = Hardware(path, True, Controller, gravity_profile_path='auto')
+        self.addCleanup(hw.shutdown)
+        return hw
+
+    def test_pose_selected_start_load_needs_no_settings_confirmation(self):
+        hw = self.make(); hw.connect(); app = Application(hw)
+        self.addCleanup(app.held_planner.close)
+        selected = estimated_scene('adapter')
+        q = list(DOCK); q[0] -= .8
+        for motor, value in zip(hw.motors, hw.to_motor(q)): motor.pos = value
+        result = app.post('/api/plan', {'tool': 'wingman', 'tool_scene': selected,
+            'start_source': 'live', 'start': DOCK, 'speed': .05, 'steps': [
+                {'kind': 'move', 'q': q, 'tool_context': tool_context('wingman', selected)}]})
+        self.assertFalse(result['simulation_only'])
+        self.assertEqual(result['tool_changes'], [])
+        self.assertIsNone(hw.tool_scene, 'Planning must not mutate active support')
+        hw._check_plan_tool(result)
+        self.assertFalse(any(c[0] in ('enable', 'command') for c in hw.controller.calls))
+
+    def test_live_transfer_switches_worker_and_trace_or_holds_on_missing_result(self):
+        for failure in (False, True):
+            with self.subTest(missing_result=failure):
+                hw = self.make(); hw.connect()
+                for motor, value in zip(hw.motors, hw.to_motor(DOCK)): motor.pos = value
+                hw.read()
+                empty = {**estimated_scene('adapter'), 'attachment': 'docked'}
+                loaded = estimated_scene('adapter')
+                selected = []
+                class Monitor(ClearMonitor):
+                    def __init__(self, *args, **kwargs):
+                        super().__init__(*args, **kwargs)
+                        self.latest = {'q': DOCK}; self.index = 0
+                        self.scenes = kwargs['tool_scenes']
+                    def select_scene(self, index):
+                        self.index = index; self.latest = None; selected.append(self.scenes[index])
+                    def check(self, q):
+                        if not failure or self.index == 0: self.latest = {'q': list(q)}
+                    def gravity_effort(self, q):
+                        return np.full(6, .2 * self.index)
+                clock = SimpleNamespace(now=100.)
+                clock.monotonic = lambda: clock.now
+                def wait(abort, deadline):
+                    clock.now = max(clock.now, deadline); hw.last_heartbeat = clock.now
+                    if clock.now >= 104.: hw.release()
+                plan = hw.bind_tool_plan({'id': 'transfer-test', 'tool': 'wingman', 'pose_tools': True,
+                    'tool_scene': empty, 'start': DOCK, 'duration': 1.5, 'interpolation': 'septic',
+                    'obstacles': [], 'segments': [], 'pieces': [{'start': 0., 'end': 1.5, 'q0': DOCK, 'q1': DOCK}],
+                    'tool_changes': [{'start': .2, 'end': 1.2, 'q': DOCK, 'tool_scene': loaded}]})
+                with patch('rebot_planner.hardware.CollisionMonitor', Monitor), \
+                     patch('rebot_planner.hardware.time', clock), \
+                     patch('rebot_planner.hardware.wait_control_deadline', wait):
+                    hw.execute(plan); hw.worker.join(4)
+                    self.assertFalse(hw.worker.is_alive())
+                self.assertEqual(selected, [loaded])
+                self.assertEqual(hw.trace.metadata['plan']['tool_changes'], plan['tool_changes'])
+                self.assertEqual(hw.status()['tool_context'], tool_context('wingman', loaded))
+                commands = [c for c in hw.controller.calls if c[0] == 'command']
+                self.assertEqual({c[1] for c in commands}, set(range(6)))
+                if failure:
+                    self.assertIn('model feedback missing', hw.trace.metadata['support_pause']['reason'])
+                    self.assertFalse(any(abs(c[-1]) > 1e-9 for c in commands), 'Keep the last valid feedforward on failure')
+                else:
+                    self.assertTrue(any(abs(c[-1]) > .1 for c in commands))
+
+    def test_bare_wrist_matches_docked_scenes_without_rewriting_snapshots(self):
+        bare = tool_context('wingman')
+        for configuration in ('adapter', 'pipette'):
+            saved = tool_context('wingman', {**estimated_scene(configuration), 'attachment': 'docked'})
+            original = deepcopy(saved)
+            self.assertTrue(same_installed_tool(saved, bare))
+            self.assertNotEqual(identity(saved['tool_scene']), identity(None))
+            self.assertEqual(saved, original)
+        self.assertFalse(same_installed_tool(bare, tool_context('gripper')))
+
+    def test_installed_load_ignores_dock_but_rejects_mass_com_inertia_tip_and_provenance_changes(self):
+        saved = tool_context('wingman', estimated_scene('adapter'))
+        changed = deepcopy(saved)
+        changed['tool_scene']['dock']['name'] = 'New holder location'
+        changed['tool_scene']['dock']['q'][0] += .2
+        changed['tool_scene']['effort_envelope'] = {'limit_nm': [10]*6, 'source': 'Test planning constraint'}
+        self.assertTrue(same_installed_tool(saved, changed))
+        self.assertNotEqual(identity(saved['tool_scene']), identity(changed['tool_scene']))
+        for field in ('mass_kg', 'com_m', 'inertia_kg_m2', 'source', 'tcp_m', 'configuration', 'attachment'):
+            with self.subTest(field=field):
+                different = deepcopy(changed)
+                s = different['tool_scene']; load = s['loads']['adapter']
+                if field == 'mass_kg': load[field] += .01
+                elif field == 'com_m': load[field][0] += .001
+                elif field == 'inertia_kg_m2': load[field] = (np.array(load[field])*1.1).tolist()
+                elif field == 'source': load[field] += ' revised'
+                elif field == 'tcp_m': s[field][0] += .001
+                elif field == 'configuration': s[field] = 'pipette'; s['loads']['pipette'] = deepcopy(load)
+                else: s[field] = 'docked'
+                self.assertFalse(same_installed_tool(saved, different))
+
+    def test_connected_bare_pose_query_keeps_holder_collision_checks(self):
+        hw = self.make(); hw.connect(); app = Application(hw)
+        self.addCleanup(app.held_planner.close)
+        selected = {**estimated_scene('adapter'), 'attachment': 'docked'}
+        before = deepcopy(selected)
+        result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': selected, 'q': DOCK, 'obstacles': []})
+        self.assertIsNone(result['collision'], 'Mating contact at the dock is allowed')
+        # Move J3 into the holder: arm contact remains blocking even though the
+        # robot-side and tool-side mating meshes may contact the holder.
+        blocked = list(DOCK); blocked[2] -= .15
+        result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': selected, 'q': blocked, 'obstacles': []})
+        self.assertIn('link4 / tool_holder', result['collision'])
+        self.assertEqual(selected, before)
+        self.assertIsNone(hw.tool_scene)
+        result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': estimated_scene('adapter'), 'q': DOCK})
+        self.assertIn('collision', result)
+        self.assertFalse(any(c[0] in ('enable', 'command') for c in hw.controller.calls))
+
+    def test_matching_bare_scene_live_plan_retains_geometry_and_installation_generation(self):
+        hw = self.make(); hw.connect(); app = Application(hw)
+        self.addCleanup(app.held_planner.close)
+        selected = {**estimated_scene('adapter'), 'attachment': 'docked'}
+        q = np.array(DOCK); q[0] -= .8
+        for motor, value in zip(hw.motors, hw.to_motor(q)): motor.pos = value
+        step = {'kind': 'move', 'name': 'Bare Home', 'q': q.tolist(), 'tool_context': tool_context('wingman')}
+        before = deepcopy(step)
+        plan = app.post('/api/plan', {'tool': 'wingman', 'tool_scene': selected,
+            'start_source': 'live', 'start': DOCK, 'speed': .05, 'obstacles': [], 'steps': [step]})
+        self.assertFalse(plan['simulation_only'])
+        self.assertEqual(plan['tool_scene'], selected)
+        self.assertEqual(plan['tool_context'], tool_context('wingman', selected))
+        hw._check_plan_tool(plan)
+        self.assertEqual(step, before)
+        self.assertIsNone(hw.tool_scene)
+        hw.disconnect(); hw.set_tool_scene(None)
+        with self.assertRaisesRegex(ValueError, 'changed since planning'): hw._check_plan_tool(plan)
+
+    def test_geometry_cache_still_requires_the_complete_scene(self):
+        selected = estimated_scene('adapter')
+        moved = deepcopy(selected); moved['dock']['q'][0] += .2
+        model = SimpleNamespace(tool='wingman', tool_scene=moved)
+        with self.assertRaisesRegex(ValueError, 'geometry attachment models differ'):
+            plan_sequence({'tool':'wingman', 'tool_scene':selected, 'start':DOCK,
+                'steps':[{'kind':'move', 'q':DOCK, 'tool_context':tool_context('wingman', moved)}]}, model)
+
+    def test_controller_home_checks_the_requested_dock_and_passes_it_to_live_monitor(self):
+        hw = self.make(); app = Application(hw)
+        self.addCleanup(app.held_planner.close)
+        selected = {**estimated_scene('adapter'), 'attachment': 'docked'}
+        context = tool_context('wingman', selected)
+        q = list(DOCK); q[0] -= .8
+        state = {'hold_target':q, 'measured':q, 'jog_generation':1, 'hold_generation':2}
+        hw.jog_session = True; hw.jog_generation = 1
+        request = {'lease':'test-lease', 'tool':'wingman', 'target':q, 'speed':.05, 'ramp':1., 'tool_context':context}
+        with patch.object(hw, 'home_state', return_value=state), patch.object(hw, 'held_state', return_value=state):
+            plan = app.post('/api/jog/home/plan', request)
+            self.assertEqual(plan['tool_scene'], context['tool_scene'])
+            self.assertFalse(plan['simulation_only'])
+            with patch('rebot_planner.hardware.CollisionMonitor', wraps=ClearMonitor) as monitor:
+                hw.last_heartbeat = time.monotonic()
+                hw.continue_plan(plan, 'test-lease')
+                self.assertEqual(monitor.call_args.kwargs['tool_scene'], context['tool_scene'])
+                hw.home_monitor.close(); hw.home_monitor = None
+            with self.assertRaisesRegex(ValueError, 'installed tool/load'):
+                app.post('/api/jog/home/plan', {**request, 'tool_context':tool_context('wingman', estimated_scene('adapter'))})
+            blocked = list(DOCK); blocked[2] -= .15
+            with self.assertRaisesRegex(ValueError, 'colli'):
+                app.post('/api/jog/home/plan', {**request, 'target':blocked})
+
+    def test_teaching_uses_requested_scene_and_binding_preserves_plan_geometry(self):
+        for configuration in (None, 'adapter'):
+            hw = self.make()
+            if configuration: hw.set_tool_scene(estimated_scene(configuration))
+            hw.connect()
+            selected = estimated_scene(configuration or 'pipette')
+            if configuration is None: selected['attachment'] = 'docked'
+            selected['dock']['q'][0] += .2
+            context = tool_context('wingman', selected)
+            original = deepcopy(context)
+            with patch.object(hw, 'execute', side_effect=lambda plan: plan):
+                plan = hw.teach([], context)
+            self.assertEqual(plan['tool_scene'], context['tool_scene'])
+            self.assertEqual(plan['tool_context'], context)
+            self.assertEqual(context, original)
+            hw._check_plan_tool(plan)
+            self.assertTrue(plan['pose_tools'])  # Planning/teaching preparation alone does not change the live load.
+            self.assertFalse(any(c[0] in ('enable', 'command') for c in hw.controller.calls))
+
+    def test_estimates_are_physical_and_gravity_matches_energy_gradient(self):
+        efforts = []
+        for config in ('adapter', 'pipette'):
+            load_properties(ESTIMATES[config])
+            model = GravityModel(RobotModel(tool='wingman', tool_scene=estimated_scene(config)), PROFILE)
+            q = np.array(DOCK); q[0] -= .8
+            effort, _ = model.evaluate(q)
+            gradient = []
+            for j in range(6):
+                delta = np.zeros(7); delta[j] = 1e-6
+                gradient.append((model.evaluate(q+delta)[1]-model.evaluate(q-delta)[1])/2e-6)
+            np.testing.assert_allclose(effort, gradient, atol=1e-7)
+            efforts.append(effort)
+        self.assertGreater(np.linalg.norm(np.array(efforts[1])-efforts[0]), .3)
+        self.assertAlmostEqual(ESTIMATES['adapter']['mass_kg'], .156)
+        self.assertGreater(ESTIMATES['pipette']['mass_kg'], .356)
+
+    def test_isolated_monitor_uses_the_selected_load(self):
+        q = list(DOCK); q[0] -= .8
+        for config in ('adapter', 'pipette'):
+            selected = estimated_scene(config)
+            expected = GravityModel(RobotModel(tool='wingman', tool_scene=selected), PROFILE).evaluate(q)[0]
+            monitor = CollisionMonitor([], lambda: None, tool='wingman', gravity_profile=PROFILE, tool_scene=selected)
+            try:
+                monitor.initial(q, lambda: None)
+                np.testing.assert_allclose(monitor.gravity_effort(q), expected, atol=1e-12)
+            finally:
+                monitor.close()
+
+    def test_isolated_monitor_discards_previous_load_result_when_switching(self):
+        q = list(DOCK); q[0] -= .8
+        scenes = [estimated_scene('adapter'), estimated_scene('pipette')]
+        expected = GravityModel(RobotModel(tool='wingman', tool_scene=scenes[1]), PROFILE).evaluate(q)[0]
+        monitor = CollisionMonitor([], lambda: None, tool='wingman', gravity_profile=PROFILE, tool_scenes=scenes)
+        try:
+            monitor.initial(q, lambda: None)
+            original = monitor.gravity_effort(q).copy()
+            monitor.select_scene(1)
+            with self.assertRaisesRegex(RuntimeError, 'stale or missing'):
+                monitor.gravity_effort(q)
+            monitor.initial(q, lambda: None)
+            np.testing.assert_allclose(monitor.gravity_effort(q), expected, atol=1e-12)
+            self.assertGreater(np.max(abs(expected-original)), .1)
+        finally:
+            monitor.close()
+
+    def test_installation_and_load_revisions_reject_old_or_missing_context_before_commands(self):
+        hw = self.make()
+        hw.set_tool_scene(estimated_scene('adapter'))
+        plan = hw.bind_tool_plan({'tool': 'wingman', 'tool_scene': deepcopy(hw.tool_scene)})
+        hw._check_plan_tool(plan)
+        with self.assertRaisesRegex(ValueError, 'installed tool/load'):
+            hw._check_plan_tool({'tool': 'wingman'})
+        hw.set_tool_scene(estimated_scene('pipette'))
+        with self.assertRaisesRegex(ValueError, 'installed tool/load'):
+            hw._check_plan_tool(plan)
+        hw.set_tool_scene(estimated_scene('adapter'))
+        with self.assertRaisesRegex(ValueError, 'changed since planning'):
+            hw._check_plan_tool(plan)
+        hw.connect()
+        before = list(hw.controller.calls)
+        with self.assertRaisesRegex(ValueError, 'Disconnect'):
+            hw.set_tool_scene(estimated_scene('pipette'))
+        with patch.object(hw, 'execute', side_effect=lambda plan: plan):
+            taught = hw.teach([], tool_context('wingman', estimated_scene('pipette')))
+        self.assertEqual(taught['tool_scene']['configuration'], 'pipette')
+        self.assertEqual(before, hw.controller.calls)
+        self.assertEqual(len(hw.motors), 6)
+
+    def test_pose_snapshots_are_independent_and_mixed_or_legacy_loads_are_rejected(self):
+        selected = estimated_scene('adapter')
+        saved = tool_context('wingman', selected)
+        step = {'kind': 'move', 'name': 'Bench', 'tool_context': saved}
+        self.assertTrue(same_installed_tool(step['tool_context'], saved))
+        selected['loads']['pipette']['mass_kg'] += .1  # Unused catalogue entry is not the carried model.
+        self.assertEqual(tool_context('wingman', selected), saved)
+        selected['loads']['adapter']['mass_kg'] += .1
+        self.assertEqual(saved['tool_scene']['loads']['adapter']['mass_kg'], .156)
+        self.assertFalse(same_installed_tool(step['tool_context'], tool_context('wingman', selected)))
+
+    def test_install_api_invalidates_server_plans_without_motor_actions(self):
+        hw = self.make(); app = Application(hw)
+        self.addCleanup(app.held_planner.close)
+        app.plans['old'] = {'id': 'old'}
+        result = app.post('/api/tool-scene/install', {'tool': 'wingman', 'tool_scene': estimated_scene('pipette'),
+            'confirm': 'CONFIRM INSTALLED ASSEMBLY'})
+        self.assertFalse(app.plans)
+        self.assertIsNone(hw.controller)
+        self.assertEqual(result['tool_context']['tool_scene']['configuration'], 'pipette')
+        self.assertFalse(result['gravity']['active'])
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            hw.set_tool_scene({**estimated_scene('pipette'), 'loads': {}})
+
+    def test_live_plans_use_fresh_start_and_bind_loads_after_isolated_dynamics(self):
+        for configuration in ('adapter', 'pipette'):
+            hw = self.make(); hw.set_tool_scene(estimated_scene(configuration)); hw.connect()
+            q = np.array(DOCK); q[0] -= .8
+            for motor, value in zip(hw.motors, hw.to_motor(q)):
+                motor.pos = value
+            app = Application(hw)
+            self.addCleanup(app.held_planner.close)
+            selected = deepcopy(hw.tool_scene)
+            context = tool_context('wingman', selected)
+            selected['dock']['name'] = 'Updated holder'
+            selected['dock']['q'][0] += .02
+            payload = {'tool': 'wingman', 'tool_scene': selected, 'start_source': 'live',
+                'start': DOCK, 'speed': .05, 'obstacles': [],
+                'steps': [{'kind': 'move', 'name': 'Taught', 'q': q.tolist(), 'tool_context': context}]}
+            result = app.post('/api/plan', payload)
+            self.assertFalse(result['simulation_only'])
+            self.assertTrue(result['load_analysis']['ready'])
+            np.testing.assert_allclose(result['start'], q, atol=1e-12)
+            self.assertEqual(result['tool_generation'], hw.tool_generation)
+            self.assertEqual(result['tool_scene'], selected)
+            self.assertEqual(result['tool_context'], tool_context('wingman', selected))
+            self.assertIs(app.plans[result['id']], result)
+            hw._check_plan_tool(result)
+            wrong = {**payload, 'tool_scene': estimated_scene('pipette' if configuration == 'adapter' else 'adapter')}
+            with self.assertRaisesRegex(ValueError, 'Return the carried tool'):
+                app.post('/api/plan', wrong)
+            missing = {**payload, 'tool_scene': None}
+            with self.assertRaisesRegex(ValueError, 'saved docking pose'):
+                app.post('/api/plan', missing)
+            self.assertFalse(any(c[0] in ('enable', 'command') for c in hw.controller.calls))
+
+    def test_teaching_and_playback_pass_load_to_worker_and_trace_with_only_six_motors(self):
+        for configuration in ('adapter', 'pipette'):
+            for teaching in (True, False):
+                with self.subTest(configuration=configuration, teaching=teaching):
+                    hw = self.make(); hw.set_tool_scene(estimated_scene(configuration)); hw.connect()
+                    selected = deepcopy(hw.tool_scene)
+                    selected['dock']['q'][0] += .02
+                    expected = GravityModel(RobotModel(tool='wingman', tool_scene=selected), PROFILE).evaluate(hw.measured)[0]
+                    seen = []
+                    class Monitor(ClearMonitor):
+                        def __init__(self, *args, **kwargs):
+                            super().__init__(*args, **kwargs)
+                            seen.append(kwargs['tool_scene'])
+                        def gravity_effort(self, q):
+                            return np.array(expected)
+                    clock = SimpleNamespace(now=100.)
+                    clock.monotonic = lambda: clock.now
+                    def wait(abort, deadline):
+                        clock.now = max(clock.now, deadline)
+                        hw.last_heartbeat = clock.now
+                        if clock.now >= 102.: hw.release()
+                    with patch('rebot_planner.hardware.CollisionMonitor', Monitor), \
+                         patch('rebot_planner.hardware.time', clock), \
+                         patch('rebot_planner.hardware.wait_control_deadline', wait):
+                        if teaching:
+                            hw.teach([], tool_context('wingman', selected))
+                        else:
+                            q = list(hw.actual)
+                            plan = hw.bind_tool_plan({'id': 'loaded', 'tool': 'wingman', 'tool_scene': selected,
+                                'start': q, 'duration': .5, 'interpolation': 'septic', 'obstacles': [], 'segments': [],
+                                'pieces': [{'start': 0., 'end': .5, 'q0': q, 'q1': q}]})
+                            hw.execute(plan)
+                        hw.worker.join(4)
+                        self.assertFalse(hw.worker.is_alive())
+                    self.assertEqual(seen, [tool_context('wingman', selected)['tool_scene'] if teaching else selected])
+                    self.assertEqual(hw.trace.metadata['plan']['tool_context'], tool_context('wingman', selected))
+                    commands = [c for c in hw.controller.calls if c[0] == 'command']
+                    self.assertTrue(commands, hw.error)
+                    self.assertEqual({c[1] for c in commands}, set(range(6)))
+                    last = {c[1]: c[-1] for c in commands}
+                    np.testing.assert_allclose([last[i] for i in range(6)], expected * np.array(hw.config['model_sign'][:6]), atol=1e-10)

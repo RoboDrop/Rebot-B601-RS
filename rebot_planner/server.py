@@ -14,6 +14,9 @@ from .planning_worker import PlanningWorker
 from .switch_controller import SwitchController
 from .jog import prepare_jog
 from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
+from .tool_loads import tool_scene, identity as tool_identity, tool_context, validate_context, same_installed_tool, require_carried_load
+from .model import coupling_transform
+import numpy as np
 
 
 class Application:
@@ -26,8 +29,8 @@ class Application:
         self.switch_controller = SwitchController()
 
     @lru_cache(maxsize=3)
-    def model(self, obstacles_json):
-        return RobotModel(json.loads(obstacles_json), tool=getattr(self.hardware, "tool", "gripper"))
+    def model(self, obstacles_json, scene_json='null'):
+        return RobotModel(json.loads(obstacles_json), tool=getattr(self.hardware, "tool", "gripper"), tool_scene=json.loads(scene_json))
 
     def retain_plan(self, plan):
         if len(self.plans) >= 8:
@@ -35,7 +38,60 @@ class Application:
         self.plans[plan["id"]] = plan
         return plan
 
+    def bind_tool_plan(self, plan):
+        """Bind a checked scene to its wrist load without replacing geometry."""
+        scene = plan.get('tool_scene')
+        context = tool_context(plan['tool'], scene)
+        if not plan.get('pose_tools') and not same_installed_tool(context, tool_context(self.hardware.tool, self.hardware.tool_scene)):
+            return
+        if scene is not None:
+            require_carried_load(scene)
+            if not plan.get('load_analysis', {}).get('ready'):
+                raise ValueError('Install the isolated physics environment before planning loaded playback')
+            profile = self.hardware.gravity_profile
+            if profile:
+                peaks = plan['load_analysis']['report']['sampled_peak_effort'][:6]
+                static = plan['load_analysis']['report']['sampled_peak_gravity_nm']
+                if np.any(np.abs(static) > profile['max_effort_nm']):
+                    raise ValueError('Static gravity exceeds the existing support envelope; slowing cannot resolve this load and pose')
+                if np.any(np.abs(peaks) > profile['max_effort_nm']):
+                    raise ValueError('Estimated trajectory effort exceeds the existing gravity support envelope. Reduce motion speed; static overload requires a lighter load or another pose.')
+        self.hardware.bind_tool_plan(plan)
+        plan['simulation_only'] = False
+
     def post(self, path, data):
+        if path in ('/api/tool-scene/model', '/api/tool-scene/transition'):
+            if path.endswith('/transition') and self.hardware.phase not in ('disconnected', 'ready'):
+                raise ValueError('Finish the active robot session before editing the tool model')
+            scene = tool_scene(data.get('tool_scene'), data.get('tool'))
+            if scene is None:
+                raise ValueError('Specify a removable-tool scene')
+            if path.endswith('/model'):
+                # A read-only rendering query, including while a retained run
+                # changes tools. Native geometry remains outside the CAN process.
+                return self.held_planner.plan({'_query': 'tool-model', 'tool': data['tool'],
+                    'tool_scene': scene, 'q': scene['dock']['q']}, scene['dock']['q'])
+            if path.endswith('/transition'):
+                if self.hardware.phase != 'disconnected':
+                    raise ValueError('Preview tool transfer requires a disconnected simulation session')
+                if data.get('confirm') != 'TRANSFER IN PREVIEW' or data.get('attachment') not in ('docked', 'attached'):
+                    raise ValueError('Explicit preview transfer confirmation required')
+                if not self.planning_lock.acquire(blocking=False):
+                    raise ValueError('Wait for planning before transferring the tool')
+                try:
+                    actual = coupling_transform(tool_pose(data.get('q'), 'wingman'))
+                    dock = coupling_transform(scene['dock']['q'])
+                    if not np.allclose(actual, dock, rtol=0, atol=1e-7):
+                        raise ValueError('Load the saved docking pose before transferring; the model must not jump')
+                    scene['attachment'] = data['attachment']
+                    self.plans.clear()
+                    self.model.cache_clear()
+                    self.held_planner.close()
+                finally:
+                    self.planning_lock.release()
+            return {'tool_scene': scene, 'identity': tool_identity(scene),
+                    'dock_transform': coupling_transform(scene['dock']['q']).tolist(),
+                    'urdf': ET.tostring(robot_root('wingman', scene), encoding='unicode')}
         if path == '/api/controller/connect':
             if data:
                 raise ValueError('Controller connect takes no options')
@@ -61,6 +117,21 @@ class Application:
             return self.jog_plan(data)
         if path == '/api/jog/home/plan':
             return self.jog_home_plan(data)
+        if path == '/api/tool-scene/install':
+            if set(data) != {'tool', 'tool_scene', 'confirm'} or data['confirm'] != 'CONFIRM INSTALLED ASSEMBLY':
+                raise ValueError('Confirm the assembly physically installed on the wrist')
+            if data['tool'] != self.hardware.tool:
+                raise ValueError('Select Wingman in Settings first')
+            if not self.planning_lock.acquire(blocking=False):
+                raise ValueError('Wait for planning before changing the installed assembly')
+            try:
+                state = self.hardware.set_tool_scene(data['tool_scene'])
+                self.plans.clear()
+                self.model.cache_clear()
+                self.held_planner.close()
+                return state
+            finally:
+                self.planning_lock.release()
         if path == "/api/tool":
             if set(data) != {"tool"}:
                 raise ValueError("Specify only the installed tool")
@@ -88,12 +159,14 @@ class Application:
                 raise ValueError('Explicitly confirm returning to hand guidance')
             return self.hardware.resume_teaching(data['lease'], data['hold_generation'])
         if path == '/api/teach':
-            if data.get('confirm') != 'TEACH ON REBOT' or set(data) != {'confirm', 'obstacles'}:
+            if data.get('confirm') != 'TEACH ON REBOT' or set(data) not in ({'confirm', 'obstacles'}, {'confirm', 'obstacles', 'tool_context'}):
                 raise ValueError('Explicitly confirm motor enable to start gravity teaching')
             if not self.planning_lock.acquire(blocking=False):
                 raise ValueError('Wait for planning to finish before teaching')
             try:
                 self.plans.clear()
+                if 'tool_context' in data:
+                    return self.hardware.teach(data['obstacles'], data['tool_context'])
                 return self.hardware.teach(data['obstacles'])
             finally:
                 self.planning_lock.release()
@@ -121,7 +194,10 @@ class Application:
             try:
                 self.plans.clear()
                 def check_pose(measured, bounded_q, obstacles):
-                    model = self.model(json.dumps(obstacles, sort_keys=True, allow_nan=False))
+                    args = [json.dumps(obstacles, sort_keys=True, allow_nan=False)]
+                    if getattr(self.hardware, 'tool_scene', None) is not None:
+                        args.append(json.dumps(self.hardware.tool_scene, sort_keys=True, allow_nan=False))
+                    model = self.model(*args)
                     for q in (measured, bounded_q):
                         collision = model.collision(q)
                         if collision:
@@ -199,6 +275,7 @@ class Application:
             if data.get("tool", tool) != tool:
                 raise ValueError("Project tool differs from the installed tool. Select the matching tool in Settings while disconnected.")
             data = {**data, "tool": tool}
+            scene = tool_scene(data.get('tool_scene'), tool)
             if held_planning:
                 # Branch before creating/accessing ANY parent-process geometry.
                 # Tesseract native calls can hold the GIL and starve CAN output.
@@ -219,9 +296,33 @@ class Application:
                 plan.update(start_source="held", hold_generation=generation,
                             measured_start=list(state["measured"]))
                 return self.retain_plan(plan)
-            model = self.model(
-                json.dumps(data.get("obstacles", []), sort_keys=True, allow_nan=False)
-            )
+            if scene:
+                payload = {**data, 'tool_scene': scene}
+                if path != '/api/plan':
+                    payload['_query'] = path.removeprefix('/api/')
+                    return self.held_planner.plan(payload, data.get('q', data.get('seed')))
+                source = data.get('start_source', 'editor')
+                if source not in ('editor', 'live'):
+                    raise ValueError('Unknown plan start source')
+                measured = data.get('start')
+                if source == 'live':
+                    state = self.hardware.read()
+                    if state.get('pose_warning'):
+                        raise ValueError(state['pose_warning'])
+                    if not state['calibrated'] or state['actual'] is None:
+                        raise ValueError('Verify the hardware profile before planning from the robot')
+                    if state['phase'] != 'ready' or any(state['motor_states']):
+                        raise ValueError('Stop the active robot run before planning a new sequence')
+                    payload['start'] = list(state['actual'])
+                    measured = state['measured']
+                plan = self.held_planner.plan(payload, measured)
+                plan['start_source'] = source
+                self.bind_tool_plan(plan)
+                return self.retain_plan(plan)
+            model_args = [json.dumps(data.get("obstacles", []), sort_keys=True, allow_nan=False)]
+            if scene is not None:
+                model_args.append(json.dumps(scene, sort_keys=True, allow_nan=False))
+            model = self.model(*model_args)
             if path == "/api/pose":
                 q = tool_pose(data.get("q"), tool)
                 return {"tcp": model.tcp(q), "pose": model.tcp_pose(q, data.get("tool_offset")), "collision": model.collision(q)}
@@ -256,15 +357,20 @@ class Application:
                 data = {**data, "start": list(state["actual"])}
             plan = plan_sequence(data, model)
             plan["start_source"] = source
+            if hasattr(self.hardware, "bind_tool_plan"):
+                self.bind_tool_plan(plan)
             return self.retain_plan(plan)
         finally:
             self.planning_lock.release()
 
     def jog_home_plan(self, data):
-        if set(data) != {'lease', 'tool', 'target', 'speed', 'ramp'}:
+        if set(data) not in ({'lease', 'tool', 'target', 'speed', 'ramp'},
+                             {'lease', 'tool', 'target', 'speed', 'ramp', 'tool_context'}):
             raise ValueError('Specify the Home target, tool, speed, ramps and jogging lease')
         if data['tool'] != self.hardware.tool:
             raise ValueError('Match the project and installed tool before returning Home')
+        context = validate_context(data.get('tool_context', tool_context(self.hardware.tool, self.hardware.tool_scene)))
+        self.hardware.check_tool_context(context)
         if not self.planning_lock.acquire(blocking=False):
             raise ValueError('Planner is busy; wait before returning Home')
         try:
@@ -279,19 +385,22 @@ class Application:
                     raise ValueError('Jogging changed during Home planning; try again')
 
             # Ordinary collision-checked planning, entirely in the isolated worker.
-            payload = {'tool': data['tool'], 'start': start,
-                       'steps': [{'kind': 'move', 'name': 'Return to Home', 'q': data['target']}],
+            payload = {'tool': data['tool'], 'start': start, 'tool_scene': context['tool_scene'],
+                       'steps': [{'kind': 'move', 'name': 'Return to Home', 'q': data['target'], 'tool_context': context}],
                        'speed': data['speed'], 'ramp': data['ramp'],
                        'obstacles': self.hardware.active_obstacles}
             plan = self.held_planner.plan(payload, state['measured'], timeout=45, check_state=check_state)
             check_state()
             plan.update(return_home=True, start_source='held', jog_generation=generation,
                         hold_generation=state['hold_generation'], measured_start=state['measured'])
+            self.bind_tool_plan(plan)
             return self.retain_plan(plan)
         finally:
             self.planning_lock.release()
 
     def jog_plan(self, data):
+        if getattr(self.hardware, 'tool_scene', None) is not None:
+            raise ValueError('Use tool-aware teaching or sequence playback with removable assemblies; controller jogging is unavailable')
         if set(data) != {'tool', 'obstacles'}:
             raise ValueError('Invalid controller jog options')
         if data['tool'] != self.hardware.tool:
