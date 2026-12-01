@@ -149,10 +149,12 @@ export function validateDocument(d) {
     if (s.kind === 'loop') return !inLoop && s.speed === undefined &&
       Number.isInteger(s.count) && s.count >= 2 && s.count <= MAX_LOOP_COUNT &&
       Array.isArray(s.steps) && s.steps.every(child => validStep(child, true));
-    return ["move", "wait", "gripper", "linear_xy"].includes(s.kind) &&
-        (s.speed === undefined || (["move", "linear_xy"].includes(s.kind) &&
+    return ["move", "wait", "gripper", "linear_xy", "delta_xyz"].includes(s.kind) &&
+        (s.speed === undefined || (["move", "linear_xy", "delta_xyz"].includes(s.kind) &&
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
-        (s.kind === "linear_xy" ? validXYDelta(s.delta_xy) : s.kind === "move" ? qOk(s.q) :
+        (s.kind === "delta_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
+          s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) :
+          s.kind === "linear_xy" ? validXYDelta(s.delta_xy) : s.kind === "move" ? qOk(s.q) :
           s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30 :
           Number.isFinite(s.opening) && s.opening >= 0 && s.opening <= 0.05);
   }

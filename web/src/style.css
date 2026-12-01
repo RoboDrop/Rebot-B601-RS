@@ -1419,6 +1419,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .panel .step-index { font: 12px var(--mono); color: #d1dda9; }
 .sequence-list .step-tool { margin-left: 38px; }
 .sequence-list .step-timing { margin-bottom: 0; }
+.sequence-joints { margin: 8px 0; font-size: 12px; }
+.sequence-joint-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.sequence-joint-values label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sequence-joint-values .number-control { width: 100%; }
+.sequence-joint-values .number-control input { min-width: 0; width: 100%; }
 .sequence-value { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 8px 0 2px 38px; }
 .panel .sequence-value input { width: 64px; padding: 4px 6px; font-size: 12px; }
 .sequence-slot { position: relative; flex: none; height: 8px; transition: height 180ms ease; }

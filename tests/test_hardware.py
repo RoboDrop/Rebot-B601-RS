@@ -208,7 +208,7 @@ class HardwareTests(unittest.TestCase):
                     delayed.append(True)
                     clock.now += 2.5/hz
                 original(*args)
-            def wait(abort, deadline):
+            def wait(abort, deadline, **kwargs):
                 clock.now = max(clock.now, deadline)
                 if clock.now >= 101.2:
                     abort.set()

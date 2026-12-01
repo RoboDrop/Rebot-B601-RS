@@ -73,7 +73,7 @@ class GravitySupportTests(unittest.TestCase):
         clock.monotonic = lambda: clock.now
         observations = []
         injected = False
-        def wait(abort, deadline):
+        def wait(abort, deadline, **kwargs):
             nonlocal injected
             clock.now = max(clock.now, deadline)
             if scenario != 'heartbeat': hw.last_heartbeat = clock.now
@@ -185,7 +185,7 @@ class GravitySupportTests(unittest.TestCase):
         clock.monotonic = lambda: clock.now
         stage, resumes, captures, moved_at = 'guide', [], [], 0.
         initial = list(hw.measured)
-        def wait(abort, deadline):
+        def wait(abort, deadline, **kwargs):
             nonlocal stage, moved_at
             clock.now = max(clock.now, deadline)
             hw.last_heartbeat = clock.now
@@ -249,7 +249,7 @@ class GravitySupportTests(unittest.TestCase):
                 clock = SimpleNamespace(now=100.)
                 clock.monotonic = lambda: clock.now
                 stage = 'guide'
-                def wait(abort, deadline):
+                def wait(abort, deadline, **kwargs):
                     nonlocal stage
                     clock.now = max(clock.now, deadline)
                     hw.last_heartbeat = clock.now

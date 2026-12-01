@@ -65,7 +65,7 @@ class TimingOverrunTests(unittest.TestCase):
                 inject()
         motor.send_mit = delayed_send
 
-        def wait(abort, deadline):
+        def wait(abort, deadline, **kwargs):
             nonlocal repeated
             clock.now = max(clock.now, deadline)
             hw.last_heartbeat = clock.now

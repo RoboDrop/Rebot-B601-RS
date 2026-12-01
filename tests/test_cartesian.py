@@ -99,7 +99,8 @@ class CartesianTests(unittest.TestCase):
 
         start = [0, *START[1:]]
         target = {"xyz": [0.004, 0, 0], "quaternion": [0, 0, 0, 1]}
-        for step in ({"kind": "cartesian", "target": target}, {"kind": "linear_xy", "delta_xy": [.004, 0]}):
+        for step in ({"kind": "cartesian", "target": target}, {"kind": "linear_xy", "delta_xy": [.004, 0]},
+                     {"kind": "delta_xyz", "delta_xyz": [.004, 0, 0]}):
             for failure in ("position", "angle", "collision"):
                 with self.subTest(kind=step["kind"], failure=failure):
                     model = NonlinearPath(failure)
@@ -151,6 +152,21 @@ class CartesianTests(unittest.TestCase):
             with patch.object(self.model, "ik_pose", side_effect=ValueError("unreachable")):
                 with self.assertRaisesRegex(ValueError, "Cartesian waypoint.*unreachable"):
                     plan_sequence({"start": START, "steps": [{"kind": "linear_xy", "delta_xy": [.02, .01]}]}, self.model)
+
+    def test_delta_xyz_moves_the_offset_tool_tip_in_three_base_axes(self):
+        delta = np.array([-.005, .003, .004])
+        initial = self.model.tcp_pose(START, TOOL_OFFSET)
+        plan = plan_sequence({'start': START, 'tool_offset': TOOL_OFFSET, 'speed': 5,
+            'steps': [{'kind': 'delta_xyz', 'delta_xyz': delta.tolist()}]}, self.model)
+        rotation = Rotation.from_quat(initial['quaternion'])
+        for fraction in np.linspace(0, 1, 23):
+            q = sample_plan(plan, plan['duration'] * fraction)
+            pose = self.model.tcp_pose(q, TOOL_OFFSET)
+            np.testing.assert_allclose(pose['xyz'], np.array(initial['xyz']) + delta * septic(fraction), atol=.001)
+            self.assertLess((rotation.inv() * Rotation.from_quat(pose['quaternion'])).magnitude(), .01)
+            self.assertIsNone(self.model.collision(q))
+            self.assertEqual(q[6], START[6])
+        np.testing.assert_allclose(pose['xyz'], np.array(initial['xyz']) + delta, atol=1e-6)
 
     def test_saved_linear_xy_example_plans_with_constant_height_and_orientation(self):
         project = json.loads((Path(__file__).resolve().parents[1] / "projects/linear-xy-example.json").read_text())

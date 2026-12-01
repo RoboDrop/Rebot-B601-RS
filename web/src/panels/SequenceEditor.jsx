@@ -1,7 +1,9 @@
 import PoseToolEditor from './PoseToolEditor.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MAX_SPEED, speedPercent, uid } from '../document.js';
+import { MAX_SPEED, speedPercent, uid, poseForTool, LOW, HIGH, displayJointAngle, storedJointAngle } from '../document.js';
+import { degrees, radians } from '../utils.js';
+import NumberInput from '../NumberInput.jsx';
 import { toolContext, toolContextLabel } from '../toolScene.js';
 import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT, sequenceEntries, sequenceSize, executedStepCount,
   moveSequenceStep, removeSequenceStep, updateSequenceStep } from '../sequence.js';
@@ -152,9 +154,13 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
   }
   function change(id, update) { edit(d => ({ ...d, steps: updateSequenceStep(d.steps, id, update) })); }
   function add(kind) {
-    if (!kind || locked || size >= MAX_SEQUENCE_STEPS) return;
+    if (!['move', 'delta_xyz', 'wait', 'loop', 'gripper'].includes(kind) || locked || size >= MAX_SEQUENCE_STEPS) return;
+    if (kind === 'gripper' && doc.tool !== 'gripper') return;
     const step = kind === 'loop' ? { kind, name: 'Repeat', count: 2, steps: [] } : kind === 'wait' ?
-      { kind, name: 'Pause', seconds: 1 } : { kind: 'gripper', name: 'Gripper', opening: q[6], tool_context: toolContext(doc) };
+      { kind, name: 'Pause', seconds: 1 } : kind === 'move' ?
+      { kind, name: 'Joint movement', q: poseForTool(q, doc.tool), tool_context: toolContext(doc) } : kind === 'delta_xyz' ?
+      { kind, name: 'Delta XYZ', delta_xyz: [0, 0, 0], tool_context: toolContext(doc) } :
+      { kind: 'gripper', name: 'Gripper', opening: q[6], tool_context: toolContext(doc) };
     const id = uid(); addedId.current = id;
     edit(d => ({ ...d, steps: [...d.steps, { ...step, id }] }));
     message?.(kind === 'loop' ? 'Repeat block added. Drag steps inside and set the total number of runs.' : `Added ${step.name.toLowerCase()} to the sequence.`);
@@ -183,12 +189,42 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
           </button>
           <div><input aria-label={`Step ${number} name`} value={s.name} maxLength="80" disabled={locked}
             onChange={e => change(s.id, x => ({ ...x, name: e.target.value }))} />
-            <small>{s.kind === 'move' ? 'JOINT MOVE' : s.kind === 'wait' ? 'TIMED PAUSE' : s.kind === 'loop' ? 'REPEAT BLOCK' : s.kind === 'linear_xy' ? 'UNSUPPORTED STEP' : 'GRIPPER'}</small>
+            <small>{s.kind === 'move' ? 'JOINT MOVE' : s.kind === 'delta_xyz' ? 'DELTA XYZ' : s.kind === 'wait' ? 'TIMED PAUSE' : s.kind === 'loop' ? 'REPEAT BLOCK' : s.kind === 'linear_xy' ? 'UNSUPPORTED STEP' : 'GRIPPER'}</small>
           </div>
           <button className="icon subtle" title={s.kind === 'loop' ? 'Remove block and its steps (Undo restores them)' : 'Remove step'}
             aria-label={`Remove step ${number}`} disabled={locked} onClick={() => edit(d => ({ ...d, steps: removeSequenceStep(d.steps, s.id) }))}>×</button>
         </div>
-        {s.kind === 'move' && <>
+        {s.kind === 'move' && <details className="sequence-joints">
+          <summary>Edit joint target{doc.tool === 'wingman' ? ' · from Home' : ''}</summary>
+          <p className="step-tool">Absolute joint target. Editing this step does not move the robot.</p>
+          <div className="sequence-joint-values">{s.q.slice(0, doc.tool === 'wingman' ? 6 : 7).map((v, i) =>
+            <label key={i}>{i < 6 ? `J${i + 1} · °` : 'Finger travel · mm'}
+              <NumberInput aria-label={`Step ${number} ${i < 6 ? `joint ${i + 1} degrees` : 'finger millimeters'}`}
+                disabled={locked} step={i < 6 ? 1 : .5}
+                min={i < 6 ? degrees(displayJointAngle(LOW[i], i, doc.tool)) : LOW[i] * 1000}
+                max={i < 6 ? degrees(displayJointAngle(HIGH[i], i, doc.tool)) : HIGH[i] * 1000}
+                value={Number((i < 6 ? degrees(displayJointAngle(v, i, doc.tool)) : v * 1000).toFixed(3))}
+                onChange={e => {
+                  if (e.target.value === '') return;
+                  const value = i < 6 ? storedJointAngle(radians(Number(e.target.value)), i, doc.tool) : Number(e.target.value) / 1000;
+                  if (Number.isFinite(value) && value >= LOW[i] && value <= HIGH[i])
+                    change(s.id, x => ({ ...x, q: x.q.map((n, j) => j === i ? value : n) }));
+                }} />
+            </label>)}</div>
+        </details>}
+        {s.kind === 'delta_xyz' && <>
+          <p className="step-tool">From the preceding endpoint, in robot-base axes. Tool orientation stays fixed.</p>
+          <div className="xyz">{['X', 'Y', 'Z'].map((axis, i) => <label key={axis}>Δ{axis} · mm
+            <input type="number" aria-label={`Step ${number} delta ${axis} millimeters`} min="-1000" max="1000" step="1"
+              disabled={locked} value={Number((s.delta_xyz[i] * 1000).toFixed(6))} onChange={e => {
+                if (e.target.value === '') return;
+                const value = Number(e.target.value) / 1000;
+                if (Number.isFinite(value) && Math.abs(value) <= 1)
+                  change(s.id, x => ({ ...x, delta_xyz: x.delta_xyz.map((n, j) => j === i ? value : n) }));
+              }} />
+          </label>)}</div>
+        </>}
+        {['move', 'delta_xyz'].includes(s.kind) && <>
           <button className="pose-tool-button" disabled={locked} aria-label={`Tool for step ${number}`}
             onClick={() => setToolEditing(toolEditing === s.id ? null : s.id)}>{toolContextLabel(s.tool_context)} ▾</button>
           {toolEditing === s.id && <PoseToolEditor key={s.id} pose={s} {...{doc, locked, edit, message}}
@@ -226,6 +262,7 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
     <div className="sequence-toolbar"><span className="section-label">SEQUENCE <span>{executedStepCount(doc.steps)}/60 steps</span></span>
       <select aria-label="Add sequence logic" value="" disabled={locked || size >= MAX_SEQUENCE_STEPS} onChange={e => add(e.target.value)}>
         <option value="" disabled>＋ Add logic</option><option value="wait">Timed pause</option><option value="loop">Repeat block</option>
+        <option value="delta_xyz">Delta XYZ</option><option value="move">Joint movement</option>
         {doc.tool === 'gripper' && <option value="gripper">Gripper action</option>}
       </select>
     </div>

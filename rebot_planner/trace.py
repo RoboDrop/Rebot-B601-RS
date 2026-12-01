@@ -141,6 +141,14 @@ class MotionTrace:
         motion = [r for r in rows if r["phase"] == "motion"]
         summary = {"samples": len(rows), "motion_samples": len(motion),
                    "dropped_samples": dropped}
+        overruns = self.metadata.get('control_overruns', {})
+        # A late wake cancels before another motion sample exists. Do not hide
+        # that outage behind the normal-sample command interval statistics.
+        interruption_age = max([overruns.get('max_command_age_s', 0.)] +
+            [age for key in ('first', 'last')
+             for age in overruns.get(key, {}).get('command_age_s', []) if age is not None])
+        summary.update(control_overruns=overruns.get('count', 0),
+                       max_interruption_command_age_ms=interruption_age * 1000)
         if motion:
             errors = np.array([r["tracking_error"] for r in motion])
             intervals = [r["command_interval"] for r in motion if r["command_interval"] is not None]

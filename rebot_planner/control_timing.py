@@ -8,7 +8,11 @@ import ctypes
 import gc
 import sys
 import threading
-from time import monotonic, process_time, thread_time, time as wall_time
+from time import monotonic, process_time, thread_time, time as wall_time, sleep
+
+
+class _MachTimebase(ctypes.Structure):
+    _fields_ = [('numer', ctypes.c_uint32), ('denom', ctypes.c_uint32)]
 
 
 class _DarwinActivity:
@@ -31,6 +35,16 @@ class _DarwinActivity:
         self.foundation = ctypes.CDLL('/System/Library/Frameworks/Foundation.framework/Foundation')
         self.objc = ctypes.CDLL('/usr/lib/libobjc.A.dylib')
         self.system = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+        self.system.mach_timebase_info.argtypes = [ctypes.POINTER(_MachTimebase)]
+        self.system.mach_timebase_info.restype = ctypes.c_int
+        self.system.mach_absolute_time.argtypes = []
+        self.system.mach_absolute_time.restype = ctypes.c_uint64
+        self.system.mach_wait_until.argtypes = [ctypes.c_uint64]
+        self.system.mach_wait_until.restype = ctypes.c_int
+        base = _MachTimebase()
+        if self.system.mach_timebase_info(ctypes.byref(base)) or not base.numer or not base.denom:
+            raise RuntimeError('macOS monotonic wait timebase unavailable')
+        self.ticks_per_second = 1e9 * base.denom / base.numer
         self.objc.objc_getClass.argtypes = [ctypes.c_char_p]
         self.objc.objc_getClass.restype = ctypes.c_void_p
         self.objc.sel_registerName.argtypes = [ctypes.c_char_p]
@@ -64,12 +78,22 @@ class _DarwinActivity:
             if self.system.qos_class_self() != self.QOS:
                 raise RuntimeError('macOS control-thread QoS verification failed')
             return {'platform': 'darwin', 'activity_options': self.OPTIONS,
-                    'qos_class': self.QOS, 'previous_qos_class': self.previous_qos}
+                    'qos_class': self.QOS, 'previous_qos_class': self.previous_qos,
+                    'wait_backend': 'mach_wait_until', 'release_poll_s': .001}
         except BaseException:
             self.close()
             raise
         finally:
             self.send_void(pool, self._selector(b'drain'))
+
+    def sleep(self, seconds):
+        # CDLL releases the GIL. Use the kernel's absolute monotonic wait,
+        # avoiding CPython's nanosleep/clock-service path on macOS. Each call
+        # is capped by wait_control_deadline; no spinning or catch-up sends.
+        deadline = self.system.mach_absolute_time() + max(1, int(seconds * self.ticks_per_second))
+        result = self.system.mach_wait_until(deadline)
+        if result not in (0, 14):  # KERN_SUCCESS / KERN_ABORTED (recheck deadline/release)
+            raise RuntimeError(f'macOS monotonic wait failed ({result})')
 
     def close(self):
         if self.token:
@@ -92,7 +116,7 @@ class ControlTiming:
         self.active = False
         self.gc_started = None
         self.gc_pauses = deque(maxlen=16)
-        self.metadata = {'platform': sys.platform, 'active': False}
+        self.metadata = {'platform': sys.platform, 'active': False, 'wait_backend': 'relative_sleep'}
         self.last_wait = None
 
     def start(self):
@@ -123,7 +147,25 @@ class ControlTiming:
         # a late Event.wait return from a stall after it, without a new thread.
         self.last_wait = {'started': clock(), 'deadline': deadline,
                           'cpu_started': thread_time(), 'process_cpu_started': process_time(),
-                          'wall_clock_started': wall_time()}
+                          'wall_clock_started': wall_time(), 'sleep_count': 0,
+                          'longest_sleep': None}
+
+    def sleep(self, seconds):
+        started = monotonic()
+        try:
+            if self.active and self.native is not None:
+                self.native.sleep(seconds)
+            else:
+                sleep(seconds)
+        finally:
+            returned = monotonic()
+            wait = self.last_wait
+            if wait is not None:
+                wait['sleep_count'] += 1
+                longest = wait['longest_sleep']
+                if longest is None or returned - started > longest['elapsed_s']:
+                    wait['longest_sleep'] = {'requested_s': seconds, 'started': started,
+                                             'returned': returned, 'elapsed_s': returned - started}
 
     def end_wait(self, clock):
         if self.last_wait is not None:
@@ -135,6 +177,10 @@ class ControlTiming:
         if wait:
             for key in ('started', 'deadline', 'returned'):
                 if key in wait: wait[key] -= origin
+            if wait.get('longest_sleep'):
+                wait['longest_sleep'] = dict(wait['longest_sleep'])
+                for key in ('started', 'returned'):
+                    wait['longest_sleep'][key] -= origin
         return {'process_cpu_s': process_time(), 'deadline_wait': wait,
                 'gc_pauses': [{'start': start - origin, 'end': end - origin,
                                'generation': generation, 'thread_id': thread}

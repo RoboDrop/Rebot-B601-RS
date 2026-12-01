@@ -94,9 +94,9 @@ class FaultHoldTests(unittest.TestCase):
         observed = threading.Event()
         checks = []
 
-        def wait(abort, deadline):
+        def wait(abort, deadline, **kwargs):
             nonlocal injected, before
-            wait_control_deadline(abort, deadline)
+            wait_control_deadline(abort, deadline, **kwargs)
             if not injected and hw.phase in ('teaching_transition', 'teaching'):
                 injected = True
                 before = len(hw.controller.calls)
@@ -113,6 +113,9 @@ class FaultHoldTests(unittest.TestCase):
                     def fail(*args): raise RuntimeError('injected send failure')
                     hw.motors[2].send_mit = fail
                 elif fault == 'monitor': monitor.failed = True
+                elif fault == 'wait':
+                    def fail_wait(seconds): raise RuntimeError('injected native wait failure')
+                    hw.control_timing.sleep = fail_wait
             if hw.phase == 'support_hold':
                 checks.append(hw.status()['support_health'])
                 if len(checks) >= 12:
@@ -166,6 +169,12 @@ class FaultHoldTests(unittest.TestCase):
                 self.assertEqual(result['disabled'], [])
                 self.assertFalse(result['health']['verified'])
                 self.assertEqual({c[1] for c in result['sent'][-5:] if c[1] != 2}, {0, 1, 3, 4, 5} if fault == 'send' else {1, 3, 4, 5})
+
+    def test_native_wait_failure_keeps_fixed_hold_with_emergency_wait(self):
+        hw, result, _ = self.run_fault('wait')
+        self.assertEqual(result['disabled'], [])
+        self.assertEqual(result['expired'], [])
+        self.assertIn('native wait failure', hw.error)
 
     def test_fault_or_overtemperature_isolates_only_affected_motor(self):
         for fault in ('drive', 'temperature'):

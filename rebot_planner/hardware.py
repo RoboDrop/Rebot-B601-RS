@@ -121,9 +121,10 @@ def wait_control_deadline(abort, deadline, clock=None, sleep=None):
 
     CPython 3.11 on macOS implements Event.wait(timeout) with an absolute
     gettimeofday/pthread_cond_timedwait deadline. A wall-clock discontinuity can
-    turn even a short wait into a long control outage. Relative sleeps avoid
-    that clock dependency; no busy spin or catch-up sends. Event.set remains
-    nonblocking, and release is checked before each short sleep.
+    turn even a short wait into a long control outage. The powered worker
+    supplies its session's native monotonic sleeper on macOS; other callers
+    use relative sleeps. No busy spin or catch-up sends. Event.set remains
+    nonblocking, and release is checked before each short wait.
     """
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
@@ -1944,7 +1945,7 @@ class Hardware:
         if timing is not None:
             timing.begin_wait(deadline, time.monotonic)
         try:
-            wait_control_deadline(self.abort, deadline)
+            wait_control_deadline(self.abort, deadline, sleep=timing.sleep if timing else None)
         finally:
             if timing is not None:
                 timing.end_wait(time.monotonic)
@@ -1963,6 +1964,8 @@ class Hardware:
             previous = self.trace.metadata.get('control_overruns')
             self.trace.metadata['control_overruns'] = {
                 'count': previous['count'] + 1 if previous else 1,
+                'max_command_age_s': max(previous.get('max_command_age_s', 0.) if previous else 0.,
+                                         max((age for age in event['command_age_s'] if age is not None), default=0.)),
                 'first': previous['first'] if previous else event, 'last': event}
 
     def _hold_issue(self, message, trace_began, *, joint=None):
