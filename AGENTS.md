@@ -55,8 +55,11 @@ background services without a new explicit request.
   legacy seventh slot as zero during Wingman planning; retain J7 calibration
   for returning to the gripper. Changing between gripper and Wingman motor
   assemblies requires disconnection. Removable tools are selected on poses,
-  without a separate Settings confirmation; powered runs change their tool
-  model only at server-planned dock transfers.
+  without a separate Settings confirmation. Sequence planning takes its starting
+  tool/load from the first movement step, including inside repeats or after pauses;
+  editor/live feedback supplies the starting coordinates. An editor-tool mismatch
+  must not create an initial transfer or require a dock visit. Subsequent tool
+  changes in powered runs occur only at server-planned dock transfers.
 - The holder uses a frozen coupling-frame snapshot of the taught Docked pose.
   Preserve `docs/hardware/wingman-dock-reference-2026-12-01.json` and the prior
   reference. Updating a holder reference must keep project scene, pose, sequence,

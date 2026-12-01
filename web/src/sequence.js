@@ -1,3 +1,5 @@
+import { toolContext } from './toolScene.js';
+
 // Editable sequence structure. Loops contain ordinary steps, not other loops.
 export const MAX_SEQUENCE_STEPS = 60;
 export const MAX_LOOP_COUNT = 20;
@@ -9,6 +11,17 @@ export function sequenceEntries(steps) {
       number: `${index + 1}.${childIndex + 1}`, path: [index, childIndex],
     })) : []),
   ]);
+}
+// The first movement declares what is already carried at sequence start.
+// The editor pose supplies coordinates, not an implicit initial tool transfer.
+export function sequenceStartContext(doc) {
+  const first = sequenceEntries(doc.steps).find(({ step }) =>
+    ['move', 'cartesian', 'linear_xy'].includes(step.kind ?? 'move'))?.step;
+  const context = toolContext(first?.tool_context ?? doc);
+  if (context.tool === 'wingman' && !context.tool_scene && doc.tool_scene) {
+    context.tool_scene = { ...structuredClone(doc.tool_scene), attachment: 'docked', loads: {} };
+  }
+  return context;
 }
 export const sequenceSize = steps => sequenceEntries(steps).length;
 export const executedStepCount = steps => steps.reduce((n, s) => n + (s.kind === 'loop' ? s.count * s.steps.length : 1), 0);

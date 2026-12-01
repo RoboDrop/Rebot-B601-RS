@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moveSequenceStep, sequenceEntries, executedStepCount, sequenceProblem } from '../web/src/sequence.js';
+import { sequenceStartContext, moveSequenceStep, sequenceEntries, executedStepCount, sequenceProblem } from '../web/src/sequence.js';
 import { defaultDocument, validateDocument, HOME } from '../web/src/document.js';
 import { createHistory } from '../web/src/history.js';
 
@@ -55,4 +55,31 @@ test('repeat projects round trip nested load and speed snapshots, including inco
   assert.throws(()=>validateDocument({...doc,steps:[block(Array.from({length:60},(_,i)=>pause(String(i))))]}));
   assert.match(sequenceProblem([block([{kind:'linear_xy'}])],'gripper'),/legacy Linear XY/);
   assert.match(sequenceProblem([block([{kind:'gripper'}])],'wingman'),/require J7/);
+});
+
+
+test('first movement selects the starting tool independently of editor tool and position', () => {
+  const scene = {configuration:'adapter', attachment:'attached', dock:{name:'Docked',q:[...HOME.slice(0,6),0]},
+    loads:{adapter:{mass_kg:.156}},tcp_m:[0,0,.006]};
+  const loaded = {tool:'wingman',tool_scene:scene};
+  const doc = {tool:'wingman',q:[...HOME],tool_scene:{...scene,attachment:'docked',loads:{}},
+    steps:[pause('initial'),block([{kind:'move',q:[...HOME],tool_context:loaded}])]};
+  const original = structuredClone(doc);
+  assert.deepEqual(sequenceStartContext(doc),loaded);
+  assert.deepEqual(doc,original);
+  // Editing the first step changes the starting assembly without changing q.
+  doc.steps[1].steps[0].tool_context={tool:'wingman',tool_scene:null};
+  doc.tool_scene=scene;
+  const bare = sequenceStartContext(doc);
+  assert.equal(bare.tool_scene.attachment,'docked');
+  assert.deepEqual(bare.tool_scene.loads,{});
+  assert.deepEqual(bare.tool_scene.dock,scene.dock);
+  assert.deepEqual(doc.q,original.q);
+});
+
+test('wait-only and legacy sequences preserve the explicitly selected editor tool', () => {
+  const doc={tool:'gripper',tool_scene:null,steps:[pause('wait')]};
+  assert.deepEqual(sequenceStartContext(doc),{tool:'gripper',tool_scene:null});
+  doc.steps=[{kind:'move',q:[...HOME]}];
+  assert.deepEqual(sequenceStartContext(doc),{tool:'gripper',tool_scene:null});
 });

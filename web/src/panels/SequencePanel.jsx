@@ -1,10 +1,10 @@
 import React from "react";
-import { toolContext, toolContextLabel } from "../toolScene.js";
+import { toolContextLabel } from "../toolScene.js";
 import { MAX_SPEED, speedPercent } from "../document.js";
 import { degrees, download } from "../utils.js";
 import Help from "../Help.jsx";
 import SequenceEditor from "./SequenceEditor.jsx";
-import { sequenceProblem } from "../sequence.js";
+import { sequenceStartContext, sequenceProblem } from "../sequence.js";
 import RobotStopControls from "../RobotStopControls.jsx";
 
 export default function SequencePanel({
@@ -13,7 +13,7 @@ export default function SequencePanel({
 }) {
   return (
     <>
-      <p><strong>Starting tool: {toolContextLabel(toolContext(doc))}</strong><br />Load a pose to select the starting tool. Each step retains its own tool; changes require the saved dock.</p>
+      <p><strong>Starting tool: {toolContextLabel(sequenceStartContext(doc))}</strong><br />Uses the first move’s selected tool. Starting position comes from the editor or live robot.</p>
       <SequenceEditor {...{ doc, q, edit, locked, plan, currentStep, preview, demo, message }} />
       {sequenceProblem(doc.steps, doc.tool) && <p className="error-text">{sequenceProblem(doc.steps, doc.tool)}</p>}
       <div className="sequence-options">
