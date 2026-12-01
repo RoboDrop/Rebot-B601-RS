@@ -1,213 +1,21 @@
 import React from "react";
-import { MAX_SPEED, speedPercent, uid, displayJointAngle } from "../document.js";
+import { toolContext, toolContextLabel } from "../toolScene.js";
+import { MAX_SPEED, speedPercent } from "../document.js";
 import { degrees, download } from "../utils.js";
 import Help from "../Help.jsx";
+import SequenceEditor from "./SequenceEditor.jsx";
+import { sequenceProblem } from "../sequence.js";
 import RobotStopControls from "../RobotStopControls.jsx";
 
 export default function SequencePanel({
-  doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, reorder, buildPlan,
+  doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, buildPlan,
   hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching,
 }) {
   return (
     <>
-      <div className="section-label">
-        SEQUENCE <span>{doc.steps.length}/60</span>
-      </div>
-      <div className="add-actions">
-        <button
-          disabled={locked || doc.steps.length >= 60}
-          onClick={() =>
-            edit((d) => ({
-              ...d,
-              steps: [
-                ...d.steps,
-                { id: uid(), kind: "wait", name: "Wait", seconds: 1 },
-              ],
-            }))
-          }
-        >
-          ＋ Wait
-        </button>
-        {doc.tool === "gripper" && <button
-          disabled={locked || doc.steps.length >= 60}
-          onClick={() =>
-            edit((d) => ({
-              ...d,
-              steps: [
-                ...d.steps,
-                {
-                  id: uid(),
-                  kind: "gripper",
-                  name: "Gripper",
-                  opening: q[6],
-                },
-              ],
-            }))
-          }
-        >
-          ＋ Gripper
-        </button>}
-      </div>
-      {doc.steps.some(s => s.kind === "linear_xy") &&
-        <p className="error-text">Remove legacy Linear XY steps to plan.</p>}
-      {doc.tool === "wingman" && doc.steps.some(s => s.kind === "gripper") &&
-        <p className="error-text">Gripper actions require J7. Remove those steps before planning with Wingman.</p>}
-      {!doc.steps.length ? (
-        <div className="empty-sequence" title="Add a saved pose with ＋ to start building your sequence.">
-          <span>⌁</span>
-          <h3>No steps yet</h3>
-          <button disabled={locked} onClick={demo}>
-            Load example
-          </button>
-        </div>
-      ) : (
-        <div className="steps">
-          {doc.steps.map((s, i) => (
-            <div
-              className={
-                "step " +
-                (currentStep === i && preview ? "highlight" : "")
-              }
-              key={s.id}
-            >
-              <div className="step-header">
-                <span className="step-index">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <div>
-                  <input
-                    aria-label={`Step ${i + 1} name`}
-                    value={s.name}
-                    maxLength="80"
-                    disabled={locked}
-                    onChange={(e) =>
-                      edit((d) => ({
-                        ...d,
-                        steps: d.steps.map((x) =>
-                          x.id === s.id
-                            ? { ...x, name: e.target.value }
-                            : x,
-                        ),
-                      }))
-                    }
-                  />
-                  <small>
-                    {s.kind === "move"
-                      ? "JOINT MOVE"
-                      : s.kind === "linear_xy"
-                        ? "UNSUPPORTED STEP"
-                        : s.kind === "wait"
-                        ? "DWELL"
-                        : "GRIPPER"}
-                  </small>
-                </div>
-                <button
-                  className="icon subtle"
-                  title="Remove step"
-                  aria-label={`Remove step ${i + 1}`}
-                  disabled={locked}
-                  onClick={() =>
-                    edit((d) => ({
-                      ...d,
-                      steps: d.steps.filter((x) => x.id !== s.id),
-                    }))
-                  }
-                >
-                  ×
-                </button>
-              </div>
-              {s.kind === "move" && <div className="step-timing">
-                <label>
-                  <input type="checkbox" aria-label={`Step ${i + 1} custom speed`}
-                    checked={s.speed !== undefined} disabled={locked}
-                    onChange={e => edit(d => ({ ...d, steps: d.steps.map(x => {
-                      if (x.id !== s.id) return x;
-                      const { speed, ...inherited } = x;
-                      return e.target.checked ? { ...x, speed: d.speed } : inherited;
-                    }) }))} /> Step speed
-                </label>
-                {s.speed === undefined ? <small>Use global</small> : <label>
-                  <input type="number" aria-label={`Step ${i + 1} speed percent`}
-                    min={speedPercent(0.05)} max="100" step="0.1" disabled={locked}
-                    value={Number(speedPercent(s.speed).toFixed(3))}
-                    onChange={e => {
-                      const speed = Number(e.target.value) * MAX_SPEED / 100;
-                      if (!Number.isFinite(speed) || speed < 0.05 || speed > MAX_SPEED) return;
-                      edit(d => ({ ...d, steps: d.steps.map(x => x.id === s.id ? { ...x, speed } : x) }));
-                    }} /> %
-                </label>}
-              </div>}
-              <div className="step-detail">
-                {s.kind === "linear_xy" ? (
-                  <span className="error-text">Linear XY removed · delete this step</span>
-                ) : s.kind === "move" ? (
-                  <span>
-                    {s.q
-                      .slice(0, 3)
-                      .map((n, joint) => `${degrees(displayJointAngle(n, joint, doc.tool)).toFixed(0)}°`)
-                      .join(" / ")}
-                  </span>
-                ) : (
-                  <label>
-                    {s.kind === "wait" ? "Duration" : "Finger travel"}{" "}
-                    <input
-                      aria-label={`Step ${i + 1} ${s.kind === "wait" ? "seconds" : "millimeters"}`}
-                      type="number"
-                      min={s.kind === "wait" ? 0.05 : 0}
-                      max={s.kind === "wait" ? 30 : 50}
-                      step={s.kind === "wait" ? 0.1 : 0.5}
-                      disabled={locked}
-                      value={
-                        s.kind === "wait"
-                          ? s.seconds
-                          : s.opening * 1000
-                      }
-                      onChange={(e) => {
-                        const n = Number(e.target.value);
-                        if (
-                          n < (s.kind === "wait" ? 0.05 : 0) ||
-                          n > (s.kind === "wait" ? 30 : 50)
-                        )
-                          return;
-                        edit((d) => ({
-                          ...d,
-                          steps: d.steps.map((x) =>
-                            x.id === s.id
-                              ? {
-                                  ...x,
-                                  ...(s.kind === "wait"
-                                    ? { seconds: n }
-                                    : { opening: n / 1000 }),
-                                }
-                              : x,
-                          ),
-                        }));
-                      }}
-                    />{" "}
-                    {s.kind === "wait" ? "s" : "mm"}
-                  </label>
-                )}
-                <div>
-                  <button
-                    aria-label={`Move step ${i + 1} up`}
-                    disabled={locked || i === 0}
-                    onClick={() => reorder(i, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    aria-label={`Move step ${i + 1} down`}
-                    disabled={locked || i === doc.steps.length - 1}
-                    onClick={() => reorder(i, 1)}
-                  >
-                    ↓
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <p><strong>Starting tool: {toolContextLabel(toolContext(doc))}</strong><br />Load a pose to select the starting tool. Each step retains its own tool; changes require the saved dock.</p>
+      <SequenceEditor {...{ doc, q, edit, locked, plan, currentStep, preview, demo, message }} />
+      {sequenceProblem(doc.steps, doc.tool) && <p className="error-text">{sequenceProblem(doc.steps, doc.tool)}</p>}
       <div className="sequence-options">
         <div className="section-label">
           MOTION SPEED <b>{speedPercent(doc.speed).toFixed(2).replace(/\.?0+$/, "")}%</b>
@@ -239,7 +47,7 @@ export default function SequencePanel({
       </div>
       <button
         className="primary full"
-        disabled={locked || !doc.steps.length || !online || !ready || doc.steps.some(s => s.kind === "linear_xy")}
+        disabled={locked || !doc.steps.length || !online || !ready || Boolean(sequenceProblem(doc.steps, doc.tool))}
         onClick={buildPlan}
       >
         {busy ? "Planning…" : "◇ Plan sequence"}
@@ -248,7 +56,7 @@ export default function SequencePanel({
       {!recording && <div className="planning-note">
         <Help label="Playback safety">
           {hardware.gravity?.ready
-            ? "Playback uses gravity support. Stop or heartbeat loss holds position; hardware and collision faults disable torque. Position errors are reported without pausing."
+            ? "Playback uses gravity support. Stop or heartbeat loss holds position; faults retain support attempts and report unverified support. Position errors are reported without pausing."
             : "Stop or loss of contact disables torque. Support the arm if it may fall."}
         </Help>
       </div>}

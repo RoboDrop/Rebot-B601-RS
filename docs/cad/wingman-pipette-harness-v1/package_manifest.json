@@ -1,0 +1,100 @@
+{
+  "title": "Wingman pipette harness with side supports - fit prototype",
+  "units": "mm",
+  "physical_fit_and_load_verified": false,
+  "geometry_checks_passed": true,
+  "files": {
+    "README.md": {
+      "bytes": 10974,
+      "sha256": "46200d24da51a1df01f518db4d831e353086ec0d9b30b984c516a5a86daa8c96"
+    },
+    "assembly_preview.png": {
+      "bytes": 326972,
+      "sha256": "69f5b525a997d318376878c692310fc8d006422e45d969726c998746b9ecb989"
+    },
+    "bill_of_materials.csv": {
+      "bytes": 1115,
+      "sha256": "35adc7893840335fb1699d887af1b590206993498fb9316162367f2c2a953bc1"
+    },
+    "build_harness.py": {
+      "bytes": 10939,
+      "sha256": "1171a6190efcab4288967566349632ecec5f348b7817831260f370b3b1726510"
+    },
+    "clearance_views.png": {
+      "bytes": 729342,
+      "sha256": "c7336854ea15391818b216b500761d9a871902a85497ebcfb56e027c13d2a32a"
+    },
+    "dimensions.svg": {
+      "bytes": 4280,
+      "sha256": "db2ecfa767084024fc59e4f8925e34c6a8cb1a9ca8c05e207ec17b99c5b2dcfd"
+    },
+    "dimensions_preview.png": {
+      "bytes": 213501,
+      "sha256": "9331c44287161260662880a373d249fc39b988b8a085cebcf001ba63a8cc579d"
+    },
+    "ejector_clearance_evidence.json": {
+      "bytes": 2750,
+      "sha256": "6eb25a26dfbb638d3ef72c74cbaf94861d94b5ab6dc154efe76ed91a03bd66a6"
+    },
+    "ejector_photo_check.png": {
+      "bytes": 1743092,
+      "sha256": "23daec1f31f51e26b54f0779679f72b7f47fd11f392b09d23677b3c1f29f76e1"
+    },
+    "exploded_preview.png": {
+      "bytes": 236596,
+      "sha256": "ff5e3828aba2aea310983757567afcd259b39097fd2c9520328f58600161eb87"
+    },
+    "fit_test_lower.step": {
+      "bytes": 412124,
+      "sha256": "d953e20a34dd1e6c563690757ca3e234204d7dac834ae54e7de52eb69bcea315"
+    },
+    "fit_test_lower.stl": {
+      "bytes": 58184,
+      "sha256": "c1a1acfd86ee0379452e1919622479d7b0ca68e2d5cd33d49246b2854f5404c9"
+    },
+    "fit_test_upper.step": {
+      "bytes": 459349,
+      "sha256": "b24f87e67bbbc9148f98a2aade15c46084e1eb57a4a3f517325e07029b319f05"
+    },
+    "fit_test_upper.stl": {
+      "bytes": 60584,
+      "sha256": "717b03f6028b6d659a05f40550326db6dde7b4e99123bdf4735be950b1b21bf7"
+    },
+    "harness_assembly.step": {
+      "bytes": 2875216,
+      "sha256": "7d4b5d74aa50873eb19edf819473e92eb16ff99bb4d17f046eb42785962b309f"
+    },
+    "lower_cradle_PROTOTYPE.step": {
+      "bytes": 1394680,
+      "sha256": "12b896eedcec2b471a9ba121be99793228ac6f2711ce9eab4590ae2c1f7f1f0f"
+    },
+    "lower_cradle_PROTOTYPE.stl": {
+      "bytes": 134184,
+      "sha256": "1f6685ba0b1f8fdc8caf15ac1f7c7ca60f81651522f449484e26f61bb223f78c"
+    },
+    "parameters.json": {
+      "bytes": 1227,
+      "sha256": "8f7e96e9faf02ede713c0539c8c1f30107d8c0fe0799ab190a2446f21cd17182"
+    },
+    "requirements-cad.txt": {
+      "bytes": 186,
+      "sha256": "e66ee8b6fd6c26cbaaa6e964fc8781f7d4252afda6185f0f0caa50594e819a58"
+    },
+    "saddle_PROTOTYPE.step": {
+      "bytes": 1452824,
+      "sha256": "09d28ef5a7e8619773005b9ac2a6f5af506035b67c00de057d6d97102bff7600"
+    },
+    "saddle_PROTOTYPE.stl": {
+      "bytes": 295184,
+      "sha256": "f16ea1b94f85dc97508f43d3fe9c13e9aa2fca50808cbb7f562d39a4043cc429"
+    },
+    "validation.json": {
+      "bytes": 5552,
+      "sha256": "995ab2ff0eaa8a458d6fbe6472967e28a9a857be80deeb4f432186f86ee3248c"
+    },
+    "verify_harness.py": {
+      "bytes": 5401,
+      "sha256": "0fb898f18f1d400b393696fd225a8a783a009999345badaa20a99ce1e2e71266"
+    }
+  }
+}

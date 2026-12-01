@@ -1,0 +1,14 @@
+quantity,item,dimensions_or_file,notes
+1,Printed main saddle,saddle_PROTOTYPE.stl,Includes one contoured side cheek
+1,Printed lower cradle,lower_cradle_PROTOTYPE.stl,Two clamp halves joined by opposite side cheek
+1,Existing metal Wingman tool-side,WM1-P-02-01-01,Do not print reference changer
+4,M6 socket-head screw,M6 x 16 mm,Maximum 10 mm head OD; verify insertion below 6.5 mm
+4,M6 washer or shim,6.4 mm ID x maximum 12 mm OD x measured 1.0 mm thick,Install washers laterally above bands
+1,Locating pin,6 mm diameter x 10 mm long,Verify actual recess depths before seating
+4,M4 socket-head screw,M4 x 25 mm,Under-head length
+4,M4 hex nut,7 mm AF x nominal 3.2 mm thick,Top-load before clamping
+4,M4 head washer,4.3 mm ID x maximum 9 mm OD x 0.8 mm thick,Under screw head
+4,M4 split-gap stop washer,4.3 mm ID x maximum 9 mm OD x 1.0 mm thick,Between ears
+2,Soft silicone lower-band liner,Start 8 x 48 x 2 mm,Trim to arc and keep split clear
+2,Soft silicone upper-band liner,Start 8 x 50 x 2 mm,Trim to arc and keep split clear
+2,Soft silicone side-extension liner,Start 12 x 34 x 2 mm,Do not overlap band liners

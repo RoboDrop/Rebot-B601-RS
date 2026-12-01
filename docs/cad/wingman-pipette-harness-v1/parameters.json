@@ -1,0 +1,54 @@
+{
+  "units": "mm",
+  "pipette_origin_from_nozzle": 129.0,
+  "pipette_front_coordinate_shift": 1.0,
+  "bands_from_nozzle": [
+    [
+      117,
+      127
+    ],
+    [
+      131,
+      141
+    ]
+  ],
+  "section_step": 4,
+  "section_vertices": 48,
+  "hard_shell_clearance": 2.0,
+  "shell_wall": 4.5,
+  "nominal_liner_thickness": 2.0,
+  "split_gap": 3.0,
+  "minimum_split_gap": 1.0,
+  "ear_outer_y": 35.0,
+  "clamp_bolt_y": 28.0,
+  "clamp_bolt_clearance": 4.5,
+  "clamp_nut_across_flats": 7.3,
+  "flange_diameter": 66.0,
+  "flange_bottom_z": 36.0,
+  "flange_thickness": 10.0,
+  "mount_bolt_circle": 50.0,
+  "mount_bolt_clearance": 6.6,
+  "pilot_diameter": 31.2,
+  "pilot_height": 2.5,
+  "index_hole_diameter": 6.2,
+  "index_hole_depth": 5.0,
+  "wingman_source_center": [
+    -7.043051796859,
+    -6.923215189213,
+    -4.471143722534
+  ],
+  "wingman_rotation_deg": 0.0,
+  "notes": "Prototype dimensions, not measured hardware tolerances. Assembly X is pipette length, +Y is screen/front, +Z is toward robot.",
+  "side_support_from_nozzle": [
+    117,
+    177
+  ],
+  "side_support_y": [
+    -8,
+    6
+  ],
+  "side_support_wall": 5.0,
+  "front_keepout_from_nozzle": 145.0,
+  "front_keepout_min_y": 8.0,
+  "front_keepout_half_z": 28.0
+}

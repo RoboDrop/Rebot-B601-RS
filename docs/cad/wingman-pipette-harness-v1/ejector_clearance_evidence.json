@@ -1,0 +1,84 @@
+{
+  "source_photo_path": "/var/folders/zj/33kwx52n4wd_jv9_qh_jq3_r0000gp/T/codex-clipboard-9853c9d8-d701-4890-bd73-ccd92786ab85.png",
+  "source_photo_sha256": "856dfa6a340e7983b05ec89e16b1ae302ebc4ff533dcebef7b147e0fba859f2f",
+  "image_size_pixels": [
+    3169,
+    3692
+  ],
+  "method": "Manual visual landmarks and local tape scale; photo projection and surface depth prevent precise metrology. Register to the fixed-housing / lower-collar seam, not tape zero or total nozzle length.",
+  "pixel_landmarks": {
+    "tape_6inch_tick_y": 2164,
+    "tape_7inch_tick_y": 2458,
+    "fixed_handle_lower_seam_y": 2278,
+    "pictured_button_lower_edge_y": 1606,
+    "visible_track_lower_end_y": 1720
+  },
+  "pixels_per_mm_used": 11.5748031496063,
+  "estimates_mm": {
+    "pictured_button_lower_edge_above_seam": 58.05714285714285,
+    "track_lower_end_above_seam": 48.20816326530612,
+    "visible_remaining_button_travel": 9.848979591836734,
+    "approximate_reading_uncertainty_each": 3
+  },
+  "mapping": {
+    "model_seam_height_from_nozzle": 113,
+    "previous_upper_band_from_nozzle": [
+      155,
+      167
+    ],
+    "previous_upper_band_above_seam": [
+      42,
+      54
+    ],
+    "previous_upper_band_overlap_with_estimated_track_end": 5.791836734693881
+  },
+  "design_reserve": {
+    "downward_motion_from_pictured_button": 20,
+    "additional_registration_allowance_approx": 6,
+    "front_keepout_starts_above_seam": 32,
+    "front_keepout_from_nozzle": 145,
+    "new_bands_above_seam": [
+      [
+        4,
+        14
+      ],
+      [
+        18,
+        28
+      ]
+    ],
+    "new_bands_from_nozzle": [
+      [
+        117,
+        127
+      ],
+      [
+        131,
+        141
+      ]
+    ],
+    "gap_between_upper_band_and_reserved_corridor": 4,
+    "estimated_gap_upper_band_to_visible_track_end": 20.20816326530612,
+    "side_supports_from_nozzle": [
+      117,
+      177
+    ],
+    "side_supports_max_front_y": 6,
+    "front_keepout_min_y": 8
+  },
+  "limitations": [
+    "A single photo does not prove a mechanical end stop or full stroke.",
+    "The 113 mm CAD seam reference and exterior geometry remain estimates.",
+    "Actual moving ejector sleeve, control stroke, side protrusions and compressibility require a detached physical fit test."
+  ],
+  "status": "Previous 175 mm keepout assumption rejected; photo-informed conservative corridor substituted.",
+  "manufacturer_cross_check": {
+    "url": "https://www.integra-biosciences.com/sites/default/files/900-00002-00_V05_OI_VIAFLO_Pipettes_EN.pdf",
+    "sections_inspected": [
+      "2.3.1 parts diagram, page 10",
+      "2.3.8 tip ejector, page 13",
+      "6.1.1 single-channel assembly, pages 44\u201345"
+    ],
+    "numeric_button_stroke_found_in_inspected_sections": false
+  }
+}

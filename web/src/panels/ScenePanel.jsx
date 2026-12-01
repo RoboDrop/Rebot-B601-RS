@@ -1,9 +1,10 @@
 import Help from "../Help.jsx";
 import React from "react";
 import { uid } from "../document.js";
+import { initialToolScene } from '../toolScene.js';
 
 export default function ScenePanel({
-  doc, edit, locked,
+  doc, edit, locked, hardware, transferTool,
 }) {
   return (
     <>
@@ -110,6 +111,20 @@ export default function ScenePanel({
         </div>
       ))}
       <Help label="Collision checks">CAD self-contact checks and a 2 mm margin for configured obstacles. The grid is not a floor obstacle. Small features and the physical workcell still need review.</Help>
+      {doc.tool === 'wingman' && <details className="holder-settings">
+        <summary>Tool holder{doc.tool_scene ? ` · ${doc.tool_scene.dock.name}` : ''}</summary>
+        {doc.tool_scene ? <>
+          <p className="muted">Fixed at the saved dock reference. Holder and tool-changer parts may contact each other. Arm, obstacle, harness and pipette collisions remain checked.</p>
+          <button disabled={locked} onClick={() => edit(d => ({ ...d, q: [...d.tool_scene.dock.q] }))}>Load docking pose</button>
+          <button disabled={locked || hardware?.phase !== 'disconnected'} onClick={transferTool}>
+            {doc.tool_scene.attachment === 'attached' ? 'Return tool in preview' : 'Pick up tool in preview'}
+          </button>
+          <Help label="Preview transfer">Requires the docking pose and a disconnected simulation session. This only changes the preview. Pose and sequence tool selections define planned transfers.</Help>
+        </> : <>
+          <p className="muted">Place the holder using one saved pose named “docked”.</p>
+          <button disabled={locked || !initialToolScene(doc.poses)} onClick={() => edit(d => ({ ...d, tool_scene: initialToolScene(d.poses) }))}>Place holder from docked pose</button>
+        </>}
+      </details>}
     </>
   );
 }

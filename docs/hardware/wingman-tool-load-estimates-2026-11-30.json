@@ -1,0 +1,208 @@
+{
+  "schema": 1,
+  "loads": {
+    "adapter": {
+      "mass_kg": 0.156,
+      "com_m": [
+        7.980603815684026e-08,
+        0.0003645198222867408,
+        -0.005563212583335279
+      ],
+      "inertia_kg_m2": [
+        [
+          5.4377684239356246e-05,
+          1.465817488470961e-10,
+          -9.685227478445032e-11
+        ],
+        [
+          1.465817488470961e-10,
+          5.3854930212014976e-05,
+          3.955690086291001e-07
+        ],
+        [
+          -9.685227478445032e-11,
+          3.955690086291001e-07,
+          9.751036260532486e-05
+        ]
+      ],
+      "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+    },
+    "pipette": {
+      "mass_kg": 0.47014785497600003,
+      "com_m": [
+        0.02150021894544653,
+        0.0031328904464242796,
+        0.030424005128529774
+      ],
+      "inertia_kg_m2": [
+        [
+          0.0005104166295000172,
+          -9.239355080476247e-05,
+          -0.00023185640146533142
+        ],
+        [
+          -9.239355080476247e-05,
+          0.0013628635814762775,
+          -3.062040327896601e-05
+        ],
+        [
+          -0.00023185640146533142,
+          -3.062040327896601e-05,
+          0.0010797355902418264
+        ]
+      ],
+      "source": "Estimate 2026-11-30: Wingman tool side 156 g (TripleA datasheet); CAD uniform-volume COM/inertia. INTEGRA VIAFLO single-channel assumed, complete pipette 200 g guessed (not a published specification). PLA 1240 kg/m\u00b3, 20% infill, assumed 6 x 0.4 mm walls and 8 x 0.15 mm caps; 0.6 mm voxels, coupling-Z print axis. 12 g fasteners/liners allowance. No disposable tip or liquid. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+    }
+  },
+  "sources": {
+    "wingman": "https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure_Datasheet_WM1-P-.pdf",
+    "pipette_family": "https://www.integra-biosciences.com/sites/default/files/documents/Product_Description_VIAFLO_2022.pdf",
+    "pipette_manual": "https://www.integra-biosciences.com/sites/default/files/900-00002-00_V05_OI_VIAFLO_Pipettes_EN.pdf"
+  },
+  "limitations": [
+    "Exact pipette SKU is unidentified; 200 g is an engineering guess, not manufacturer weight.",
+    "Interior electronics/battery distribution, print orientation, fasteners, liners and shell settings are unmeasured.",
+    "PLA at 20% infill supplied by the user; density and shell settings assumed.",
+    "Tool side CAD uses uniform density; stock internal parts are not modeled individually.",
+    "Existing robot-side/wrist mass stays in the base profile and is not added here.",
+    "Holder is stationary and never included in carried mass. No fitted disposable tip or liquid."
+  ],
+  "parts": {
+    "saddle": {
+      "mass_kg": 0.07140667968,
+      "com_m": [
+        0.002794301017996862,
+        0.002205209863391871,
+        0.025257679687324168
+      ],
+      "inertia_kg_m2": [
+        [
+          3.793643393528487e-05,
+          -3.169908239582013e-06,
+          -2.3532050156529775e-06
+        ],
+        [
+          -3.169908239582014e-06,
+          4.494444950683698e-05,
+          -2.926016054385404e-06
+        ],
+        [
+          -2.3532050156529775e-06,
+          -2.926016054385404e-06,
+          5.302470075361916e-05
+        ]
+      ],
+      "source": "CAD estimate"
+    },
+    "cradle": {
+      "mass_kg": 0.030741175295999998,
+      "com_m": [
+        0.006715620905010178,
+        0.0063596150361056114,
+        0.06688274249309949
+      ],
+      "inertia_kg_m2": [
+        [
+          1.0877374559259579e-05,
+          -2.1397063225468283e-06,
+          -8.086285371324223e-07
+        ],
+        [
+          -2.1397063225468283e-06,
+          1.5746602610958246e-05,
+          3.9792505276635434e-07
+        ],
+        [
+          -8.086285371324222e-07,
+          3.9792505276635434e-07,
+          2.4020685843467075e-05
+        ]
+      ],
+      "source": "CAD estimate"
+    },
+    "tool_side": {
+      "mass_kg": 0.156,
+      "com_m": [
+        7.980603815684026e-08,
+        0.0003645198222867408,
+        -0.005563212583335279
+      ],
+      "inertia_kg_m2": [
+        [
+          5.4377684239356246e-05,
+          1.465817488470961e-10,
+          -9.685227478445032e-11
+        ],
+        [
+          1.465817488470961e-10,
+          5.3854930212014976e-05,
+          3.955690086291001e-07
+        ],
+        [
+          -9.685227478445032e-11,
+          3.955690086291001e-07,
+          9.751036260532486e-05
+        ]
+      ],
+      "source": "CAD estimate"
+    },
+    "pipette": {
+      "mass_kg": 0.2,
+      "com_m": [
+        0.048226160001260246,
+        0.0050584946330253094,
+        0.0537958911336223
+      ],
+      "inertia_kg_m2": [
+        [
+          4.610319724381064e-05,
+          -6.796458407874848e-05,
+          4.121026288056561e-06
+        ],
+        [
+          -6.796458407874848e-05,
+          0.000639492682142953,
+          2.29289590044555e-07
+        ],
+        [
+          4.121026288056561e-06,
+          2.29289590044555e-07,
+          0.0006510077971697892
+        ]
+      ],
+      "source": "CAD estimate"
+    },
+    "fasteners_liners": {
+      "mass_kg": 0.012,
+      "com_m": [
+        0.00475496096150352,
+        0.004282412449748741,
+        0.046070211090211824
+      ],
+      "inertia_kg_m2": [
+        [
+          1.8e-06,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.8e-06,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.8e-06
+        ]
+      ],
+      "source": "CAD estimate"
+    }
+  },
+  "mesh_sha256": {
+    "tool_side": "bfa43ab31d0d0f86f3a70962128bcb14e4f352904235006d45585766db2e7cde",
+    "saddle": "65c30f61f0ac48defb5e7ae1ab292434c3ec9e98155bb1cc18c954ba1b45ce44",
+    "cradle": "a482e583dbc21b0f8dda39d39aaf1a85d108edf7b2d1900adc94400c58644c32",
+    "pipette": "d2ed8873ef743b83271a58f2453317a83b3f4f86dfcab0e889387bf3d97c76ac"
+  }
+}

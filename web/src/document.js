@@ -1,4 +1,6 @@
 import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
+import { validateToolScene, initialToolScene, validateToolContext } from './toolScene.js';
+import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT } from './sequence.js';
 export const TOOLS = { gripper: "Parallel gripper · 7 motors", wingman: "Wingman v2 + robot side · 6 motors" };
 export const poseForTool = (q, tool) => tool === "wingman" ? [...q.slice(0, 6), 0] : [...q];
 export const MAX_SPEED = 60;
@@ -11,7 +13,13 @@ export const homePose = tool => [...(tool === HOME_REFERENCE?.tool ? HOME_REFERE
 // the measured display reference when the operator replaces a shutdown pose.
 export const defaultHomes = () => Object.fromEntries(Object.keys(TOOLS).map(tool => [tool, homePose(tool)]));
 export const projectHome = doc => [...(doc.homes?.[doc.tool] ?? homePose(doc.tool))];
-export const withProjectHome = (doc, q) => ({ ...doc,
+export const projectHomeTool = doc => structuredClone(doc.home_tool_contexts?.[doc.tool] ?? null);
+export function withProjectHomeTool(doc, context) {
+  const saved = validateToolContext(context);
+  if (saved && saved.tool !== doc.tool) throw Error('Default Home tool must match the project robot configuration');
+  return { ...doc, home_tool_contexts: { ...doc.home_tool_contexts, [doc.tool]: saved } };
+}
+export const withProjectHome = (doc, q, context = projectHomeTool(doc)) => ({ ...withProjectHomeTool(doc, context),
   homes: { ...defaultHomes(), ...doc.homes, [doc.tool]: poseForTool(q, doc.tool) } });
 export const displayJointAngle = (value, index, tool) =>
   value - (tool === HOME_REFERENCE?.tool && index < 6 ? HOME_REFERENCE.q[index] : 0);
@@ -124,33 +132,36 @@ export function validateDocument(d) {
   if (d.homes !== undefined && (!d.homes || typeof d.homes !== "object" || Array.isArray(d.homes) ||
       Object.entries(d.homes).some(([tool, q]) => !Object.hasOwn(TOOLS, tool) || !qOk(q) || (tool === "wingman" && q[6] !== 0))))
     throw Error("Invalid default Home");
+  const homeTools = d.home_tool_contexts;
+  if (homeTools !== undefined && (!homeTools || typeof homeTools !== 'object' || Array.isArray(homeTools) ||
+      Object.entries(homeTools).some(([tool, context]) => !Object.hasOwn(TOOLS, tool) ||
+        (context != null && validateToolContext(context)?.tool !== tool))))
+    throw Error('Invalid default Home tool');
   if (
     !Array.isArray(d.poses) ||
     d.poses.length > 200 ||
     !d.poses.every((p) => name(p.name) && qOk(p.q))
   )
     throw Error("Invalid pose library");
-  if (
-    !Array.isArray(d.steps) ||
-    d.steps.length > 60 ||
-    !d.steps.every(
-      (s) =>
-        name(s.name) &&
-        ["move", "wait", "gripper", "linear_xy"].includes(s.kind) &&
+  let stepCount = 0;
+  function validStep(s, inLoop = false) {
+    if (!s || ++stepCount > MAX_SEQUENCE_STEPS || !name(s.name)) return false;
+    if (s.kind === 'loop') return !inLoop && s.speed === undefined &&
+      Number.isInteger(s.count) && s.count >= 2 && s.count <= MAX_LOOP_COUNT &&
+      Array.isArray(s.steps) && s.steps.every(child => validStep(child, true));
+    return ["move", "wait", "gripper", "linear_xy"].includes(s.kind) &&
         (s.speed === undefined || (["move", "linear_xy"].includes(s.kind) &&
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
-        (s.kind === "linear_xy"
-          ? validXYDelta(s.delta_xy)
-          : s.kind === "move"
-          ? qOk(s.q)
-          : s.kind === "wait"
-            ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30
-            : Number.isFinite(s.opening) &&
-              s.opening >= 0 &&
-              s.opening <= 0.05),
-    )
-  )
+        (s.kind === "linear_xy" ? validXYDelta(s.delta_xy) : s.kind === "move" ? qOk(s.q) :
+          s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30 :
+          Number.isFinite(s.opening) && s.opening >= 0 && s.opening <= 0.05);
+  }
+  if (!Array.isArray(d.steps) || !d.steps.every(s => validStep(s)))
     throw Error("Invalid sequence steps");
+  function restoreStep(s) {
+    return s.kind === 'loop' ? { ...s, id: uid(), steps: s.steps.map(restoreStep) } :
+      { ...s, tool_context: validateToolContext(s.tool_context), id: uid() };
+  }
   if (
     !Array.isArray(d.obstacles) ||
     d.obstacles.length > 20 ||
@@ -169,10 +180,12 @@ export function validateDocument(d) {
   return {
     ...d,
     tool: d.tool ?? "gripper",
+    tool_scene: validateToolScene(d.tool_scene === undefined && d.tool === 'wingman' ? initialToolScene(d.poses) : d.tool_scene, d.tool ?? 'gripper'),
     homes: { ...defaultHomes(), ...d.homes },
+    home_tool_contexts: Object.fromEntries(Object.keys(TOOLS).map(tool => [tool, validateToolContext(homeTools?.[tool])])),
     ramp: d.ramp ?? 1,
-    poses: d.poses.map((p) => ({ ...p, id: uid() })),
-    steps: d.steps.map((s) => ({ ...s, id: uid() })),
+    poses: d.poses.map((p) => ({ ...p, tool_context: validateToolContext(p.tool_context), id: uid() })),
+    steps: d.steps.map(restoreStep),
     obstacles: d.obstacles.map((b) => ({
       ...b,
       id: uid(),

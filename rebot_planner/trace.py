@@ -21,7 +21,7 @@ _PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold"
 _FIELDS = {**{k: (float, (7,)) for k in _VECTOR_FIELDS},
            **{k: (float, ()) for k in _SCALAR_FIELDS},
            **{k: (np.int64, (7,)) for k in ("feedback_sequence", "motor_states", "fault_codes")},
-           "skipped_ticks": (np.int64, ()), "control_overrun": (bool, ()),
+           "skipped_ticks": (np.int64, ()), "tool_index": (np.int64, ()), "control_overrun": (bool, ()),
            "motor_commands": (float, (7, 5)), "motor_send_times": (float, (7, 2)),
            "control_stages": (float, (len(_STAGES), 2)), "phase": (np.int8, ())}
 
@@ -65,7 +65,7 @@ class MotionTrace:
             # the sampler and identify phases. Do not copy all preview frames
             # or serialize/hash anything in the continuation's motor loop.
             "plan": {key: plan[key] for key in ("id", "start", "duration", "interpolation", "pieces", "segments",
-                                               "speed", "ramp", "limits", "tool", "tool_offset", "obstacles") if key in plan},
+                                               "speed", "ramp", "limits", "tool", "tool_offset", "obstacles", "tool_scene", "tool_context", "tool_identity", "tool_generation", "tool_changes", "end_tool_context") if key in plan},
         }
 
     def append(self, row, *, timing_origin=None, clock=None):

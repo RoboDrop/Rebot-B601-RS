@@ -5,6 +5,7 @@ import { createHistory } from "./history.js";
 import {
   HOME,
   projectHome,
+  projectHomeTool,
   withProjectHome,
   isReferenceHome,
   TOOLS,
@@ -23,7 +24,10 @@ import {
 import { api, download } from "./utils.js";
 import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
+import { sequenceProblem, sequenceSize, executedStepCount, MAX_SEQUENCE_STEPS } from "./sequence.js";
 import ScenePanel from "./panels/ScenePanel.jsx";
+import { toolContext, sameInstalledTool, planToolScene } from './toolScene.js';
+import ToolPanel from './panels/ToolPanel.jsx';
 import ConnectionControls from "./panels/ConnectionControls.jsx";
 import Help from "./Help.jsx";
 import HardwarePanel from "./panels/HardwarePanel.jsx";
@@ -46,7 +50,7 @@ function App() {
   const [tab, setTab] = useState("sequence"),
     [ready, setReady] = useState(false),
     [check, setCheck] = useState(null),
-    [showPoseEditor, setShowPoseEditor] = useState(true);
+    [showPoseEditor, setShowPoseEditor] = useState(false);
   const [hardware, updateHardware] = useState({ phase: "disconnected" }),
     [online, setOnline] = useState(false),
     [cameraView, setCameraView] = useState({ view: "iso" });
@@ -61,7 +65,6 @@ function App() {
   const poseEditor = useRef(null),
     revision = useRef(0),
     file = useRef(),
-    tcpLabel = useRef(),
     clock = useRef(0),
     executionLease = useRef(null),
     executionPending = useRef(false),
@@ -297,21 +300,23 @@ function App() {
     let cancelled = false;
     const id = setTimeout(
       () =>
-        api("pose", { q: doc.q, tool: doc.tool, obstacles: doc.obstacles })
+        api("pose", { q: doc.q, tool: doc.tool, tool_scene: doc.tool_scene, obstacles: doc.obstacles })
           .then((v) => {
             if (!cancelled) setCheck(v);
           })
-          .catch(e => { if (!cancelled) setCheck({ collision: e.message }); }),
+          .catch(e => { if (!cancelled) setCheck({ error: e.message }); }),
       500,
     );
     return () => {
       cancelled = true;
       clearTimeout(id);
     };
-  }, [doc.q, doc.tool, doc.obstacles, online, busy, playing, active, recording, showJog, hardware.setup_revision]);
-  function replacePose(values) {
+  }, [doc.q, doc.tool, doc.tool_scene, doc.obstacles, online, busy, playing, active, recording, showJog, hardware.setup_revision]);
+  function replacePose(values, context) {
     poseEditor.current?.clearLocks();
-    edit(d => ({ ...d, q: [...values] }));
+    edit(d => ({ ...d, ...(context ? { ...context, tool_scene: context.tool_scene
+      ? { ...structuredClone(context.tool_scene), loads: { ...d.tool_scene?.loads, ...structuredClone(context.tool_scene.loads) } }
+      : null } : {}), q: [...values] }));
   }
   async function captureRobotPose(name) {
     if (capturePending.current || busy || playing || (locked && !(hardware.teaching && ["teaching", "support_hold"].includes(hardware.phase))) || !online) return;
@@ -325,9 +330,11 @@ function App() {
         if (docRef.current !== previous)
           throw Error("The project changed during capture. Save the robot pose again.");
         const measured = capturedRobotPose(state, previous.tool);
+        if (state.motor_states?.some(Boolean) && !sameInstalledTool(toolContext(previous), state.tool_context))
+          throw Error("The selected pose tool differs from the active powered session. End that session before changing its load.");
         poseEditor.current?.clearLocks();
         edit(d => ({ ...d, q: [...measured], poses: [
-          ...d.poses, { id: uid(), name: title, q: [...measured] },
+          ...d.poses, { id: uid(), name: title, q: [...measured], tool_context: toolContext(previous) },
         ] }));
         message(`Saved robot pose “${title}” to the library. Plan before moving to it.`);
       });
@@ -353,18 +360,20 @@ function App() {
     edit((d) => ({ ...d, q: constrained }));
   }
   function addMove(p) {
+    if (sequenceSize(doc.steps) >= MAX_SEQUENCE_STEPS) { message("The sequence is limited to 60 entries.", true); return; }
     edit((d) => ({
       ...d,
       steps: [
         ...d.steps,
-        { id: uid(), kind: "move", name: p.name, q: [...p.q] },
+        { id: uid(), kind: "move", name: p.name, q: [...p.q], tool_context: structuredClone(p.tool_context ?? null) },
       ],
     }));
     message(`Added “${p.name}” to the sequence.`);
   }
   async function buildPlan() {
-    if (doc.steps.some(s => s.kind === "linear_xy")) {
-      message("Remove legacy Linear XY steps before planning.", true);
+    const problem = sequenceProblem(doc.steps, doc.tool);
+    if (problem) {
+      message(problem, true);
       return;
     }
     const current = revision.current;
@@ -378,6 +387,7 @@ function App() {
       const result = await api("plan", {
         start_source: startSource,
         tool: doc.tool,
+        tool_scene: doc.tool_scene,
         start: doc.q,
         steps: doc.steps,
         speed: doc.speed,
@@ -391,16 +401,6 @@ function App() {
       message(
         `Plan ready from ${result.start_source === "live" ? "live robot" : "editor pose"} · ${result.duration.toFixed(1)} s · ${result.frames.length.toLocaleString()} checked samples`,
       );
-    });
-  }
-  function reorder(index, offset) {
-    edit((d) => {
-      const steps = [...d.steps];
-      [steps[index], steps[index + offset]] = [
-        steps[index + offset],
-        steps[index],
-      ];
-      return { ...d, steps };
     });
   }
   function demo() {
@@ -432,8 +432,18 @@ function App() {
       const state = await api("tool", { tool });
       setHardware(state);
       poseEditor.current?.clearLocks();
-      edit(d => ({ ...d, tool }));
+      edit(d => ({ ...d, tool, tool_scene: tool === d.tool ? d.tool_scene : null }));
       message(`Selected ${TOOLS[tool]}. Replan before execution.`);
+    });
+  }
+  async function transferTool() {
+    const current = revision.current;
+    await task(async () => {
+      const result = await api('tool-scene/transition', { tool: doc.tool, tool_scene: doc.tool_scene,
+        q: doc.q, attachment: doc.tool_scene.attachment === 'attached' ? 'docked' : 'attached', confirm: 'TRANSFER IN PREVIEW' });
+      if (current !== revision.current) return;
+      edit(d => ({ ...d, tool_scene: result.tool_scene }));
+      message('Preview transfer confirmed. The carried geometry and load model have changed; replan.');
     });
   }
   async function startTeaching() {
@@ -441,7 +451,7 @@ function App() {
     executionPending.current = true;
     try {
       await task(async () => {
-        const state = await api("teach", { confirm: "TEACH ON REBOT", obstacles: doc.obstacles });
+        const state = await api("teach", { confirm: "TEACH ON REBOT", obstacles: doc.obstacles, tool_context: toolContext(doc) });
         executionLease.current = state.lease;
         setHardware(state);
         invalidatePlan();
@@ -490,8 +500,12 @@ function App() {
   }
   async function returnControllerHome(jogSpeed, stillWanted) {
     const current = docRef.current;
+    const homeTool = projectHomeTool(current);
+    if (homeTool && !sameInstalledTool(homeTool, hardware.tool_context))
+      throw Error('Default Home requires a different tool/load model. Match its saved tool before returning Home.');
     const plan = await api("jog/home/plan", { lease: executionLease.current, tool: current.tool,
-      target: projectHome(current), speed: Math.max(.05, Math.min(current.speed, jogSpeed)), ramp: current.ramp });
+      target: projectHome(current), tool_context: toolContext(current),
+      speed: Math.max(.05, Math.min(current.speed, jogSpeed)), ramp: current.ramp });
     if (!stillWanted() || docRef.current !== current) return;
     const state = await api("continue", { plan_id: plan.id, lease: executionLease.current, confirm: "EXECUTE ON REBOT" });
     setHardware(state);
@@ -502,7 +516,7 @@ function App() {
     const point = docRef.current.poses.find(p => p.id === id);
     if (!point) return;
     history.current.end();
-    edit(d => withProjectHome(d, point.q));
+    edit(d => withProjectHome(d, point.q, point.tool_context ?? null));
   }
   async function cancelControllerJog() {
     if (executionLease.current && hardware.jog) {
@@ -519,7 +533,7 @@ function App() {
     setHardware(state);
     const values = capturedRobotPose(state, current.tool);
     if (docRef.current !== current) throw Error("Project changed; save the point again.");
-    const point = { id: uid(), name: title, q: [...values] };
+    const point = { id: uid(), name: title, q: [...values], tool_context: structuredClone(state.tool_context) };
     edit(d => ({ ...d, q: [...values], poses: [...d.poses, point] }));
     return point.id;
   }
@@ -578,12 +592,13 @@ function App() {
         }}
       />
       <main>
-        <PosePanel {...{ doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcpLabel, tcp, updateCartesian, task, message, edit, addMove }} />
+        <PosePanel {...{ doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcp, updateCartesian, task, message, edit, addMove }} />
         <section className="workspace">
           <div className="viewport">
             <Scene
               q={q}
               toolConfiguration={displayTool}
+              toolScene={active ? hardware.tool_context?.tool_scene : preview && plan ? planToolScene(plan, time) : doc.tool_scene}
               measuredPose={active || recording || Boolean(recordingPreview) || isReferenceHome(q, displayTool)}
               setupRevision={hardware.setup_revision}
               editorRef={poseEditor}
@@ -602,10 +617,6 @@ function App() {
               }}
               onTcp={(xyz) => {
                 setTcp(previous => previous && previous.every((v, i) => Math.abs(v - xyz[i]) < 1e-9) ? previous : xyz);
-                if (tcpLabel.current)
-                  tcpLabel.current.textContent = xyz
-                    .map((n) => (n * 1000).toFixed(1))
-                    .join(" / ");
               }}
             />
             <div className="view-heading">
@@ -617,14 +628,16 @@ function App() {
             </div>
             <div className="view-status">
               <span
-                className={"status-dot " + (check?.collision ? "bad" : "")}
+                className={"status-dot " + (check?.collision || check?.error ? "bad" : "")}
               />
-              {recordingPreview ? "Recorded setup preview · no motion" : check?.collision
+              {recordingPreview ? "Recorded setup preview · no motion" : check?.error
+                ? (/joint limits/i.test(check.error) ? "Pose outside joint limits" : "Pose check failed")
+                : check?.collision
                 ? "Pose in collision"
                 : check
                   ? "Pose checked"
                   : "Editing pose"}
-              <small>{check?.collision || (displayTool === "wingman" ? "Adapter v2 · nominal CAD" : "Official RS geometry")}</small>
+              <small>{check?.error || check?.collision || (displayTool === "wingman" ? "Adapter v2 · nominal CAD" : "Official RS geometry")}</small>
             </div>
             <div className="view-tools">
               {["iso", "front", "top"].map((v) => (
@@ -675,7 +688,7 @@ function App() {
                   <small>SECONDS</small>
                 </span>
                 <span>
-                  {plan ? plan.segments.length : doc.steps.length}
+                  {plan ? plan.segments.length : executedStepCount(doc.steps)}
                   <small>STEPS</small>
                 </span>
                 <span>
@@ -693,7 +706,7 @@ function App() {
                       "timeline-segment " + (currentStep === i ? "current" : "")
                     }
                     style={{ flex: Math.max(0.4, s.end - s.start) }}
-                    title={`${s.name} · ${s.method}`}
+                    title={`${s.name} · ${s.method}${s.loop_iteration ? ` · Run ${s.loop_iteration} of ${s.loop_count}` : ''}`}
                     onClick={() => {
                       setTime(s.start);
                       setPreview(true);
@@ -783,14 +796,15 @@ function App() {
             ))}
           </nav>
           <div className="scroll right-body">
-            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, reorder, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching }} />}
-            {tab === "scene" && <ScenePanel {...{ doc, edit, locked }} />}
+            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching }} />}
+            {tab === "scene" && <ScenePanel {...{ doc, edit, locked, hardware, transferTool }} />}
             {tab === "settings" && <>
               <div className="settings-actions">
                 <button onClick={() => setShowHotkeys(true)}>Hotkeys</button>
                 <button disabled={locked} onClick={() => file.current.click()}>Import project</button>
                 <button onClick={() => download("rebot-project.json", doc)}>Export project</button>
               </div>
+              <ToolPanel {...{ doc, edit, locked, hardware, message, plan }} />
               <HardwarePanel docTool={doc.tool} selectTool={selectTool} {...{ startTeaching, resumeTeaching, hardware, setHardware, locked, online, busy, active, recording, task, message, invalidatePlan, recordingPreview, setRecordingPreview }} obstacles={doc.obstacles} />
             </>}
           </div>

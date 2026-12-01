@@ -17,9 +17,10 @@ def identity(config):
     config = {**config, 'control_hz': config.get('control_hz', 50)}
     files = [URDF, ROOT / 'public/robot/joint_profile.json',
              ROOT / 'public/robot/tools/wingman/assembly.urdf',
-             ROOT / 'public/robot/tools/wingman/manifest.json']
+             ROOT / 'public/robot/tools/wingman/manifest.json',
+             ROOT / 'public/robot/tools/wingman/attachments/manifest.json']
     files += [ROOT / 'rebot_planner' / name for name in
-              ('gravity.py', 'hardware.py', 'model.py', 'collision_monitor.py', 'command_limits.py')]
+              ('gravity.py', 'hardware.py', 'model.py', 'collision_monitor.py', 'command_limits.py', 'tool_loads.py')]
     data = {'files': {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
             'hardware': {k: config.get(k) for k in
                          ('tool', 'model_sign', 'model_offset', 'joint_limits', 'kp', 'kd', 'control_hz')}}
@@ -39,7 +40,7 @@ def load_profile(path, config):
         if (config or {}).get('tool') != 'wingman':
             raise ValueError('Gravity support currently requires the six-motor Wingman assembly.')
         if data['loads']['wingman_tcp']['mass_kg'] != 0:
-            raise ValueError('Attached payloads require matching collision geometry; only the bare Wingman is supported.')
+            raise ValueError('Keep wingman_tcp mass zero in the base profile; select a removable assembly with matching geometry and load in Scene.')
         if data.get('tool_manifest_sha256') != hashlib.sha256((ROOT / 'public/robot/tools/wingman/manifest.json').read_bytes()).hexdigest():
             raise ValueError('Gravity load data does not match the installed Wingman assembly.')
     except (ValueError, TypeError, KeyError) as exc:
@@ -108,13 +109,16 @@ class GravityModel:
         if model.tool != 'wingman':
             raise ValueError('Wingman gravity must not use gripper geometry.')
         self.model, self.profile = model, profile
-        root = robot_root('wingman')
+        from .tool_loads import require_carried_load
+        scene = getattr(model, 'tool_scene', None)
+        require_carried_load(scene)
+        root = robot_root('wingman', scene)
         self.joints = {j.get('name'): j for j in root.findall('joint')}
         parents = {j.find('child').get('link'): j for j in self.joints.values()}
         self.loads = []
         for link in root.findall('link'):
             name = link.get('name')
-            if name == 'base_link':
+            if name in ('base_link', 'tool_holder', 'docked_tool', 'tool_tcp'):
                 continue
             if name in profile['loads']:
                 mass, com = profile['loads'][name]['mass_kg'], profile['loads'][name]['com_m']

@@ -11,10 +11,10 @@ export const ACTIONS = { none: "Unassigned", save: "Save point", rename: "Rename
     .flatMap(([key, title]) => [[`${key}-`, `${title} −`], [`${key}+`, `${title} +`]])) };
 export const DEFAULT_MAPPING = {
   axes: { lx: { command: "none", invert: false }, ly: { command: "z", invert: true },
-    rx: { command: "j4", invert: false }, ry: { command: "j5", invert: true } },
+    rx: { command: "j5", invert: true }, ry: { command: "j4", invert: true } },
   buttons: { A: "save", X: "rename", B: "pause", Y: "reset_speed", L: "j6-", R: "j6+",
     ZL: "j1-", ZR: "j1+", GL: "slower", GR: "faster", minus: "rewind", plus: "redo",
-    up: "y+", down: "y-", left: "x-", right: "x+", LS: "none", RS: "none",
+    up: "x+", down: "x-", left: "y+", right: "y-", LS: "none", RS: "none",
     capture: "save", home: "pause" }, deadzone: .15,
 };
 export function sanitizeMapping(value) {

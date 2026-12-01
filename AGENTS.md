@@ -53,7 +53,16 @@ background services without a new explicit request.
 - Keep the installed tool explicit across hardware, plans, geometry, and traces.
   Wingman has six motors: never query or command J7. Model arrays retain the
   legacy seventh slot as zero during Wingman planning; retain J7 calibration
-  for returning to the gripper. Tool selection requires disconnection.
+  for returning to the gripper. Changing between gripper and Wingman motor
+  assemblies requires disconnection. Removable tools are selected on poses,
+  without a separate Settings confirmation; powered runs change their tool
+  model only at server-planned dock transfers.
+- The holder uses a frozen coupling-frame snapshot of the taught Docked pose.
+  Preserve `docs/hardware/wingman-dock-reference-2026-12-01.json` and the prior
+  reference. Updating a holder reference must keep project scene, pose, sequence,
+  and Home snapshots consistent without changing their angles or carried tools.
+  The taught datum and allowed mating contact do not certify the physical latch
+  or the provisional holder CAD registration.
 - Promote reviewed Wingman CAD through `scripts/build_wingman_assets.py` into
   `public/robot/tools/wingman/`, retaining source hashes and licenses. Do not add
   CAD dependencies to the live controller or use gripper inertials for Wingman.
@@ -85,8 +94,13 @@ background services without a new explicit request.
   on other joints. All-motor disable is for explicit Release, disconnect,
   shutdown, or interrupted startup before the full supported run is established.
 - Never widen limits, suppress collision pairs, clear faults, or change calibration
-  merely to make a test or a live pose pass. Keep measured feedback distinct from
-  the bounded planning representation. J7 is nominal per-finger travel, not jaw gap.
+  merely to make a test or a live pose pass. The operator explicitly allows mutual
+  contact among the fixed tool holder, robot-side changer/mounting adapter, and
+  removable tool-side connector. Keep that allowance limited to the separated
+  changer collision meshes in `model.py`; retain checks against the arm, wrist
+  rotor, harness, pipette, and workcell obstacles. Apply the same rules in planning
+  and isolated live geometry workers. Keep measured feedback distinct from the
+  bounded planning representation. J7 is nominal per-finger travel, not jaw gap.
 - Run `npm test` and `npm run build` for control/planner/UI changes. The suite uses
   fake motors. For physics changes also run
   `./scripts/physics.sh -m unittest tests.test_physics -v`.

@@ -175,3 +175,40 @@ test('default Home survives empty libraries, legacy import, tool changes and und
  for (const homes of [null, [], {wingman:[0]}, {wingman:target.map(()=>NaN)}, {unknown:HOME}])
    assert.throws(()=>validateDocument({...d,homes}));
 });
+
+test('Default Home saves its own tool, preserves it on angle edits, and round trips independently', async () => {
+ const {projectHome,projectHomeTool,withProjectHome,withProjectHomeTool}=await import('../web/src/document.js');
+ const {poseToolContext,initialToolScene}=await import('../web/src/toolScene.js');
+ const {createHistory}=await import('../web/src/history.js');
+ const doc={...defaultDocument(),tool:'wingman',poses:[{name:'docked',q:[...HOME_REFERENCE.q]}]};
+ doc.tool_scene=initialToolScene(doc.poses);
+ const pipette=poseToolContext(doc,null,'pipette');
+ pipette.tool_scene.loads.pipette.mass_kg=.51;
+ pipette.tool_scene.tcp_m=[-.16,.004,.07];
+ const selected=withProjectHomeTool(doc,pipette);
+ pipette.tool_scene.loads.pipette.mass_kg=.9;
+ assert.equal(projectHomeTool(selected).tool_scene.loads.pipette.mass_kg,.51);
+ assert.deepEqual(selected.tool_scene,doc.tool_scene,'Assigning Home does not change the editor or installation');
+ assert.deepEqual(projectHome(selected),projectHome(doc));
+ const changed=withProjectHome(selected,[...HOME_REFERENCE.q.slice(0,5),.1,0]);
+ assert.deepEqual(projectHomeTool(changed),projectHomeTool(selected),'Joint edits keep the saved tool');
+ const restored=validateDocument(JSON.parse(JSON.stringify(changed)));
+ assert.deepEqual(projectHomeTool(restored),projectHomeTool(selected));
+ assert.deepEqual(projectHome(restored),projectHome(changed));
+ assert.equal(projectHomeTool({...restored,tool:'gripper'}),null);
+ const snapshot=projectHomeTool(restored); snapshot.tool_scene.loads.pipette.mass_kg=1;
+ assert.equal(projectHomeTool(restored).tool_scene.loads.pipette.mass_kg,.51);
+ const none=poseToolContext(doc,projectHomeTool(selected),'none');
+ const copied=withProjectHome(selected,HOME_REFERENCE.q,none);
+ assert.equal(projectHomeTool(copied).tool_scene.attachment,'docked');
+ assert.deepEqual(projectHomeTool(copied).tool_scene.loads,{});
+ const history=createHistory(); history.record(selected);
+ assert.deepEqual(projectHomeTool(history.undo(copied)),projectHomeTool(selected));
+ assert.deepEqual(projectHomeTool(history.redo(selected)),none);
+ const legacy=validateDocument({...doc,tool_scene:{...doc.tool_scene,attachment:'attached'}});
+ assert.equal(projectHomeTool(legacy),null,'Old Home must not silently adopt the active adapter');
+ assert.equal(projectHomeTool(withProjectHomeTool(selected,null)),null);
+ for(const home_tool_contexts of [null,[],{unknown:null},{wingman:{tool:'gripper',tool_scene:null}},{wingman:{tool:'invalid',tool_scene:null}}])
+   assert.throws(()=>validateDocument({...doc,home_tool_contexts}));
+ assert.throws(()=>withProjectHomeTool(doc,{tool:'gripper',tool_scene:null}),/must match/);
+});

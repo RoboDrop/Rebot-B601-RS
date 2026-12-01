@@ -1,0 +1,259 @@
+{
+  "status": "PROTOTYPE; physical fit, grip strength, and docking unverified",
+  "units": "mm",
+  "parts": [
+    {
+      "name": "saddle_PROTOTYPE",
+      "valid_cad": true,
+      "solids": 1,
+      "watertight": true,
+      "consistent_winding": true,
+      "volume_mm3": 52325.39915598335,
+      "bounds_mm": [
+        [
+          -32.9852294921875,
+          -35.0,
+          1.5
+        ],
+        [
+          48.0,
+          35.0,
+          48.5
+        ]
+      ],
+      "triangles": 5902
+    },
+    {
+      "name": "lower_cradle_PROTOTYPE",
+      "valid_cad": true,
+      "solids": 1,
+      "watertight": true,
+      "consistent_winding": true,
+      "volume_mm3": 13414.688944526662,
+      "bounds_mm": [
+        [
+          -12.0,
+          -35.0,
+          -24.180095672607422
+        ],
+        [
+          48.0,
+          35.0,
+          -1.5
+        ]
+      ],
+      "triangles": 2682
+    },
+    {
+      "name": "fit_test_upper",
+      "valid_cad": true,
+      "solids": 1,
+      "watertight": true,
+      "consistent_winding": true,
+      "volume_mm3": 5036.806344756819,
+      "bounds_mm": [
+        [
+          -12.0,
+          -35.0,
+          1.5
+        ],
+        [
+          -2.0,
+          35.0,
+          21.495588302612305
+        ]
+      ],
+      "triangles": 1210
+    },
+    {
+      "name": "fit_test_lower",
+      "valid_cad": true,
+      "solids": 1,
+      "watertight": true,
+      "consistent_winding": true,
+      "volume_mm3": 5248.530435899581,
+      "bounds_mm": [
+        [
+          -12.0,
+          -35.0,
+          -21.495588302612305
+        ],
+        [
+          -2.0,
+          35.0,
+          -1.5
+        ]
+      ],
+      "triangles": 1162
+    }
+  ],
+  "profiles": [
+    {
+      "band": 1,
+      "from_nozzle_mm": [
+        117,
+        127
+      ],
+      "mid_section_bounds_yz_mm": [
+        -13.682999780715996,
+        -14.931936006474636,
+        15.682999780715996,
+        14.9319363863613
+      ],
+      "approx_half_liner_length_mm": 41.518664500212324
+    },
+    {
+      "band": 2,
+      "from_nozzle_mm": [
+        131,
+        141
+      ],
+      "mid_section_bounds_yz_mm": [
+        -15.089355652881009,
+        -15.98781582391432,
+        16.356105392673594,
+        15.98781629919763
+      ],
+      "approx_half_liner_length_mm": 44.81132194027054
+    }
+  ],
+  "pipette_transform": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      -129.0
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+    ],
+    [
+      -1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "wingman_transform": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      7.043051796859
+    ],
+    [
+      0.0,
+      0.0,
+      -1.0,
+      -4.471143722534
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      52.923215189212996
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "sources": {
+    "pipette": {
+      "path": "/Users/neilson/Documents/Codex/2026-11-15/thi/outputs/best_estimate_pipette_v2_symmetric_mm.stl",
+      "sha256": "6b87d285c21dd9e8fa54a880a6bc0105b09aab73a4e69a5be1075aaa8d7be7da"
+    },
+    "wingman": {
+      "path": "/Users/neilson/Documents/ChatGPT/Rebot-B601-RS/docs/cad/triplea-wingman/stl/WM1-P-02-01-01_tool-side.stl",
+      "sha256": "b00ca8fde14d09c0f36208eef581dc9076e3044e02a4c8f9aa177a051e5bad79"
+    },
+    "wingman_step": {
+      "path": "docs/cad/triplea-wingman/source/8412/8412/8412.STEP",
+      "sha256": "5932b77c8d62fe24ac86e2cd93dd3d1b4653dfbb79931ae53b004f932e34217a"
+    }
+  },
+  "mating_face_z_mm": 46.0,
+  "pipette_axis_parallel_to_mating_face": true,
+  "mount_screw_M6x16_with_1mm_washer_engagement_mm": 5,
+  "manufacturer_max_mount_screw_insertion_mm": 6.5,
+  "load_rating": null,
+  "physical_tests_performed": false,
+  "geometric_checks": {
+    "full_resolution_pipette_intersections_mm3": {
+      "saddle_PROTOTYPE": 0.0,
+      "lower_cradle_PROTOTYPE": 0.0
+    },
+    "supplier_STEP_intersections_mm3": {
+      "saddle_PROTOTYPE": 0,
+      "lower_cradle_PROTOTYPE": 0
+    },
+    "printed_part_intersections_mm3": {
+      "saddle_PROTOTYPE/lower_cradle_PROTOTYPE": 0
+    },
+    "M6_driver_access_saddle_only_intersections_mm3": {
+      "17.67766952966369,17.677669529663685": 0,
+      "-17.677669529663685,17.67766952966369": 0,
+      "-17.677669529663692,-17.677669529663685": 0,
+      "17.677669529663685,-17.677669529663692": 0
+    },
+    "M4_driver_access_intersections_mm3": {
+      "-7,-28": 0,
+      "-7,28": 0,
+      "7,-28": 0,
+      "7,28": 0
+    },
+    "sampled_minimum_hard_clearance_in_clamping_bands_mm": 1.8800742655465015,
+    "sample_count": 2841,
+    "control_envelope": {
+      "clamp_end_from_nozzle_mm": 141,
+      "conservative_front_keepout_start_from_nozzle_mm": 145,
+      "axial_clamp_to_keepout_margin_mm": 4,
+      "control_stroke_and_hand_access_physically_verified": false,
+      "front_access_box_assembly_xyz_mm": [
+        [
+          16.0,
+          8,
+          -28
+        ],
+        [
+          170,
+          100,
+          28
+        ]
+      ],
+      "front_access_box_intersections_mm3": {
+        "saddle_PROTOTYPE": 0,
+        "lower_cradle_PROTOTYPE": 0,
+        "wingman": 0
+      },
+      "M6_fastener_intersections_mm3": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "pipette_axis_to_horizontal_mating_plane_angle_deg": 0.0,
+    "all_checks_passed": true
+  },
+  "photo_evidence_sha256": "6eb25a26dfbb638d3ef72c74cbaf94861d94b5ab6dc154efe76ed91a03bd66a6"
+}
