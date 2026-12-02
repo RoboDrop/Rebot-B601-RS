@@ -56,6 +56,9 @@ TIMING_HOLD_REASON = 'Control timing interrupted; motion cancelled. Fixed powere
 # Initial motor enable has a separate, tighter start-pose check below.
 TRACKING_TOLERANCE = np.array([0.18] * 6 + [0.004])
 HOLD_TARGET_TOLERANCE = np.array([0.015] * 6 + [0.0005])
+# Feedback within this band past a recorded limit is the arm resting on its
+# stop (e.g. J3 compressing the folded-Home bumper ~0.03°), not a pose beyond it.
+LIMIT_FEEDBACK_TOLERANCE = np.array([0.002, 0.003, 0.002, 0.002, 0.002, 0.002, 0.00005])
 HOLD_SLOPE_LIMIT = np.array([0.01] * 6 + [0.0005])
 HOLD_RANGE_LIMIT = np.array([0.003] * 6 + [0.0003])
 # Base-joint (J1) Coulomb friction feedforward, applied only while the
@@ -68,7 +71,14 @@ HOLD_RANGE_LIMIT = np.array([0.003] * 6 + [0.0003])
 # J2/J3 (2026-12-02 traces at kp 150): moving lag fits ~0.07 N·m Coulomb plus
 # ~1.4–1.6 N·m·s/rad viscous on J2, and ~0.2–0.25 N·m total on J3 at typical
 # speeds. Values are set slightly below those fits to avoid overcompensation.
+# MOVING_FRICTION_NM applies while a joint moves in the positive model
+# direction; MOVING_FRICTION_NEGATIVE_NM while it moves negative. J3 is
+# asymmetric: a 2026-12-02 free-air ±30 mm Y trace (J1 ≈ -46°) tracked within
+# ~0.01° moving positive at 0.2 N·m, but lagged 0.15–0.25° (≈0.4–0.6 N·m at
+# kp 150) moving negative, ending each -Y stroke ~1 mm off the line. 0.55 N·m
+# then led by ~0.05° on a free-air square, so 0.4 N·m is used.
 MOVING_FRICTION_NM = np.array([0.5, 0.07, 0.2, 0., 0., 0., 0.])
+MOVING_FRICTION_NEGATIVE_NM = np.array([0.5, 0.07, 0.4, 0., 0., 0., 0.])
 MOVING_VISCOUS_NM_S_RAD = np.array([0., 1.2, 0., 0., 0., 0., 0.])
 MOVING_FRICTION_VELOCITY_RAD_S = 0.01
 # Never let friction feedforward dominate at high joint speeds.
@@ -78,9 +88,72 @@ MOVING_FRICTION_LIMIT_NM = 0.8
 def moving_friction(velocity):
     """Model-coordinate friction feedforward for a commanded joint velocity."""
     velocity = np.asarray(velocity, dtype=float)
-    effort = (MOVING_FRICTION_NM * np.tanh(velocity / MOVING_FRICTION_VELOCITY_RAD_S)
+    coulomb = np.where(velocity < 0, MOVING_FRICTION_NEGATIVE_NM, MOVING_FRICTION_NM)
+    effort = (coulomb * np.tanh(velocity / MOVING_FRICTION_VELOCITY_RAD_S)
               + MOVING_VISCOUS_NM_S_RAD * velocity)
     return np.clip(effort, -MOVING_FRICTION_LIMIT_NM, MOVING_FRICTION_LIMIT_NM)
+
+
+# Drive torque ripple (2026-12-02): J1–J3 each showed a repeatable ~0.2 N·m torque
+# ripple 126 times per output revolution (2.857°; consistent with the drives'
+# electrical period through the gearbox), which made slow Cartesian moves wobble
+# at 2–4 Hz. Not felt by hand with motors off, so it is not passive cogging.
+# Optional `torque_ripple` in the local hardware profile holds Fourier
+# coefficients fitted from slow powered sweeps. It is feedforward on the
+# commanded angle only, faded with commanded velocity like friction, so holds,
+# stops and teaching carry none of it. It is disabled if model_offset changed.
+RIPPLE_LIMIT_NM = 0.4
+RIPPLE_COEFFICIENT_LIMIT_NM = 0.3
+
+
+def torque_ripple_spec(config):
+    """Validated ripple compensation from a hardware profile, or None if absent/stale."""
+    spec = (config or {}).get('torque_ripple')
+    if spec is None:
+        return None
+    cycles, harmonics, joints = spec.get('cycles_per_rev'), spec.get('harmonics'), spec.get('joints')
+    if (not isinstance(cycles, int) or not 1 <= cycles <= 1000 or not isinstance(harmonics, int)
+            or not 1 <= harmonics <= 5 or not isinstance(joints, list) or not 1 <= len(joints) <= 6):
+        raise ValueError('torque_ripple needs cycles_per_rev, harmonics and per-joint coefficients')
+    rows = []
+    for joint in joints:
+        row = [np.asarray(joint.get(key), dtype=float) for key in ('unsigned_nm', 'signed_nm')]
+        if any(r.shape != (2 * harmonics,) or not np.all(np.isfinite(r))
+               or np.any(np.abs(r) > RIPPLE_COEFFICIENT_LIMIT_NM) for r in row):
+            raise ValueError('torque_ripple coefficients must be finite and within ±0.3 N·m')
+        rows.append(row)
+    offsets = spec.get('model_offset')
+    if (not isinstance(offsets, list) or len(offsets) != len(rows)
+            or any(abs(a - b) > 1e-9 for a, b in zip(offsets, config['model_offset']))):
+        return None  # Encoder zero changed: the fitted phase no longer applies.
+    return {'cycles': cycles, 'harmonics': harmonics, 'rows': rows}
+
+
+def ripple_feedforward(spec, target, velocity):
+    """Model-coordinate ripple cancellation at the commanded angle; zero at rest."""
+    effort = np.zeros(7)
+    if spec is None:
+        return effort
+    target, velocity = np.asarray(target, dtype=float), np.asarray(velocity, dtype=float)
+    orders = np.arange(1, spec['harmonics'] + 1)
+    for j, (unsigned, signed) in enumerate(spec['rows']):
+        phase = orders * spec['cycles'] * target[j]
+        basis = np.ravel(np.column_stack([np.cos(phase), np.sin(phase)]))
+        direction = np.tanh(velocity[j] / MOVING_FRICTION_VELOCITY_RAD_S)
+        effort[j] = abs(direction) * (unsigned @ basis) + direction * (signed @ basis)
+    return np.clip(effort, -RIPPLE_LIMIT_NM, RIPPLE_LIMIT_NM)
+
+
+def geometry_pose(measured, joint_limits):
+    """Measured pose for collision geometry. Overruns inside the limit noise band
+    are the arm resting on its recorded stop and are projected onto it; larger
+    overruns stay as measured so collision checks still see them. Tracking,
+    holds, gravity and traces keep the raw measured pose."""
+    measured = np.asarray(measured, dtype=float)
+    lower, upper = validate_limits(joint_limits or PROFILE)
+    clipped = np.clip(measured, lower, upper)
+    inside = np.abs(measured - clipped) <= LIMIT_FEEDBACK_TOLERANCE
+    return np.where(inside, clipped, measured).tolist()
 
 
 class _HoldPositionWindow:
@@ -210,6 +283,7 @@ class Hardware:
         self.actual = None
         self.raw = None
         self.measured = None
+        self.ripple_spec = None
         self.temperatures = []
         self.elapsed = 0.0
         self.feedback_ages = []
@@ -253,6 +327,7 @@ class Hardware:
         }
         if self.config:
             validate_limits(self.config.get("joint_limits", PROFILE))
+            torque_ripple_spec(self.config)
             c = self.config
             for key in ("model_sign", "model_offset", "kp", "kd"):
                 values = c.get(key)
@@ -461,7 +536,7 @@ class Hardware:
         lower, upper = validate_limits(config.get("joint_limits", PROFILE))
         # Feedback noise allowance around the operator-confirmed recorded endpoints.
         # Command limits remain the exact measured profile bounds.
-        tolerance = np.array([0.002, 0.003, 0.002, 0.002, 0.002, 0.002, 0.00005])
+        tolerance = LIMIT_FEEDBACK_TOLERANCE
         outside = np.flatnonzero((q < lower - tolerance) | (q > upper + tolerance))
         if len(outside):
             details = []
@@ -480,6 +555,10 @@ class Hardware:
                     )
             raise ValueError("Live pose outside model limits: " + "; ".join(details))
         return np.clip(q, lower, upper)
+
+    def geometry_pose(self, measured=None):
+        return geometry_pose(self.measured if measured is None else measured,
+                             self.config.get("joint_limits", PROFILE))
 
     def to_motor(self, q):
         q = vector(q).copy()
@@ -510,9 +589,11 @@ class Hardware:
                  float(gravity[i] * self.config['model_sign'][i]) if gravity is not None else 0.)
                 for i in range(self.motor_count)]
 
-    def with_moving_friction(self, commands, velocity):
-        """Add friction feedforward to sent commands only; never to cached holds."""
+    def with_moving_friction(self, commands, velocity, target=None):
+        """Add friction (and drive-ripple) feedforward to sent commands only; never to cached holds."""
         friction = moving_friction(velocity)
+        if target is not None:
+            friction = friction + ripple_feedforward(self.ripple_spec, target, velocity)
         return [(*command[:4], command[4] + float(friction[i] * self.config['model_sign'][i]))
                 for i, command in enumerate(commands)]
 
@@ -1097,7 +1178,7 @@ class Hardware:
             monitor = CollisionMonitor(self.active_obstacles, self._check_abort, tool=self.tool,
                                        tool_scene=plan.get('tool_scene'))
             try:
-                monitor.initial(state['measured'], self._check_abort)
+                monitor.initial(self.geometry_pose(state['measured']), self._check_abort)
                 with self.transition_lock:
                     current = self.home_state(lease)
                     if (plan.get('jog_generation') != self.jog_generation
@@ -1286,12 +1367,20 @@ class Hardware:
             plan = {**plan, 'gravity_compensation': bool(self.gravity_status['ready'])}
             self.trace = MotionTrace(plan, self.control_hz)
             self.trace.metadata["software"] = self.software
+            self.ripple_spec = torque_ripple_spec(self.config)
+            self.trace.metadata["torque_ripple"] = {
+                "active": self.ripple_spec is not None,
+                "configured": bool(self.config.get("torque_ripple")),
+                "limit_nm": RIPPLE_LIMIT_NM,
+                "note": "Commanded-angle Fourier feedforward for drive torque ripple, faded by "
+                        "tanh(v/scale) like friction; inactive if model_offset changed since the fit."}
             self.trace.metadata["friction_feedforward"] = {
                 "coulomb_nm": MOVING_FRICTION_NM[:self.motor_count].tolist(),
+                "coulomb_negative_nm": MOVING_FRICTION_NEGATIVE_NM[:self.motor_count].tolist(),
                 "viscous_nm_s_rad": MOVING_VISCOUS_NM_S_RAD[:self.motor_count].tolist(),
                 "limit_nm": MOVING_FRICTION_LIMIT_NM,
                 "velocity_scale_rad_s": MOVING_FRICTION_VELOCITY_RAD_S,
-                "note": "Added to sent motion commands as coulomb*tanh(v/scale) + viscous*v, clipped to limit; "
+                "note": "Added to sent motion commands as coulomb*tanh(v/scale) + viscous*v (coulomb_negative_nm when v < 0), clipped to limit; "
                         "zero at rest, during teaching and in cached powered-hold commands."}
             self.trace.metadata['gravity'] = deepcopy(self.gravity_status)
             self.trace.metadata["torque_feedback_note"] = TORQUE_FEEDBACK_NOTE
@@ -1606,7 +1695,7 @@ class Hardware:
                 raise RuntimeError(
                     "Arm moved during mode setup; capture the live pose and replan"
                 )
-            monitor.initial(self.measured, self._check_abort)
+            monitor.initial(self.geometry_pose(), self._check_abort)
             alignment = plan_start_alignment(q, plan)
             if self.jog_session:
                 # Start from fresh measured angles; never move back to a cached
@@ -1627,7 +1716,7 @@ class Hardware:
             self._feedback()
             if np.any(np.abs(np.array(self.actual) - q) > np.array([.001] * 6 + [.00005])):
                 raise RuntimeError("Arm moved during startup checks; replan from the current pose")
-            monitor.initial(self.measured, self._check_abort)
+            monitor.initial(self.geometry_pose(), self._check_abort)
             self.trace.metadata["startup_alignment"] = alignment
             # Preload a hold at the checked live pose with the already verified
             # profile gains. A zero-Kp enable lets a gravity-loaded joint sag
@@ -1646,7 +1735,7 @@ class Hardware:
                 self._feedback()
                 if np.any(np.abs(np.asarray(self.actual) - q) > np.array([.001] * 6 + [.00005])):
                     raise RuntimeError('Arm moved during jog setup; start jogging again')
-                monitor.initial(self.measured, self._check_abort)
+                monitor.initial(self.geometry_pose(), self._check_abort)
                 if self.support_enabled:
                     self._gravity_update(monitor, self.measured)
             # Start scheduling protection after isolated workers are warm, so
@@ -1660,7 +1749,7 @@ class Hardware:
             # Native activity initialization can take time on its first use.
             # Refresh geometry/feedforward before enabling rather than starting
             # with an aged result and immediately faulting in the powered loop.
-            monitor.initial(self.measured, self._check_abort)
+            monitor.initial(self.geometry_pose(), self._check_abort)
             if self.support_enabled:
                 self._gravity_update(monitor, self.measured)
             initial_commands = self.position_commands(q, np.zeros(7),
@@ -1730,14 +1819,14 @@ class Hardware:
                                 self.tool_scene = change['tool_scene']
                                 self._tool_context = tool_contexts[tool_index - 1]
                                 self._tool_identity = tool_identities[tool_index - 1]
-                    monitor.check(measured)
+                    monitor.check(self.geometry_pose(measured))
                     if transfer_pending is not None:
                         if monitor.latest is not None:
                             transfer_pending = None
                         elif now - transfer_pending > .25:
                             raise SupportPause('Tool transfer model feedback missing; powered hold requested')
                     if self.home_monitor is not None:
-                        self.home_monitor.check(measured)
+                        self.home_monitor.check(self.geometry_pose(measured))
                         if time.monotonic() - self.home_input_at > .35:
                             if self.support_enabled:
                                 raise SupportPause('Controller input lost during Return Home; powered hold requested')
@@ -1818,7 +1907,7 @@ class Hardware:
                         damping=damping, stiffness=stiffness)
                     # Teaching releases stiffness and is guided by hand: no friction push.
                     commands = (base_commands if self.teaching_session
-                                else self.with_moving_friction(base_commands, velocity))
+                                else self.with_moving_friction(base_commands, velocity, target))
                     command_at = time.monotonic()
                     if command_at - tick > .15:
                         raise ControlLoopOverrun(tick, command_at, 'before_send')
@@ -2159,7 +2248,7 @@ class Hardware:
                 try:
                     for checker in (monitor, self.home_monitor):
                         if checker is not None:
-                            checker.check(self.measured)
+                            checker.check(self.geometry_pose())
                 except Exception as exc:
                     issues.append(str(exc))
                 if issues:

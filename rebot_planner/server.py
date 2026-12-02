@@ -7,7 +7,7 @@ from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .hardware import Hardware
+from .hardware import Hardware, geometry_pose
 from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
 from .planning_worker import PlanningWorker, shared_collision_pool
@@ -293,7 +293,7 @@ class Application:
 
                 payload = {key: value for key, value in data.items() if key != "lease"}
                 payload.update(start=start)
-                plan = self.held_planner.plan(payload, list(state["measured"]),
+                plan = self.held_planner.plan(payload, geometry_pose(state["measured"], state.get("joint_limits")),
                                               check_state=check_held_session)
                 check_held_session()
                 plan.update(start_source="held", hold_generation=generation,
@@ -317,7 +317,7 @@ class Application:
                     if state['phase'] != 'ready' or any(state['motor_states']):
                         raise ValueError('Stop the active robot run before planning a new sequence')
                     payload['start'] = list(state['actual'])
-                    measured = state['measured']
+                    measured = geometry_pose(state['measured'], state.get('joint_limits'))
                 plan = self.held_planner.plan(payload, measured)
                 plan['start_source'] = source
                 self.bind_tool_plan(plan)
@@ -348,11 +348,12 @@ class Application:
                     raise ValueError(
                         "Stop the active robot run before planning a new sequence"
                     )
-                # Boundary projection is for planning only. Check the original
-                # measured geometry too; a tolerated overrun is no collision waiver.
+                # Check measured geometry, with overruns inside the limit noise
+                # band (e.g. J3 compressing the folded-Home bumper ~0.03°)
+                # projected onto the stop; larger overruns are still checked raw.
                 measured = state.get("measured")
                 if measured is not None:
-                    collision = model.collision(measured)
+                    collision = model.collision(geometry_pose(measured, state.get("joint_limits")))
                     if collision:
                         raise ValueError("Live pose collision: " + collision)
                 # Saved poses are targets, not the robot's starting position.
@@ -392,7 +393,8 @@ class Application:
                        'steps': [{'kind': 'move', 'name': 'Return to Home', 'q': data['target'], 'tool_context': context}],
                        'speed': data['speed'], 'ramp': data['ramp'],
                        'obstacles': self.hardware.active_obstacles}
-            plan = self.held_planner.plan(payload, state['measured'], timeout=45, check_state=check_state)
+            plan = self.held_planner.plan(payload, geometry_pose(state['measured'], state.get('joint_limits')),
+                                          timeout=45, check_state=check_state)
             check_state()
             plan.update(return_home=True, start_source='held', jog_generation=generation,
                         hold_generation=state['hold_generation'], measured_start=state['measured'])

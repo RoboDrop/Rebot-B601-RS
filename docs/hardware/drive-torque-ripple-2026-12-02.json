@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-02",
+  "scope": "Wingman adapter carried, removable tool docked; J1-J3 RobStride drives in host MIT mode at 50 Hz",
+  "finding": "J1-J3 each show a repeatable powered torque ripple of ~0.2 N·m at exactly 126 cycles per output revolution (2.857°), consistent with the drive electrical period through the gearbox. Operator felt no notch by hand with motors off (not passive cogging). It made slow Cartesian strokes wobble at 2-4 Hz.",
+  "method": "Slow powered sweeps (J1 -63..-28°, J2 62..95°, J3 40..70°, two round trips each, ~12°/s peak). PD torque kp*e + kd*de regressed on an inertia term plus 3 harmonics of 126 cycles/rev, unsigned and direction-signed. Validated on two 70 mm square runs not used in the fit.",
+  "fit_r2": {
+    "J1": 0.917,
+    "J2": 0.807,
+    "J3": 0.809
+  },
+  "square_holdout_r2": {
+    "J1": 0.88,
+    "J2": 0.69,
+    "J3": 0.68
+  },
+  "torque_ripple_profile": {
+    "cycles_per_rev": 126,
+    "harmonics": 3,
+    "model_offset": [
+      0.04175836453214288,
+      -0.016745958069805056,
+      -0.010865688309422694
+    ],
+    "joints": [
+      {
+        "joint": 1,
+        "unsigned_nm": [
+          -0.02816,
+          -0.2317,
+          0.00964,
+          0.01393,
+          -0.00237,
+          0.00665
+        ],
+        "signed_nm": [
+          0.02949,
+          -0.00845,
+          0.01244,
+          -0.00461,
+          -0.00797,
+          0.00202
+        ],
+        "sweep_r2": 0.917,
+        "square_holdout_r2": 0.885
+      },
+      {
+        "joint": 2,
+        "unsigned_nm": [
+          -0.14148,
+          -0.12849,
+          0.00858,
+          -0.00203,
+          -7e-05,
+          0.00206
+        ],
+        "signed_nm": [
+          0.03347,
+          -0.0192,
+          -0.01247,
+          0.0116,
+          -0.00232,
+          0.00871
+        ],
+        "sweep_r2": 0.807,
+        "square_holdout_r2": 0.685
+      },
+      {
+        "joint": 3,
+        "unsigned_nm": [
+          -0.08786,
+          -0.18902,
+          -0.02807,
+          -0.00914,
+          -0.01239,
+          -0.00651
+        ],
+        "signed_nm": [
+          0.0786,
+          -0.02559,
+          0.02257,
+          -0.03109,
+          0.0021,
+          -0.00578
+        ],
+        "sweep_r2": 0.809,
+        "square_holdout_r2": 0.677
+      }
+    ],
+    "source": "2026-12-02 slow powered J1-J3 sweeps (.runtime/analysis/y-straightness-2026-12-02/trace_sweep.json, fit3.py): PD torque kp*e+kd*de regressed on inertia plus 3 harmonics of 126 cycles/rev, unsigned and direction-signed; validated on two 70 mm square traces."
+  },
+  "hardware_profile_changes_same_session": {
+    "kp": "J1 100 -> 150",
+    "kd": "J1 6.8 -> 8.3",
+    "friction": "J3 negative-direction moving assist 0.4 N·m (positive 0.2)"
+  },
+  "results_tcp_wobble_0p7_6hz_rms_mm": {
+    "70 mm XY square, before tuning": 0.425,
+    "after J1 kp 150": 0.369,
+    "after ripple feedforward": 0.223,
+    "180 mm vertical YZ square with ripple feedforward": 0.207
+  },
+  "results_geometry": {
+    "70 mm XY square": "sides 69.1-70.4 mm, corners 90±0.7°, laps repeat within 0.14 mm, edge bend ≤0.95 mm",
+    "180 mm YZ square": "sides 178.6-180.5 mm, corners 90±0.35°, edge bend ≤0.96 mm, tool rotation ≤0.42°"
+  },
+  "notes": "Encoder (joint) measurements via model FK, not an external measurement of the tool. Fitted phase is tied to motor zero: the controller disables the feedforward if model_offset changes; refit from new sweeps after any re-zero. Projects: projects/square-xy-70mm-2026-12-02.json, projects/square-yz-180mm-2026-12-02.json, projects/drive-ripple-sweeps-2026-12-02.json."
+}

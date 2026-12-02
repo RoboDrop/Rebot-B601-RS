@@ -101,14 +101,24 @@ These changes were measured on this arm with the bare Wingman adapter carried.
 Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
 `tool-change-demo/` and `perf-2026-12-01/`.
 
-- **Gains.** The local profile runs J1 and J4–J6 at kp 100 (kd scaled by √2:
-  6.8, 7.1, 5.7, 5.7); J2/J3 stay at kp 150 / kd 10. The commissioned
+- **Gains.** The local profile runs J1 at kp 150 / kd 8.3 (raised 2026-12-02 to
+  reduce ~2 Hz J1 stick-slip on slow Cartesian strokes) and J4–J6 at kp 100 (kd
+  scaled by √2: 7.1, 5.7, 5.7); J2/J3 stay at kp 150 / kd 10. The commissioned
   `config/hardware.rebot.json` still records the original kp 50 values.
 - **Moving-only friction feedforward** (`hardware.moving_friction`): J1 0.5 N·m
-  Coulomb; J2 0.07 N·m Coulomb + 1.2 N·m·s/rad viscous; J3 0.2 N·m Coulomb.
+  Coulomb; J2 0.07 N·m Coulomb + 1.2 N·m·s/rad viscous; J3 0.2 N·m Coulomb
+  moving positive and 0.4 N·m moving negative (it lagged ~0.2° only downward).
   Shaped by tanh(v / 0.01 rad/s), clipped to ±0.8 N·m, zero at rest, during
   teaching and in cached hold commands. J1 stays below its ~0.8 N·m breakaway.
   On a ±30 mm Y stroke this roughly halved J1 RMS lag (0.68° → 0.35°).
+- **Drive torque-ripple feedforward** (`hardware.ripple_feedforward`, optional
+  `torque_ripple` in the local hardware profile): J1–J3 each carry a repeatable
+  ~0.2 N·m torque ripple 126 times per output revolution (2.857°), which made slow
+  Cartesian strokes wobble at 2–4 Hz. It is not felt by hand with motors off. Three
+  Fourier harmonics fitted from slow powered sweeps are added at the commanded
+  angle, faded with commanded velocity like friction (none at rest, in holds or
+  teaching), clipped to ±0.4 N·m, and disabled automatically if `model_offset`
+  changes. Refit from new slow sweeps after any motor re-zero.
 - **Measured gravity bias** (`config/gravity.wingman.json` `measured_bias_nm`):
   J3 +0.74 N·m from an eight-pose, two-direction static torque survey. J2 is
   left at 0 because its offset depends on J1 (see known issues). Bounded to
@@ -688,6 +698,10 @@ Daily launch options:
 
 In the upper-right header, **Connect** starts telemetry without enabling
 motors. **Capture live pose** copies the measurement to the editor.
+Collision checks of live feedback treat a reading up to the limit noise band past a
+recorded stop (about 0.1°; e.g. J3 compressing the folded-Home bumper) as the arm resting
+on that stop (`hardware.geometry_pose`). Larger overruns are still checked as measured, and
+tracking, holds and traces always use the raw measurement.
 Plan and preview, then open **Sequence** and double-click **Physically Execute**. Execution requires the
 launch flag, verified configuration, a matching fresh start, and a valid server
 plan. A single click does not execute. Keep the controlling page open. Use one
@@ -743,9 +757,10 @@ Delta XYZ strokes by 2–4 mm. Gains, limits and stop behavior are unchanged; tr
 record the setting under `friction_feedforward`. Held endpoints keep their
 existing J1 static error because no friction is applied at rest.
 J2 and J3 receive smaller moving-only terms fitted from the same Y-stroke traces
-(J2 0.07 N·m Coulomb + 1.2 N·m·s/rad viscous; J3 0.2 N·m Coulomb). Each joint's
+(J2 0.07 N·m Coulomb + 1.2 N·m·s/rad viscous; J3 0.2 N·m Coulomb moving positive
+and 0.4 N·m moving negative, from the 2026-12-02 free-air Y trace). Each joint's
 friction feedforward is clipped to ±0.8 N·m. The local hardware profile runs
-J1 and J4–J6 at kp 100 (kd scaled by √2) since 2026-12-02.
+J1 at kp 150 / kd 8.3 and J4–J6 at kp 100 (kd scaled by √2) since 2026-12-02.
 
 The gravity profile may also carry `measured_bias_nm` (six values within ±1.5 N·m)
 with a required `measured_bias_source`. It is added to model gravity everywhere
