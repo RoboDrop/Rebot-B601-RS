@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { URDFRobot, URDFJoint } from 'urdf-loader/src/URDFClasses.js';
 import { applyPose } from '../web/src/poseInteraction.js';
 import { applyJointProfile } from '../web/src/jointProfile.js';
-import { initialToolScene, validateToolScene, selectAssembly, toolContext, sameToolContext, installedTool, sameInstalledTool, toolContextLabel, poseToolChoice, poseToolContext } from '../web/src/toolScene.js';
+import { initialToolScene, validateToolScene, selectAssembly, toolContext, sameToolContext, installedTool, sameInstalledTool, toolContextLabel, poseToolChoice, poseToolContext, visualSceneKey } from '../web/src/toolScene.js';
 import { validateDocument, defaultDocument } from '../web/src/document.js';
 
 const dock = JSON.parse(readFileSync(new URL('../docs/hardware/wingman-dock-reference-2026-11-30.json', import.meta.url)));
@@ -167,4 +167,20 @@ test('preview tool state switches at the retained transfer boundary and can scru
   assert.equal(planToolScene(plan,5),initial);
   assert.equal(planToolScene(plan,3),empty);
   assert.equal(planToolScene({},0),null);
+});
+
+test('preview model key ignores loads but follows rendered geometry', () => {
+  // Docked step contexts drop loads; starting a preview must not reload the arm.
+  const docked = initialToolScene([{name:'docked',q:dock.q}]);
+  const stripped = toolContext({tool:'wingman', tool_scene:docked}).tool_scene;
+  assert.notDeepEqual(stripped.loads, docked.loads);
+  assert.equal(visualSceneKey('wingman', stripped), visualSceneKey('wingman', docked));
+  const heavier = structuredClone(docked);
+  for (const load of Object.values(heavier.loads)) if (load) load.mass_kg += .1;
+  assert.equal(visualSceneKey('wingman', heavier), visualSceneKey('wingman', docked));
+  assert.notEqual(visualSceneKey('wingman', {...docked, attachment:'attached'}), visualSceneKey('wingman', docked));
+  const moved = structuredClone(docked); moved.dock.q[0] += .01;
+  assert.notEqual(visualSceneKey('wingman', moved), visualSceneKey('wingman', docked));
+  assert.notEqual(visualSceneKey('wingman', {...docked, configuration:'pipette'}), visualSceneKey('wingman', docked));
+  assert.equal(visualSceneKey('gripper', docked), visualSceneKey('gripper', null));
 });

@@ -6,7 +6,16 @@ import URDFLoader from "urdf-loader";
 import wingmanAssets from "../../public/robot/tools/wingman/manifest.json" with { type: "json" };
 import { applyJointProfile, applyJointLimits } from "./jointProfile.js";
 import { api } from './utils.js';
-import { catalogue } from './toolScene.js';
+import { catalogue, visualSceneKey } from './toolScene.js';
+
+function disposeObject(object) {
+  object.traverse((x) => {
+    x.geometry?.dispose();
+    if (x.material) (Array.isArray(x.material) ? x.material : [x.material]).forEach((m) => m.dispose());
+  });
+}
+// Loaded models kept per visual scene so preview tool changes swap instantly.
+const ROBOT_CACHE_SIZE = 3;
 
 export default function Scene({
   q,
@@ -27,7 +36,7 @@ export default function Scene({
   onEditStart,
   onEditEnd,
 }) {
-  const sceneKey = JSON.stringify(toolConfiguration === 'wingman' ? toolScene : null);
+  const visualKey = visualSceneKey(toolConfiguration, toolScene);
   const tcpLink = toolConfiguration === 'wingman'
     ? (toolScene?.attachment === 'attached' ? 'tool_tcp' : 'wingman_tcp') : 'gripper_end';
   const [selection, setSelection] = useState(null);
@@ -93,6 +102,8 @@ export default function Scene({
       camera,
       controls,
       robot: null,
+      robots: new Map(),
+      disposed: false,
       pathGroup,
       boxes,
     };
@@ -164,7 +175,7 @@ export default function Scene({
       translate(axis, value) {
         if (!ctx.robot || !props.current.editable) return null;
         return translateTool(ctx.robot, props.current.q, locks,
-          tcpLink, axis, value);
+          ctx.robot.userData.tcpLink, axis, value);
       },
       constrain(values, index) {
         if (!ctx.robot || !locks.size || index === 6) return values;
@@ -269,39 +280,26 @@ export default function Scene({
     }
     ctx.invalidate = invalidate;
     controls.addEventListener("change", invalidate);
-    const loadingManager = new THREE.LoadingManager(invalidate);
-    loadingManager.setURLModifier(url => url.includes("/tools/wingman/")
-      ? `${url}?v=${url.includes('/attachments/') ? catalogue.revision : wingmanAssets.geometry_revision}` : url);
-    const loader = new URDFLoader(loadingManager);
-    loader.workingPath = "/robot/urdf/";
-    const loaded = (robot) => {
-        if (disposed) return;
-        ctx.robot = robot;
-        applyJointProfile(robot);
-        robot.traverse((child) => {
-          if (child.isMesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-          }
-        });
-        scene.add(robot);
-        for (let i = 0; i < 6; i++) {
-          const handle = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 12),
-            new THREE.MeshBasicMaterial({ color: 0xd3eb86, depthTest: false, transparent: true, opacity: 0.75 }));
-          handle.userData.jointIndex = i;
-          handle.renderOrder = 10;
-          handles.push(handle);
-          scene.add(handle);
-        }
-        props.current.onReady(true);
-        invalidate();
-      };
-    const loadError = error => { if (!disposed) props.current.onReady(false, String(error)); };
-    if (toolConfiguration === 'wingman' && toolScene) {
-      api('tool-scene/model', { tool: 'wingman', tool_scene: toolScene }).then(result => {
-        if (!disposed) loaded(loader.parse(result.urdf));
-      }).catch(loadError);
-    } else loader.load(toolConfiguration === 'wingman' ? '/api/robot/wingman.urdf' : '/robot/urdf/ReBot_Arm_RS.urdf', loaded, undefined, loadError);
+    for (let i = 0; i < 6; i++) {
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 12),
+        new THREE.MeshBasicMaterial({ color: 0xd3eb86, depthTest: false, transparent: true, opacity: 0.75 }));
+      handle.userData.jointIndex = i;
+      handle.renderOrder = 10;
+      handle.visible = false;
+      handles.push(handle);
+      scene.add(handle);
+    }
+    // Swap only the robot; the renderer, camera and overlays persist. The
+    // previous model stays visible until the next one has fully loaded.
+    ctx.showRobot = (robot) => {
+      if (ctx.robot === robot) return;
+      if (ctx.robot) scene.remove(ctx.robot);
+      ctx.robot = robot;
+      scene.add(robot);
+      applyJointLimits(robot);
+      refreshGuide();
+      invalidate();
+    };
     function animate() {
       frame = null;
       if (ctx.robot) {
@@ -323,7 +321,7 @@ export default function Scene({
           toolbar.current.style.top = `${Math.max(12, Math.min(host.clientHeight - 60, (1 - screen.y) * host.clientHeight / 2 + 40))}px`;
         }
         const tcp = new THREE.Vector3();
-        ctx.robot.links[tcpLink].getWorldPosition(tcp);
+        ctx.robot.links[ctx.robot.userData.tcpLink].getWorldPosition(tcp);
         tool.position.copy(tcp);
         props.current.onTcp(tcp.toArray());
       }
@@ -343,6 +341,7 @@ export default function Scene({
     invalidate();
     return () => {
       disposed = true;
+      ctx.disposed = true;
       cancelAnimationFrame(frame);
       resize.disconnect();
       up();
@@ -356,21 +355,67 @@ export default function Scene({
       if (editorRef) editorRef.current = null;
       controls.removeEventListener("change", invalidate);
       controls.dispose();
-      scene.traverse((x) => {
-        x.geometry?.dispose();
-        if (x.material)
-          (Array.isArray(x.material) ? x.material : [x.material]).forEach((m) =>
-            m.dispose(),
-          );
-      });
+      for (const robot of ctx.robots.values()) if (robot !== ctx.robot) disposeObject(robot);
+      ctx.robots.clear();
+      disposeObject(scene);
       renderer.dispose();
       host.replaceChildren();
     };
-  }, [toolConfiguration, sceneKey]);
+  }, [toolConfiguration]);
+  useEffect(() => {
+    const ctx = sceneRef.current;
+    if (!ctx) return;
+    const cached = ctx.robots.get(visualKey);
+    if (cached) {
+      ctx.robots.delete(visualKey);
+      ctx.robots.set(visualKey, cached);
+      ctx.showRobot(cached);
+      props.current.onReady(true);
+      return;
+    }
+    if (!ctx.robot) props.current.onReady(false);
+    let cancelled = false, robot = null;
+    const finish = () => {
+      if (!robot) return;
+      if (cancelled || ctx.disposed) { disposeObject(robot); return; }
+      applyJointProfile(robot);
+      robot.userData.tcpLink = tcpLink;
+      robot.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+      ctx.robots.set(visualKey, robot);
+      for (const [key, old] of ctx.robots) {
+        if (ctx.robots.size <= ROBOT_CACHE_SIZE) break;
+        if (old !== ctx.robot && key !== visualKey) { ctx.robots.delete(key); disposeObject(old); }
+      }
+      ctx.showRobot(robot);
+      props.current.onReady(true);
+    };
+    // Fires once the URDF and every mesh it references have loaded.
+    const manager = new THREE.LoadingManager(finish);
+    manager.setURLModifier(url => url.includes("/tools/wingman/")
+      ? `${url}?v=${url.includes('/attachments/') ? catalogue.revision : wingmanAssets.geometry_revision}` : url);
+    const loader = new URDFLoader(manager);
+    loader.workingPath = "/robot/urdf/";
+    const loadError = error => { if (!cancelled && !ctx.disposed) props.current.onReady(false, String(error)); };
+    if (toolConfiguration === 'wingman' && toolScene) {
+      api('tool-scene/model', { tool: 'wingman', tool_scene: toolScene }).then(result => {
+        if (cancelled || ctx.disposed) return;
+        manager.itemStart('tool-scene');
+        robot = loader.parse(result.urdf);
+        manager.itemEnd('tool-scene');
+      }).catch(loadError);
+    } else loader.load(toolConfiguration === 'wingman' ? '/api/robot/wingman.urdf' : '/robot/urdf/ReBot_Arm_RS.urdf',
+      (model) => { robot = model; }, undefined, loadError);
+    return () => { cancelled = true; };
+  }, [toolConfiguration, visualKey]);
   useEffect(() => {
     if (sceneRef.current?.robot) applyJointLimits(sceneRef.current.robot);
     sceneRef.current?.refreshGuide();
-  }, [q, setupRevision, toolConfiguration, sceneKey]);
+  }, [q, setupRevision, toolConfiguration, visualKey]);
   // Sleep when the scene is unchanged. Orbit inertia requests its own frames.
   useEffect(() => { sceneRef.current?.invalidate(); },
     [q, setupRevision, measuredPose, editable, cameraLocked, showJointLocks, selection, plan, obstacles, cameraView]);
@@ -388,7 +433,7 @@ export default function Scene({
       sceneRef.current.camera.quaternion.copy(rotation);
       controls.enableDamping = true;
     }
-  }, [cameraLocked, toolConfiguration, sceneKey]);
+  }, [cameraLocked, toolConfiguration]);
   useEffect(() => {
     const g = sceneRef.current?.pathGroup;
     if (!g) return;
@@ -429,7 +474,7 @@ export default function Scene({
       dot.position.set(...f.tcp);
       g.add(dot);
     });
-  }, [plan, toolConfiguration, sceneKey]);
+  }, [plan, toolConfiguration]);
   useEffect(() => {
     const g = sceneRef.current?.boxes;
     if (!g) return;
@@ -455,7 +500,7 @@ export default function Scene({
         box.castShadow = true;
         g.add(box);
       });
-  }, [obstacles, toolConfiguration, sceneKey]);
+  }, [obstacles, toolConfiguration]);
   useEffect(() => {
     const ctx = sceneRef.current;
     if (!ctx || props.current.cameraLocked) return;

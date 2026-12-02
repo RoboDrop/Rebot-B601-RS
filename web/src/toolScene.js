@@ -26,6 +26,12 @@ export function installedTool(context) {
     tcp_m: attached ? [...scene.tcp_m] : null };
 }
 export const sameInstalledTool = (a, b) => sameToolContext(installedTool(a), installedTool(b));
+// Only fields that change rendered geometry. Loads/inertia never reload the model.
+export function visualSceneKey(toolConfiguration, scene) {
+  if (toolConfiguration !== 'wingman' || !scene) return JSON.stringify([toolConfiguration, null]);
+  return JSON.stringify([toolConfiguration, scene.configuration, scene.attachment,
+    (scene.dock?.q ?? []).slice(0, 6).map(Number), (scene.tcp_m ?? []).map(Number)]);
+}
 export function planToolScene(plan, seconds) {
   let scene = plan?.tool_scene ?? null;
   for (const change of plan?.tool_changes ?? []) {
