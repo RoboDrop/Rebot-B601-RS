@@ -225,6 +225,26 @@ class PlanningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.ik([5, 0, 0], HOME)
 
+    def test_position_ik_prefers_nearby_solution_when_seed_fit_fails(self):
+        from unittest.mock import patch
+        seed = HOME.copy()
+        seed[0], seed[1] = 0.1, 1.2
+        target = seed.copy()
+        target[0] += 0.05
+        xyz = self.model.tcp(target)
+        real = self.model.collision
+        calls = []
+
+        def reject_first(q):
+            calls.append(1)
+            return "forced" if len(calls) == 1 else real(q)
+
+        with patch.object(self.model, "collision", side_effect=reject_first):
+            q = self.model.ik(xyz, seed)
+        self.assertLess(np.linalg.norm(np.array(self.model.tcp(q)) - xyz), 0.002)
+        # A nearby start must win over a distant arm configuration.
+        self.assertLess(np.max(np.abs(np.array(q[:6]) - seed[:6])), 0.6)
+
     def test_rrt_detours_and_validates_edges(self):
         # A two-dimensional wall embedded in the seven-coordinate joint space.
         class Wall:

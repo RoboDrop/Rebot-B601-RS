@@ -81,6 +81,19 @@ background services without a new explicit request.
 - Startup and import must never connect hardware or enable torque. Code cleanup,
   builds, and tests do not authorize physical motion, zeroing, gain changes, or
   restarting a connected controller. Use a separate simulation server if needed.
+- Standing user authorization (2026-12-01): after completing and validating
+  Motion Studio updates, automatically load them instead of leaving a stale
+  backend/browser session or asking the operator to restart. This authorizes
+  restarting a connected controller only after fresh telemetry confirms every
+  installed motor is off and the session is idle. Preserve the current trace
+  before shutdown, use the existing disconnect/stop/start launchers, confirm
+  disconnection completes, and restore the prior telemetry-only connection.
+  Reload existing Motion Studio browser tabs and verify loaded backend source
+  hashes and frontend assets match the updated checkout. Never enable torque,
+  resume motion, clear faults, or release a powered arm for an update. If motors
+  are on or their state cannot be verified, wait for an operator-supported stop
+  rather than restarting. This is an update-completion workflow, not a background
+  service or a change to startup/import behavior or host-network rules.
 - Preserve explicit execution confirmation, server-retained plans, fresh-start
   checks, exclusive adapter ownership, lease/heartbeat, watchdog, bounds,
   collision, tracking, and temperature checks. Stop must remain independent of

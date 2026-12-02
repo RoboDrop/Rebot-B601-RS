@@ -23,7 +23,7 @@ class TimingOverrunTests(unittest.TestCase):
         streams = []
 
         class Stream:
-            def __init__(self, start, *args):
+            def __init__(self, start, *args, **kwargs):
                 self.start = np.asarray(start)
                 self.closed = False
                 streams.append(self)

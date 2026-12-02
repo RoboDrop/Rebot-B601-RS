@@ -11,6 +11,7 @@ from .model import (
 from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale
 from .cartesian_motion import build_cartesian_motion, sample_cartesian_piece
 
+UNCHECKED = object()  # Sample not collision-checked (deadline reached).
 RESOLUTION = np.array([0.025] * 6 + [0.0005])
 CARTESIAN_POSITION_TOLERANCE_M = 0.001
 CARTESIAN_ANGULAR_TOLERANCE_RAD = 0.01
@@ -18,7 +19,8 @@ CARTESIAN_MAX_WAYPOINTS = 200
 CARTESIAN_VALIDATION_SPACING_M = 0.00025
 # Share bounded active computation time across Cartesian steps. Collision
 # queries are optimized in RobotModel; every timed sample is still checked.
-CARTESIAN_TIMEOUT_S = 45
+SEQUENCE_TIMEOUT_S = 120
+CARTESIAN_TIMEOUT_S = SEQUENCE_TIMEOUT_S
 
 
 def edge_valid(model, a, b):
@@ -26,6 +28,22 @@ def edge_valid(model, a, b):
     return all(
         model.collision(a + (b - a) * u) is None for u in np.linspace(0, 1, n + 1)
     )
+
+
+def check_samples(model, obstacles, samples, deadline=None, pool=None):
+    """Collision result per sample, stopping at the first hit when serial."""
+    # Helpers can only rebuild an unmodified RobotModel; anything else stays serial.
+    replicable = type(model) is RobotModel and "collision" not in vars(model)
+    if pool is not None and pool.size and replicable and len(samples) >= 2 * pool.CHUNK:
+        return pool.check(model, obstacles, samples, deadline)
+    hits = [UNCHECKED] * len(samples)
+    for i, q in enumerate(samples):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        hits[i] = model.collision(q)
+        if hits[i]:
+            break
+    return hits
 
 
 def plan_start_alignment(start, plan):
@@ -288,9 +306,16 @@ def expand_sequence(steps):
     return expanded
 
 
-def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S):
+def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
+                  collision_pool=None):
     from .tool_loads import (tool_scene, identity, carried_load, tool_context, same_installed_tool,
                             validate_context, transfer_scene, at_tool_dock)
+
+    def check_deadline(stage):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError(f"Sequence planning deadline reached during {stage}; split the sequence into shorter plans. No unchecked trajectory was accepted.")
+
+    check_deadline('initialization')
     tool = tool_name(payload.get("tool", getattr(model, "tool", "gripper")))
     if model is not None and getattr(model, "tool", "gripper") != tool:
         raise ValueError("Plan and collision model must use the same tool")
@@ -349,6 +374,8 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     cartesian_waypoints = 0
     cartesian_remaining = None
     for index, step in enumerate(steps):
+        stage = f"step {index + 1} ({step.get('name', step.get('kind', 'move'))})"
+        check_deadline(stage)
         if not isinstance(step, dict):
             raise ValueError("Invalid sequence step")
         kind = step.get("kind", "move")
@@ -398,10 +425,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             goal = tool_pose(step.get("q"), tool) if kind == "move" else current.copy()
             if is_cartesian:
                 if cartesian_remaining is None:
-                    cartesian_budget = bounded(cartesian_budget_seconds, 1, 60, "Cartesian time budget")
+                    cartesian_budget = bounded(cartesian_budget_seconds, 1, SEQUENCE_TIMEOUT_S, "Cartesian time budget")
                     cartesian_remaining = cartesian_budget
                 cartesian_started = time.monotonic()
                 cartesian_deadline = cartesian_started + cartesian_remaining
+                if deadline is not None:
+                    cartesian_deadline = min(cartesian_deadline, deadline)
                 target = (translation_target(model, current, offset, step.get("delta_xy"), 2, "Linear XY")
                           if kind == "linear_xy" else
                           translation_target(model, current, offset, step.get("delta_xyz"), 3, "Delta XYZ")
@@ -484,13 +513,33 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 piece.update(start=clock, end=clock + duration)
                 pieces.append(piece)
                 a, b = np.array(piece["q0"]), np.array(piece["q1"])
+                samples = []
                 for n in range(1, count + 1):
                     u = n / count
                     progress = float(septic(u))
-                    q = (sample_cartesian_piece(piece, u)[0] if is_cartesian
-                         else a + (b - a) * progress)
-                    # Validate timed samples too, not just RRT path edges.
-                    hit = model.collision(q)
+                    samples.append((u, progress, sample_cartesian_piece(piece, u)[0] if is_cartesian
+                                    else a + (b - a) * progress))
+                # Validate timed samples too, not just RRT path edges. Every
+                # sample is checked; a pool only spreads the same checks
+                # across processes, and the first hit in time order is reported.
+                stops = [d for d in (deadline, cartesian_deadline if is_cartesian else None) if d is not None]
+                hits = check_samples(model, payload.get("obstacles", []), [q for _, _, q in samples],
+                                     min(stops, default=None), collision_pool)
+                for n, (u, progress, q) in enumerate(samples, 1):
+                    check_deadline(f"{stage}, collision sample {n}/{count}")
+                    hit = hits[n - 1]
+                    if hit is UNCHECKED:
+                        # Only a deadline leaves samples unchecked.
+                        if is_cartesian and time.monotonic() > cartesian_deadline:
+                            raise ValueError(
+                                f"Step {index + 1} ({step.get('name', kind)}): Cartesian collision validation "
+                                f"exceeded the {cartesian_budget:g} s planning budget "
+                                f"at smooth-stroke sample {n}/{count}. "
+                                "Split the sequence into shorter plans; no unchecked trajectory was accepted."
+                            )
+                        check_deadline(f"{stage}, collision sample {n}/{count}")
+                        raise ValueError(f"Collision validation stopped at {stage}, sample {n}/{count}. "
+                                         "No unchecked trajectory was accepted.")
                     if hit:
                         raise ValueError(f"Trajectory collision: {hit}")
                     if is_cartesian:
@@ -586,9 +635,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             python = ROOT / '.runtime/physics-venv/bin/python'
             if python.is_file():
                 try:
+                    check_deadline('tool dynamics analysis')
                     result = subprocess.run([str(python), str(ROOT / 'scripts/calculate_physics.py'),
                         '--stdin-trajectory', '--interval', '.05'], input=json.dumps(plan),
-                        capture_output=True, text=True, timeout=30, cwd=ROOT)
+                        capture_output=True, text=True,
+                        timeout=min(30, max(.001, deadline - time.monotonic())) if deadline is not None else 30,
+                        cwd=ROOT)
                     if result.returncode:
                         raise ValueError(result.stderr[-2000:])
                     report = json.loads(result.stdout)
@@ -599,4 +651,5 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     raise ValueError('Tool dynamics analysis failed: ' + str(exc)) from exc
             else:
                 plan['load_analysis']['reason'] = 'Install the isolated physics environment to evaluate this load.'
+    check_deadline('final validation')
     return plan

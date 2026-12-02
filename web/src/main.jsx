@@ -21,7 +21,7 @@ import {
   matchesPlanStart,
   capturedRobotPose,
 } from "./document.js";
-import { api, download } from "./utils.js";
+import { api, download, isPlannerBusy } from "./utils.js";
 import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
 import { sequenceStartContext, sequenceProblem, sequenceSize, executedStepCount, MAX_SEQUENCE_STEPS } from "./sequence.js";
@@ -61,7 +61,8 @@ function App() {
   const history = useRef(createHistory()), docRef = useRef(doc), hotkeyDialog = useRef(null);
   const [preview, setPreview] = useState(false),
     [recordingPreview, setRecordingPreview] = useState(null),
-    [storageError, setStorageError] = useState("");
+    [storageError, setStorageError] = useState(""),
+    [otherTab, setOtherTab] = useState(false);
   const poseEditor = useRef(null),
     revision = useRef(0),
     file = useRef(),
@@ -182,6 +183,35 @@ function App() {
     }
   }, [doc]);
   useEffect(() => {
+    // Each tab autosaves its own copy of the project to the same browser
+    // storage, so the last tab to change overwrites the other tab's edits.
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("rebot-motion-studio");
+    const id = Math.random().toString(36).slice(2), seen = new Map();
+    const announce = () => channel.postMessage({ id, type: "here" });
+    channel.onmessage = ({ data }) => {
+      if (!data || data.id === id) return;
+      if (data.type === "bye") seen.delete(data.id);
+      else seen.set(data.id, performance.now());
+      if (data.type === "hello") announce();
+      setOtherTab(seen.size > 0);
+    };
+    channel.postMessage({ id, type: "hello" });
+    const timer = setInterval(() => {
+      announce();
+      for (const [other, at] of seen) if (performance.now() - at > 5000) seen.delete(other);
+      setOtherTab(seen.size > 0);
+    }, 2000);
+    const bye = () => channel.postMessage({ id, type: "bye" });
+    window.addEventListener("pagehide", bye);
+    return () => {
+      bye();
+      clearInterval(timer);
+      window.removeEventListener("pagehide", bye);
+      channel.close();
+    };
+  }, []);
+  useEffect(() => {
     let alive = true;
     let pending = false;
     async function tick() {
@@ -297,16 +327,20 @@ function App() {
   }, [playing, plan, speed]);
   useEffect(() => {
     if (!online || busy || playing || active || recording || showJog) return;
-    let cancelled = false;
-    const id = setTimeout(
-      () =>
-        api("pose", { q: doc.q, tool: doc.tool, tool_scene: doc.tool_scene, obstacles: doc.obstacles })
-          .then((v) => {
-            if (!cancelled) setCheck(v);
-          })
-          .catch(e => { if (!cancelled) setCheck({ error: e.message }); }),
-      500,
-    );
+    let cancelled = false, id, attempts = 0;
+    const run = () =>
+      api("pose", { q: doc.q, tool: doc.tool, tool_scene: doc.tool_scene, obstacles: doc.obstacles })
+        .then((v) => {
+          if (!cancelled) setCheck(v);
+        })
+        .catch(e => {
+          if (cancelled) return;
+          // Another request (or another Studio tab) holding the planner is not
+          // a pose failure. Retry instead of showing a stale red check.
+          if (isPlannerBusy(e.message) && ++attempts <= 20) id = setTimeout(run, 1000);
+          else setCheck({ error: e.message });
+        });
+    id = setTimeout(run, 500);
     return () => {
       cancelled = true;
       clearTimeout(id);
@@ -478,7 +512,8 @@ function App() {
     executionPending.current = true;
     try {
       const current = docRef.current;
-      const held = await api("jog/prepare", { tool: current.tool, obstacles: current.obstacles });
+      const held = await api("jog/prepare", { tool: current.tool, obstacles: current.obstacles,
+        tool_context: toolContext(current) });
       if (!stillWanted() || docRef.current !== current) return;
       const state = await api("execute", { plan_id: held.id, confirm: "EXECUTE ON REBOT" });
       executionLease.current = state.lease;
@@ -830,15 +865,15 @@ function App() {
         <p>Text fields keep their normal editing shortcuts. Undo changes the project, never the physical robot.</p>
       </dialog>
       <footer>
-        <div className={error ? "notice error" : "notice"} role="status">
-          <span>{error ? "!" : "●"}</span>
-          {storageError || notice}
+        <div className={error || otherTab ? "notice error" : "notice"} role="status">
+          <span>{error || otherTab ? "!" : "●"}</span>
+          {storageError || (otherTab ? "Motion Studio is open in another tab. Both tabs autosave the same project and overwrite each other, and both talk to the robot; close all but one." : notice)}
         </div>
         <span>
           {active
             ? `${hardware.phase.toUpperCase()} · ${hardware.elapsed?.toFixed(1)} s`
             : "LOCAL WORKSPACE · " +
-              (storageError ? "SAVE FAILED" : "AUTOSAVED")}
+              (storageError ? "SAVE FAILED" : otherTab ? "OTHER TAB OPEN" : "AUTOSAVED")}
         </span>
       </footer>
       {active && <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching }} floating />}

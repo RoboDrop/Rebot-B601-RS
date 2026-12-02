@@ -41,6 +41,25 @@ class ServerTests(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.load(e)
 
+    def get(self, path, headers=None):
+        req = urllib.request.Request(self.url + path, headers={"Host": "127.0.0.1:8776", **(headers or {})})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read(), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    def test_robot_assets_are_served_in_place_from_public_without_traversal(self):
+        from rebot_planner.model import ROOT
+        status, body, headers = self.get("/robot/joint_profile.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, (ROOT / "public/robot/joint_profile.json").read_bytes())
+        status, _, _ = self.get("/robot/joint_profile.json",
+                                {"If-Modified-Since": headers["Last-Modified"]})
+        self.assertEqual(status, 304)
+        self.assertEqual(self.get("/robot/../../rebot_planner/server.py")[0], 404)
+        self.assertEqual(self.get("/robot/%2e%2e/%2e%2e/rebot_planner/server.py")[0], 404)
+
     def test_cross_origin_and_non_json_requests_rejected(self):
         self.assertEqual(
             self.post("/api/connect", {}, origin="https://example.com")[0], 403
@@ -82,6 +101,28 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(result["samples"], [])
         self.assertIsNone(self.app.hardware.controller)
 
+
+    def test_trace_export_refused_while_any_motor_may_be_powered(self):
+        hardware = self.app.hardware
+        saved = hardware.phase, hardware.motor_states
+        called = []
+        original = hardware.motion_trace
+        hardware.motion_trace = lambda: called.append(1) or original()
+        try:
+            for phase, states in (("holding", []), ("support_hold", []), ("running", []),
+                                  ("ready", [0, 2, 0, 0, 0, 0])):
+                hardware.phase, hardware.motor_states = phase, states
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(self.url + "/api/trace")
+                self.assertEqual(error.exception.code, 409)
+            self.assertEqual(called, [])
+            hardware.phase, hardware.motor_states = "ready", [0] * 6
+            with urllib.request.urlopen(self.url + "/api/trace") as response:
+                self.assertEqual(response.status, 200)
+            self.assertEqual(called, [1])
+        finally:
+            hardware.phase, hardware.motor_states = saved
+            del hardware.motion_trace
 
     def test_removed_services_return_errors_without_hardware_access(self):
         for route in ("mission", "vision", "cameras", "grasp/start", "gripper/probe-plan"):

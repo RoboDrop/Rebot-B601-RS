@@ -6,6 +6,7 @@ import { AXES, ACTIONS, BUTTONS, DEFAULT_MAPPING, loadMapping, MAPPING_KEY, Cont
 
 import ControllerDrawing from "./ControllerDrawing.jsx";
 
+const STALE_TOKEN = "Controller belongs to a different dialog.";
 const STICKS = { lx: "Left stick ← →", ly: "Left stick ↑ ↓", rx: "Right stick ← →", ry: "Right stick ↑ ↓" };
 
 export default function ControllerJogDialog(props) {
@@ -93,8 +94,11 @@ export default function ControllerJogDialog(props) {
     receivedInput.current = false;
     setConnecting(true);
     try {
-      if (token.current) await api("controller/close", { token: token.current });
+      // Stop polling the old token before closing it; a read racing the
+      // close would otherwise report "Controller belongs to a different dialog".
+      const previous = token.current;
       token.current = null;
+      if (previous) await api("controller/close", { token: previous }).catch(() => {});
       const state = await api("controller/connect", {});
       if (!alive.current) { await api("controller/close", { token: state.token }); return; }
       token.current = state.token;
@@ -260,7 +264,16 @@ export default function ControllerJogDialog(props) {
           if (wanted()) return current.jogInput(homeRequested.current ? {} : result.direction, capturedSpeed, wanted);
         }).catch(e => { if (wanted()) { pause(); say(e.message, true); } })
           .finally(() => { operation.current = false; });
-      } catch (e) { if (alive.current) { setSample({ connected: false }); pause(e.message); } }
+      } catch (e) {
+        if (!alive.current) return;
+        setSample({ connected: false });
+        if (e.message === STALE_TOKEN) {
+          // The server restarted or another dialog took the controller. Stop
+          // re-sending a dead token many times per second; reconnect explicitly.
+          token.current = null;
+          pause("Controller connection was reset (for example, Motion Studio restarted). Choose Connect USB controller to continue.");
+        } else pause(e.message);
+      }
       finally { polling = false; }
     };
     const timer = setInterval(poll, 25);

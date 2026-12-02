@@ -54,6 +54,17 @@ def load_profile(path, config):
         'installation_sha256': identity(config or {})}
 
 
+# A pose-independent torque the rigid-body model does not explain (for example
+# harness/cable preload or drive torque offset), fitted from a two-direction
+# static torque survey. Bounded so a bad fit cannot become a large push.
+MAX_BIAS_NM = 1.5
+
+
+def gravity_bias(profile):
+    """Constant per-joint support added to model gravity (zero when not measured)."""
+    return np.asarray((profile or {}).get('measured_bias_nm', [0.] * 6), dtype=float)
+
+
 def validate_profile(data):
     if not isinstance(data, dict) or data.get('schema') != 1 or data.get('tool') != 'wingman':
         raise ValueError('Gravity profile requires schema 1 and tool wingman.')
@@ -74,6 +85,12 @@ def validate_profile(data):
         a = np.asarray(data.get(name), dtype=float)
         if a.shape != (6,) or not np.isfinite(a).all() or np.any(a < low) or np.any(a > high):
             raise ValueError(f'{name} requires six values in [{low}, {high}].')
+    if 'measured_bias_nm' in data:
+        bias = np.asarray(data['measured_bias_nm'], dtype=float)
+        if bias.shape != (6,) or not np.isfinite(bias).all() or np.any(np.abs(bias) > MAX_BIAS_NM):
+            raise ValueError(f'measured_bias_nm requires six values within ±{MAX_BIAS_NM} N·m.')
+        if not isinstance(data.get('measured_bias_source'), str) or not data['measured_bias_source'].strip():
+            raise ValueError('measured_bias_nm requires a measured_bias_source.')
     for name, low, high in [('teaching_transition_s', .1, 3), ('arrival_tolerance_rad', .001, .015),
                             ('teaching_seconds', 1, 300)]:
         value = data.get(name)

@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5178",
     "build": "vite build",
     "start": "./scripts/python.sh -m rebot_planner.server",
-    "test": "./scripts/python.sh -m unittest discover -s tests -v && node --test tests/*.test.js"
+    "test": "./scripts/python.sh scripts/run_tests.py && node --test tests/*.test.js"
   },
   "dependencies": {
     "react": "18.3.1",

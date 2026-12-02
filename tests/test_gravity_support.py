@@ -435,6 +435,15 @@ class GravitySupportTests(unittest.TestCase):
             with self.assertRaises(SupportPause): hw._gravity_update(GravityMonitor(), q, .02)
         np.testing.assert_array_equal(hw.gravity_effort, limited)
 
+    def test_measured_bias_adds_to_model_gravity_within_the_envelope(self):
+        hw = self.make()
+        q = np.asarray(hw.actual)
+        model = GravityMonitor().gravity_effort(q)
+        hw.gravity_profile = {**hw.gravity_profile, 'measured_bias_nm': [0, -.8, .74, 0, 0, 0]}
+        np.testing.assert_allclose(hw._gravity_update(GravityMonitor(), q), model + [0, -.8, .74, 0, 0, 0])
+        hw.gravity_profile = {**hw.gravity_profile, 'measured_bias_nm': [0, 0, 20, 0, 0, 0]}
+        with self.assertRaises(SupportPause): hw._gravity_update(GravityMonitor(), q)
+
     def test_release_requires_confirmation_and_bypasses_planning_lock(self):
         hw = self.make()
         app = Application(hw)

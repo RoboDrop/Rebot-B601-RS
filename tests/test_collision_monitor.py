@@ -1,6 +1,6 @@
 import time
 import unittest
-from rebot_planner.collision_monitor import CollisionMonitor, CollisionMonitorError
+from rebot_planner.collision_monitor import CollisionMonitor, CollisionMonitorError, _ModelWorker
 from rebot_planner.model import HOME
 
 
@@ -13,12 +13,12 @@ class CollisionMonitorTests(unittest.TestCase):
             monitor.initial(q, lambda: None)  # About 0.045 mm modeled overlap.
             q[4] -= .02
             monitor.check(q)  # About 0.305 mm; same tolerance during live checks.
-            monitor._wait(5, lambda: None)
-            monitor.pending_since = None
+            monitor.collision._wait(5, lambda: None)
+            monitor.collision.pending_since = None
             q[4] -= .08
             monitor.check(q)  # About 1.205 mm; retained pair must still block.
             with self.assertRaisesRegex(CollisionMonitorError, "link2 / link5") as caught:
-                monitor._wait(5, lambda: None)
+                monitor.collision._wait(5, lambda: None)
             self.assertEqual(caught.exception.pose, q)
         finally:
             monitor.close()
@@ -41,7 +41,7 @@ class CollisionMonitorTests(unittest.TestCase):
             q[4] = -0.4
             monitor.check(q)
             with self.assertRaisesRegex(CollisionMonitorError, "Live pose collision") as caught:
-                monitor._wait(5, lambda: None)
+                monitor.collision._wait(5, lambda: None)
             self.assertEqual(caught.exception.pose, q)
         finally:
             monitor.close()
@@ -51,9 +51,9 @@ class CollisionMonitorTests(unittest.TestCase):
         try:
             monitor.initial(HOME, lambda: None)
             monitor.check(HOME)
-            self.assertIsNotNone(monitor.pending_since)
-            monitor.process.terminate()
-            monitor.process.join(1)
+            self.assertIsNotNone(monitor.collision.pending_since)
+            monitor.collision.process.terminate()
+            monitor.collision.process.join(1)
             with self.assertRaisesRegex(RuntimeError, "stopped"):
                 monitor.check(HOME)
         finally:
@@ -75,7 +75,7 @@ class CollisionMonitorTests(unittest.TestCase):
             def poll(self):
                 return False
 
-        monitor = CollisionMonitor.__new__(CollisionMonitor)
+        monitor = _ModelWorker.__new__(_ModelWorker)
         monitor.disabled = False
         monitor.process, monitor.pipe = Process(), Pipe()
         monitor.pending_since = time.monotonic() - 0.3
@@ -85,6 +85,137 @@ class CollisionMonitorTests(unittest.TestCase):
     def test_jog_without_gravity_does_not_start_collision_worker(self):
         monitor=CollisionMonitor([],lambda:None,check_collisions=False)
         self.addCleanup(monitor.close)
-        self.assertFalse(hasattr(monitor,'process'))
+        self.assertEqual(monitor.workers, [])
         monitor.initial(HOME,lambda:None)
         monitor.check(HOME)
+
+
+class IndependentGravityWorkerTests(unittest.TestCase):
+    """Deterministic 50 Hz replay with a slower collision lane; no CAN or sleeps."""
+
+    def make_monitor(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        clock = SimpleNamespace(now=100.)
+        worker_type = _ModelWorker
+
+        class Pipe:
+            def __init__(self, delay, gravity):
+                self.delay, self.gravity = delay, gravity
+                self.pending = None
+                self.sent = []
+                self.stalled = False
+                self.collision = None
+
+            def send(self, request):
+                if request is None:
+                    return
+                assert self.pending is None, 'Old poses must never accumulate'
+                self.sent.append(request)
+                q = request['q'] if isinstance(request, dict) else request
+                index = request['tool_index'] if isinstance(request, dict) else 0
+                result = {'q': list(q), 'tool_index': index, 'collision': self.collision}
+                if self.gravity:
+                    result['gravity_nm'] = [float(index)] * 6
+                self.pending = (clock.now + self.delay, result)
+
+            def poll(self, timeout=0):
+                return (not self.stalled and self.pending is not None
+                        and clock.now >= self.pending[0] - 1e-9)
+
+            def recv(self):
+                assert self.poll()
+                result = self.pending[1]
+                self.pending = None
+                return result
+
+            def close(self):
+                pass
+
+        def create(*args, gravity_profile=None, **kwargs):
+            worker = worker_type.__new__(worker_type)
+            worker.disabled = False
+            worker.tool_index, worker.tool_count = 0, 2
+            worker.process = Mock()
+            worker.process.is_alive.return_value = True
+            worker.pipe = Pipe(.001 if gravity_profile is not None else .060,
+                               gravity_profile is not None)
+            worker.pending_since = None
+            worker.latest = {'q': [0.] * 7, 'tool_index': 0, 'gravity_nm': [0.] * 6}
+            worker.latest_at = clock.now
+            return worker
+
+        self.enterContext(patch('rebot_planner.collision_monitor.time.monotonic', lambda: clock.now))
+        with patch('rebot_planner.collision_monitor._ModelWorker', side_effect=create):
+            monitor = CollisionMonitor([], lambda: None, gravity_profile={}, tool_scenes=[{}, {}])
+        self.addCleanup(monitor.close)
+        return monitor, clock
+
+    def test_gravity_tracks_motion_while_collision_checks_take_three_ticks(self):
+        monitor, clock = self.make_monitor()
+        for tick in range(16):
+            clock.now = 100. + tick * .02
+            q = [0., tick * .012, 0., 0., 0., 0., 0.]  # 0.6 rad/s
+            monitor.check(q)
+            self.assertEqual(monitor.gravity_effort(q).tolist(), [0.] * 6)
+        self.assertGreater(len(monitor.gravity.pipe.sent), len(monitor.collision.pipe.sent) * 2)
+        self.assertGreater(monitor.gravity.latest_at, monitor.collision.latest_at)
+
+    def test_fresh_gravity_cannot_hide_collision_timeout_death_or_contact(self):
+        for failure in ('timeout', 'death', 'contact'):
+            with self.subTest(failure=failure):
+                monitor, clock = self.make_monitor()
+                if failure == 'timeout': monitor.collision.pipe.stalled = True
+                if failure == 'contact': monitor.collision.pipe.collision = 'arm / holder'
+                monitor.check([0.] * 7)
+                clock.now += .02
+                monitor.check([0.] * 7)
+                self.assertEqual(monitor.gravity_effort([0.] * 7).tolist(), [0.] * 6)
+                if failure == 'death': monitor.collision.process.is_alive.return_value = False
+                clock.now += .26 if failure == 'timeout' else .04
+                with self.assertRaisesRegex(RuntimeError, {'timeout': '250 ms', 'death': 'stopped',
+                                                          'contact': 'arm / holder'}[failure]):
+                    monitor.check([0.] * 7)
+
+    def test_gravity_stall_still_enforces_pose_lag_and_deadline(self):
+        monitor, clock = self.make_monitor()
+        monitor.gravity.pipe.stalled = True
+        monitor.check([0.] * 7)
+        clock.now += .06
+        q = [0., .036, 0., 0., 0., 0., 0.]
+        monitor.check(q)
+        with self.assertRaisesRegex(RuntimeError, 'fell behind.*J2'):
+            monitor.gravity_effort(q)
+        clock.now += .20
+        with self.assertRaisesRegex(RuntimeError, '250 ms'):
+            monitor.check(q)
+
+    def test_scene_switch_waits_for_both_lanes_and_discards_inflight_old_load(self):
+        monitor, clock = self.make_monitor()
+        q = [0.] * 7
+        monitor.check(q)  # Both lanes have an old-scene request in flight.
+        monitor.select_scene(1)
+        self.assertIsNone(monitor.latest)
+        clock.now += .02
+        monitor.check(q)
+        with self.assertRaisesRegex(RuntimeError, 'stale or missing'):
+            monitor.gravity_effort(q)
+        clock.now += .02
+        monitor.check(q)
+        self.assertEqual(monitor.gravity_effort(q).tolist(), [1.] * 6)
+        self.assertIsNone(monitor.latest)  # New gravity alone cannot release transfer.
+        clock.now += .02
+        monitor.check(q)  # Discard old collision reply; send new-scene pose.
+        self.assertIsNone(monitor.latest)
+        clock.now += .06
+        monitor.check(q)
+        self.assertEqual(monitor.latest['tool_index'], 1)
+
+    def test_partial_startup_failure_closes_the_started_collision_worker(self):
+        from unittest.mock import Mock, patch
+        collision = Mock()
+        with patch('rebot_planner.collision_monitor._ModelWorker',
+                   side_effect=[collision, RuntimeError('gravity startup failed')]):
+            with self.assertRaisesRegex(RuntimeError, 'gravity startup failed'):
+                CollisionMonitor([], lambda: None, gravity_profile={})
+        collision.close.assert_called_once()

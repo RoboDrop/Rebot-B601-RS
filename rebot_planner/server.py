@@ -10,7 +10,7 @@ from pathlib import Path
 from .hardware import Hardware
 from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
-from .planning_worker import PlanningWorker
+from .planning_worker import PlanningWorker, shared_collision_pool
 from .switch_controller import SwitchController
 from .jog import prepare_jog
 from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
@@ -18,6 +18,9 @@ from .tool_loads import tool_scene, identity as tool_identity, tool_context, val
 from .model import coupling_transform
 import numpy as np
 
+
+POWERED_PHASES = ("preparing", "running", "holding", "stopping", "recording",
+                  "teaching", "teaching_transition", "support_hold")
 
 class Application:
     def __init__(self, hardware):
@@ -291,7 +294,7 @@ class Application:
                 payload = {key: value for key, value in data.items() if key != "lease"}
                 payload.update(start=start)
                 plan = self.held_planner.plan(payload, list(state["measured"]),
-                                              timeout=45, check_state=check_held_session)
+                                              check_state=check_held_session)
                 check_held_session()
                 plan.update(start_source="held", hold_generation=generation,
                             measured_start=list(state["measured"]))
@@ -355,7 +358,7 @@ class Application:
                 # Saved poses are targets, not the robot's starting position.
                 # Read the start here so stale browser telemetry cannot choose it.
                 data = {**data, "start": list(state["actual"])}
-            plan = plan_sequence(data, model)
+            plan = plan_sequence(data, model, collision_pool=shared_collision_pool())
             plan["start_source"] = source
             if hasattr(self.hardware, "bind_tool_plan"):
                 self.bind_tool_plan(plan)
@@ -399,12 +402,15 @@ class Application:
             self.planning_lock.release()
 
     def jog_plan(self, data):
-        if getattr(self.hardware, 'tool_scene', None) is not None:
-            raise ValueError('Use tool-aware teaching or sequence playback with removable assemblies; controller jogging is unavailable')
-        if set(data) != {'tool', 'obstacles'}:
+        if set(data) not in ({'tool', 'obstacles'}, {'tool', 'obstacles', 'tool_context'}):
             raise ValueError('Invalid controller jog options')
         if data['tool'] != self.hardware.tool:
             raise ValueError('Match the project and installed tool before jogging')
+        context = validate_context(data.get('tool_context',
+            tool_context(self.hardware.tool, self.hardware.tool_scene)))
+        if context['tool'] != data['tool']:
+            raise ValueError('Jog tool selection differs from the installed motor assembly')
+        require_carried_load(context['tool_scene'])
         if not self.planning_lock.acquire(blocking=False):
             raise ValueError('Planner is busy; wait before jogging')
         try:
@@ -416,6 +422,11 @@ class Application:
                     or any(state['motor_states'])):
                 raise ValueError('Jogging requires a ready, calibrated robot with physical execution enabled')
             plan = prepare_jog(state['actual'], data['tool'], data['obstacles'])
+            plan.update(tool_scene=context['tool_scene'], pose_tools=True)
+            # Jogging has no fixed trajectory for offline dynamics. Its selected
+            # load is checked by the gravity worker before enable and while moving.
+            self.hardware.bind_tool_plan(plan)
+            self.hardware._check_plan_tool(plan)
             if self.hardware.setup_generation != generation or self.hardware.phase != 'ready':
                 raise ValueError('Robot session changed during jog preparation')
             plan.update(jog=True, start_source='live', jog_setup_generation=generation)
@@ -428,6 +439,17 @@ def handler(application):
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(ROOT / "dist"), **kwargs)
+
+        def translate_path(self, path):
+            # Robot meshes are served in place from public/ (not copied by builds),
+            # so their modification times and browser caches survive rebuilds.
+            if path.split("?", 1)[0].split("#", 1)[0].startswith("/robot/"):
+                built, self.directory = self.directory, str(ROOT / "public")
+                try:
+                    return super().translate_path(path)
+                finally:
+                    self.directory = built
+            return super().translate_path(path)
 
         def log_request(self, code="-", size="-"):
             # Routine polling must not grow the server log indefinitely.
@@ -488,7 +510,14 @@ def handler(application):
                 except (ValueError, RuntimeError) as exc:
                     return self.json(400, {"error": str(exc)})
             if self.path == "/api/trace":
-                return self.json(200, application.hardware.motion_trace())
+                # Building and serializing a large trace holds the GIL for
+                # hundreds of milliseconds, longer than the motor watchdog.
+                # Never do it while any motor may be powered or a session runs.
+                hardware = application.hardware
+                if (getattr(hardware, "phase", "disconnected") in POWERED_PHASES
+                        or any(getattr(hardware, "motor_states", None) or [])):
+                    return self.json(409, {"error": "Export the motion trace after Release, when every motor is off"})
+                return self.json(200, hardware.motion_trace())
             if self.path == "/api/recording/summary":
                 try:
                     return self.json(200, application.hardware.survey_snapshot())
@@ -518,7 +547,7 @@ def handler(application):
                 return
             if self.path.startswith("/api/"):
                 return self.json(404, {"error": "Unknown API endpoint"})
-            if not (ROOT / "dist/index.html").exists():
+            if not self.path.startswith("/robot/") and not (ROOT / "dist/index.html").exists():
                 return self.json(
                     503,
                     {

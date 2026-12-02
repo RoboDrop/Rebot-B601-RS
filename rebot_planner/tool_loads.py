@@ -7,6 +7,9 @@ import numpy as np
 
 ASSETS = Path(__file__).resolve().parents[1] / 'public/robot/tools/wingman/attachments'
 CATALOGUE = json.loads((ASSETS / 'manifest.json').read_text())
+# Extra powered arrival time per planned dock transfer, beyond nominal playback.
+# Shared with trace allocation so delayed latching never evicts motion evidence.
+DOCK_SETTLE_TIMEOUT_S = 5.0
 
 
 def load_properties(raw):

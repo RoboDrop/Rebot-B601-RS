@@ -63,6 +63,23 @@ class SequenceLogicTests(unittest.TestCase):
             expand_sequence([{'kind': 'loop', 'count': 20, 'steps': [child] * 3}, child])
         self.assertEqual(len(expand_sequence([{'kind': 'loop', 'count': 20, 'steps': [child] * 3}])), 60)
 
+    def test_absolute_pose_resets_repeated_delta_and_home_remains_absolute(self):
+        from tests.test_cartesian_motion import CurvedJointModel
+        model = CurvedJointModel()
+        home = [0, .2, .3, 0, .1, .1, .025]
+        dock = [.02, .21, .31, -.02, .1, .1, .025]
+        plan = plan_sequence({'start': home, 'speed': 20, 'steps': [
+            {'kind': 'loop', 'count': 5, 'steps': [
+                {'kind': 'move', 'q': dock},
+                {'kind': 'delta_xyz', 'delta_xyz': [0, -.00015, 0]}]},
+            {'kind': 'move', 'name': 'Home', 'q': home}]}, model)
+        for segment in plan['segments'][1:-1:2]:
+            np.testing.assert_allclose(segment['cartesian']['start_pose']['xyz'], model.tcp(dock))
+            np.testing.assert_allclose(segment['cartesian']['target_pose']['xyz'],
+                                       np.array(model.tcp(dock)) + [0, -.00015, 0])
+        np.testing.assert_array_equal(plan['pieces'][-1]['q1'], home)
+        np.testing.assert_array_equal(sample_plan(plan, plan['duration']), home)
+
     def test_delta_xyz_uses_each_prior_endpoint_through_pauses_and_repeats(self):
         from tests.test_cartesian_motion import CurvedJointModel
         from scipy.spatial.transform import Rotation

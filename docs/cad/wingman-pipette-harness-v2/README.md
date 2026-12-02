@@ -1,5 +1,11 @@
 # Wingman pipette harness v2 — reinforced fidelity-mesh prototype
 
+**FAILED PHYSICAL FIT — do not reprint this revision.** The user reported
+ejector-barrel interference, loose grip, and upward slipping during tip pickup.
+The original geometric checks did not validate those behaviors. See the
+[v3 redesign and fit gauges](../wingman-pipette-harness-v3/README.md). The content
+below records the original v2 design, not a recommendation to use it.
+
 This revision fits `fidelity_pipet_export.stl` at its original scale, replacing the
 older estimated pipette contour. Two adjustable padded bands join an **85 mm
 long support that hugs both sides and the rear**. The support extends toward

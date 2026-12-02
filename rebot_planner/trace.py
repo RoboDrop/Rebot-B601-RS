@@ -6,6 +6,7 @@ import math
 from time import monotonic, thread_time
 import numpy as np
 from .model import PROFILE
+from .tool_loads import DOCK_SETTLE_TIMEOUT_S
 
 
 # Fixed numeric storage keeps JSON/pickle work and retained Python object graphs
@@ -34,7 +35,8 @@ class MotionTrace:
         # Five-minute plan + <=15 s worst permitted startup alignment + settling.
         # Retain extra diagnostics during powered pauses; never extends motion.
         self.support_trace_seconds = 60 if plan.get('gravity_compensation') else 0
-        self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20 + self.support_trace_seconds) * control_hz) + 1
+        self.dock_wait_seconds = len(plan.get('tool_changes', [])) * DOCK_SETTLE_TIMEOUT_S
+        self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20 + self.support_trace_seconds + self.dock_wait_seconds) * control_hz) + 1
         self.motor_count = 6 if plan.get("tool", "gripper") == "wingman" else 7
         model_fields = {"desired_position", "desired_velocity", "actual_position", "actual_velocity", "tracking_error"}
         fields = {key: (dtype, ((self.motor_count, *shape[1:]) if shape and shape[0] == 7 and key not in model_fields else shape))
@@ -76,7 +78,8 @@ class MotionTrace:
         if row.get("phase") == "ramp":
             self.legacy_ramp_seconds = 1.
         startup = self.metadata.get("startup_alignment", {}).get("duration", self.legacy_ramp_seconds)
-        if row["wall_time"] > self.metadata["duration"] + startup + self.metadata["settling_seconds"] + self.support_trace_seconds:
+        dock_wait = sum(wait['wait_seconds'] for wait in self.metadata.get('dock_waits', []))
+        if row["wall_time"] > self.metadata["duration"] + startup + dock_wait + self.metadata["settling_seconds"] + self.support_trace_seconds:
             return
         if row.keys() - _FIELDS.keys():
             raise ValueError("Unknown motion trace fields")

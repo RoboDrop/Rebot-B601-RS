@@ -1,5 +1,6 @@
 """Look-ahead jog planning without native geometry or waits in the CAN loop."""
 from collections import deque
+from copy import deepcopy
 from bisect import bisect_right
 import threading
 import time
@@ -16,8 +17,9 @@ HISTORY_PIECES = 12000
 
 
 class JogStream:
-    def __init__(self, start, tool, obstacles, check_abort=lambda: None, *, planner=None):
+    def __init__(self, start, tool, obstacles, check_abort=lambda: None, *, planner=None, tool_scene=None):
         self.tool, self.obstacles = tool, []  # Jogging intentionally ignores scene collisions.
+        self.tool_scene = deepcopy(tool_scene)
         self.lock = threading.RLock()
         self.closed = threading.Event()
         self.worker = planner or PlanningWorker()
@@ -49,6 +51,7 @@ class JogStream:
 
     def _payload(self, state, direction, speed):
         return {'jog_stream': True, 'tool': self.tool, 'obstacles': self.obstacles,
+                'tool_scene': self.tool_scene,
                 'state': [list(x) for x in state], 'direction': direction, 'jog_speed': speed}
 
     def _sample(self, now):
