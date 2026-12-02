@@ -1,189 +1,159 @@
 # Rebot Motion Studio
 
-A local workspace for posing, planning, previewing, and controlling the Seeed
-Rebot B601-RS. Its focus is straightforward robot control, collision-checked
-motion, and offline physics calculations for understanding motion quality.
+A local workspace for posing, planning, previewing and supervising the Seeed
+Rebot B601-RS arm with either the original gripper or a TripleA Wingman tool
+changer. It does four things: pose editing (joint and XYZ/IK), collision-checked
+sequence planning (including tool pick-up and return at a fixed holder),
+supervised physical execution with gravity support, and offline motion/physics
+analysis.
 
-Motion Studio is the only workspace. Bottle pickup/placement, Mission Studio,
-camera/vision services, automated grasp policies, and damping/controller-tuning
-experiments have been removed. Select either the original gripper or the
-Wingman v2 adapter with the bare robot-side tool changer.
+The repository lives at `~/Code/Rebot-B601-RS`. It was moved off iCloud on
+2026-12-01; absolute `~/Documents/ChatGPT/...` paths that remain in calibration
+receipts and CAD metadata are historical records, not paths the code reads.
 
-### Removable Wingman tools and taught poses
+Bottle missions, camera/vision services, grasp policies and damping/tuning
+harnesses were removed on purpose and are not coming back without a new request.
 
-The pose library supports the bare tool-side adapter and the adapter with the
-reinforced v2 harness and completed INTEGRA pipette. Select the tool under
-**Pose library → Current pose tool**, or load a saved pose to use its tool as
-the starting state. Each saved pose and sequence move has its own editable tool
-label. There is no separate carried-tool confirmation in Settings. Selecting a
-tool changes the editor only; it never connects hardware, enables motors or
-moves the arm. The original seven-motor gripper versus six-motor Wingman choice
-still requires disconnection.
+## Architecture
 
-**Scene → Tool holder** places the holder from a frozen snapshot of the saved
-`docked` pose. Editing that library pose does not move the holder. **Settings →
-Load model & tool tip** edits sourced mass properties and TCP. Poses and sequence
-steps retain independent snapshots; changing a library pose does not rewrite
-existing steps. Edit a sequence step's tool label directly to change its snapshot.
-Old unassigned poses must be assigned before planning a removable-tool sequence.
+```
+browser (React + three.js, web/src)  ──HTTP──>  rebot_planner.server (one process)
+                                                 ├─ planning.py / motion.py / cartesian_motion.py
+                                                 │    └─ collision helper pool (≤4 processes)
+                                                 ├─ hardware.py  ── single CAN owner, 50 Hz loop
+                                                 │    ├─ isolated gravity worker  (process)
+                                                 │    ├─ isolated collision worker (process)
+                                                 │    └─ jog_stream / planning_worker (process)
+                                                 └─ trace.py (preallocated, exported only when idle)
+offline only: physics.py + scripts/calculate_physics.py (.runtime/physics-venv)
+```
 
-A sequence may start and end with different carried-tool states. For example,
-use the bare adapter on the first move, then move to `docked` with **No carried tool** selected,
-then leave with another no-tool pose. The approach uses the carried geometry;
-at the dock a one-second stationary transfer interval switches to the docked
-geometry and unloaded wrist. To pick it up, arrive without the tool and select
-the adapter on the departure pose. Transfers are accepted only at the saved
-coupling transform, with both before/after collision checks. A direct change
-between two carried assemblies or a load/TCP relabeling is rejected: return the
-carried assembly first. This model describes one fixed holder and one removable
-assembly per transfer; it does not invent an additional rack or latch actuator.
+| Location | Responsibility |
+| --- | --- |
+| `web/src/main.jsx` | Shared document, history, playback, connection state and layout |
+| `web/src/panels/` | Pose library, sequence editor, scene, tool, hardware and controller-jog panels |
+| `web/src/Scene.jsx`, `poseInteraction.js` | 3D view and direct pose editing; renders only on change |
+| `web/src/document.js`, `sequence.js`, `history.js`, `toolScene.js` | Project validation, preview sampling, undo/redo, tool state |
+| `rebot_planner/model.py` | Profile, kinematics, seed-local IK, CAD collision queries |
+| `planning.py`, `motion.py`, `cartesian_motion.py` | Routes (direct, RRT detours, straight Cartesian), timing and evaluation |
+| `hardware.py`, `command_limits.py` | Explicit CAN connection, motor mapping, command bounds, supervised execution, friction feedforward |
+| `gravity.py`, `tool_loads.py` | Gravity profile (incl. measured bias), tool loads, dock transfers |
+| `collision_monitor.py`, `planning_worker.py`, `jog_stream.py`, `jog.py` | Isolated geometry processes so native work never blocks motor commands |
+| `control_timing.py` | macOS session QoS, Mach deadline waits, timing/GC evidence; no CAN I/O |
+| `trace.py`, `joint_recording.py` | Run diagnostics, passive encoder recording and recorded-limit setup |
+| `switch_controller.py` | Nintendo Switch 2 Pro Controller reader (separate venv) |
+| `server.py` | Local HTTP API; never connects hardware at startup |
+| `physics.py`, `benchmark.py`, `scripts/calculate_physics.py` | Offline rigid-body and speed-sweep calculations |
+| `scripts/` | `python.sh`/`physics.sh` launchers, `run_tests.py`, asset builders, offline validation tools |
+| `public/robot/` | URDF, meshes, collision parts, shared `joint_profile.json`, Wingman runtime assets |
+| `config/` | Example and commissioned hardware profiles, `gravity.wingman.json`; `hardware.local.json` is the ignored active profile |
+| `docs/hardware/` | Commissioning records, immutable recordings, references, archived session evidence |
+| `docs/cad/` | Separate mechanical design work (not app runtime assets) |
+| `projects/` | Example and retained user project exports; never executed automatically |
+| `tests/` | Python and JS regression tests with fake motors and native CAN capture fixtures |
 
-The starting tool shown in Sequence comes from the first movement step, including
-inside a repeat block or after an initial pause. It is already carried at the
-start; a different editor tool does not create an initial tool transfer or require
-a dock visit. Starting joint coordinates still come from the editor or fresh live
-feedback. Set the first move's tool label to choose the starting assembly. **Physically Execute** uses that selected
-starting load and the server-retained transfer schedule. **Start gravity teaching**
-uses the current pose's load. Motor-off capture records the selected pose load;
-powered capture must match the active session. Loading or editing a pose while
-motors are off does not alter a running session's gravity model.
+Paths in the Python rows are relative to `rebot_planner/`. Ignored local state:
+`.venv/`, `node_modules/`, `dist/`, `.runtime/` (logs, CAN lock, server pid,
+calibration receipts, joint surveys, physics/controller venvs and
+`.runtime/analysis/` for disposable calculations).
 
-Preview, exported trajectories, offline dynamics and live collision/gravity
-workers follow the same transfer schedule. Worker models are prepared before
-motor enable. At a transfer, playback waits at the checked dock target for up to
-five extra seconds, keeping position stiffness and gravity support applied so
-the latch can seat under contact resistance. Arrival uses the existing 0.015 rad
-joint tolerance and a fresh, stable encoder-position window, rather than a single
-noisy firmware velocity reading. While waiting, trajectory time stops; motor
-commands, feedback/collision/tracking checks, Stop, lease, watchdog and any run
-deadline remain active. Gains, effort limits and collision allowances are unchanged.
-Once settled, the full one-second transfer interval begins; subsequent sequence
-steps shift by the actual wait. A blocked or unsettled latch times out into fixed
-powered hold without declaring a tool change or automatically retrying.
-A fresh result for the new model is required before departure, and feedforward
-changes retain the existing slew limits. Failed transfer checks cancel motion
-into powered hold. Traces retain the nominal schedule, actual dock waits and active
-tool index, with capacity for the added waiting time. There is no
-physical attachment sensor: these are operator-declared tool states and nominal
-geometry, not proof that the mechanical changer latched. Existing fresh-start,
-lease, watchdog, bounds, collision, temperature and fault checks remain active.
-Controller jogging uses the selected pose's tool/load and TCP for the whole
-session. It supports the bare wrist, removable adapter and pipette assembly;
-changing the carried tool during a powered run requires a planned dock transfer.
+## Run and test
 
-Default estimates are **156 g** for the bare tool side and **470 g** for the complete
-pipette assembly. The [TripleA datasheet, E-3](https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure_Datasheet_WM1-P-.pdf)
-lists the tool side at 156 g. The supplied CAD is treated as an assumed INTEGRA
-VIAFLO single-channel family; the [INTEGRA product description](https://www.integra-biosciences.com/sites/default/files/documents/Product_Description_VIAFLO_2022.pdf)
-and operating manual did not establish its exact SKU or weight. **200 g for the
-complete pipette is a guess**, not a manufacturer specification. Harness mass is
-about 102 g using the user's PLA/20% infill instruction, assumed density
-1.24 g/cm³, six 0.4 mm walls and eight 0.15 mm caps; add a 12 g fastener/liner allowance.
-Printed shell/interior volume is integrated on a 0.6 mm voxel grid. Stock parts use
-uniform CAD volume for COM/inertia; aggregate tensors use the parallel-axis theorem.
-No disposable tip or liquid is included. The stationary holder and existing
-robot-side wrist mass are excluded from these payload totals.
-
-**Settings → Load model & tool tip → Use estimated load** populates editable mass properties. New pose tool selections use these estimates when no saved load is available,
-preserving existing saved load inputs and the selected TCP. Full assumptions and source mesh hashes are in
-`docs/hardware/wingman-tool-load-estimates-2026-11-30.json`; runtime values are in
-`public/robot/tools/wingman/attachments/load_estimates.json`. Reproduce them with
-`.runtime/cad-venv/bin/python scripts/estimate_tool_loads.py` (offline CAD environment
-only). Replace estimates with measured values in **Assembly mass properties**, then
-teach/reassign poses and replan with the revised load. This does not
-retroactively rewrite saved pose or sequence load snapshots.
-
-For scene-only docking, expand **Scene → Tool holder**, load the docking pose,
-then choose **Pick up tool in preview** or **Return tool in preview** while disconnected. The holder stays
-fixed and the assembly changes parent between rack and wrist. These preview
-transfers only change the current editor tool state. Import
-`projects/wingman-docked-preview.json` to inspect the supplied geometry; it never
-executes automatically.
-
-The supplier's **30 mm assembled stack** places the tool mounting face 6 mm
-beyond the existing coupling reference. The holder's separate CAD registration
-is provisional: the saved joint pose alone does not measure its mechanical
-mount. Source hashes, transforms and limitations are in
-`public/robot/tools/wingman/attachments/manifest.json`; the actual saved reference
-is retained in `docs/hardware/wingman-dock-reference-2026-12-01.json`, with the
-previous reference retained alongside it. The project
-`projects/rebot-holder-at-docked-2026-12-01.json` applies that Docked reference
-consistently to scene, pose, sequence and Home snapshots while preserving joint
-angles and carried tools. The supplied
-upper pipette body is retained at its original scale. The missing lower chamber,
-collar and bare nozzle now come from `best_estimate_pipette_v2_symmetric_mm.stl`,
-rigidly registered and joined through the overlapping neck. The head and upper
-grip are unchanged; no disposable tip is invented. Source hashes and the exact
-registration are in `docs/cad/pipette-completed-v1/`. The default TCP is now the
-estimated bare nozzle end. Existing saved TCP entries are preserved; choose
-**Use model tip reference** to reset one explicitly. Measure the operating tip
-before physical use.
-
-**Assembly mass properties** accepts the complete carried mass in kg, COM in
-meters from the coupling reference, and a symmetric positive inertia tensor in
-kg·m² about COM, expressed in coupling-frame axes. Include fasteners, liners and
-the pipette; record the measurement or estimate source. Missing load data blocks
-loaded execution until supplied. With sourced load
-data and the optional physics environment installed, planning calls the offline
-calculator in a bounded separate process and reports sampled joint effort.
-Exported tool plans carry the active recorded joint limits into that calculation.
-The Wingman model has six degrees of freedom; its legacy seventh array slot is
-zero. It uses the existing estimated wrist mass/COM with an explicitly labeled
-uniform-box wrist inertia approximation, never the removed gripper inertials.
-
-An optional project `tool_scene.effort_envelope` object accepts `limit_nm` (six
-positive joint-effort limits) and `source`. Exceeding it rejects the plan;
-static overload reports that slowing cannot resolve it. Without an envelope,
-effort is reported without claiming load-dependent timing qualification. These
-are sampled rigid-body estimates, not certified maxima or actuator ratings.
-Loaded playback requires the isolated
-physics calculation and rejects sampled static or dynamic efforts exceeding the
-existing gravity support envelope. Live compensation remains static gravity
-feedforward; inertia is used for planning analysis, not a new inverse-dynamics
-controller. No gains or limits are widened.
-
-Rebuild the source-derived assets with
-`./scripts/python.sh scripts/build_wingman_assets.py --attachments`. This leaves
-the commissioned robot-side asset manifest intact. The pipette CAD union can
-also be rebuilt with `--reconcile-pipette` in the isolated CAD environment,
-using the dependencies recorded with its source registration. Collision pieces enclose
-every source triangle in 8 mm spatial cells with a 1 µm outward thickness for
-planar cells. The holder, robot-side changer/mounting adapter, and removable
-tool-side connector are allowed to contact each other in both attached and docked
-states. Their collision meshes are separated from the wrist rotor and carried
-harness/pipette, so the allowance does not exempt those parts, arm links, or
-workcell obstacles. The same rules apply to pose checks, planning and isolated
-live geometry workers. This contact allowance does not verify holder registration,
-physical latch engagement, prototype fit/strength, mass distribution or controller
-tracking.
-
-## Start the studio
-
-Requires Python 3.11, Node 22.12+, and uv. On a fresh checkout:
+Requires Python 3.11, Node 22.12+ and uv.
 
 ```sh
 uv sync --locked
 npm ci
-./start.sh
+./start.sh                       # build + simulation-only server on http://127.0.0.1:8776
 ```
 
-Open <http://127.0.0.1:8776>. This launch is simulation only: it does not open CAN
-or enable physical execution. `start.sh` builds the interface before starting
-the Python server. Dependencies are pinned in `uv.lock` and `package-lock.json`.
-Builds write only the small UI bundle to `dist/`. The Python server serves
-`/robot/` meshes in place from `public/robot/`, so builds do not copy them and
-browser caches survive rebuilds.
+| Command | Purpose |
+| --- | --- |
+| `./start.sh` | Build and launch simulation only |
+| `./start-motion-studio.command` | Start/open the Studio with `config/hardware.local.json`; connection stays explicit |
+| `./start-rebot.command` | Start/open the Studio and connect telemetry; never enables torque |
+| `./stop-rebot.command` | Disable torque, disconnect and stop the launcher-owned server (support the arm first) |
+| `npm test` | Python suite in parallel shards (`scripts/run_tests.py`, `REBOT_TEST_JOBS`) plus `node --test` |
+| `npm run build` | Build the UI into `dist/` (meshes are served in place from `public/robot/`) |
+| `./scripts/physics.sh -m unittest tests.test_physics -v` | Offline physics tests (optional environment) |
+| `./scripts/python.sh -m rebot_planner.server --port 8877` | Separate simulation server for UI checks |
+
+The suite uses fake motors and sends no CAN traffic. A single module runs with
+`./scripts/python.sh -m unittest tests.test_planning -v`.
+
+## Operating rules while the arm is powered
+
+- **No heavy CPU work on the host while any motor is on.** That includes the
+  test suite, builds, CAD/physics scripts, large trace analysis and trace export.
+  The control loop is a 50 Hz Python thread; GIL contention or OS scheduling
+  delays can push a cycle past the 150 ms overrun limit (which cancels motion
+  into a powered hold) or the 300 ms drive watchdog. Run analysis after Release.
+- Trace export (`GET /api/trace`) is refused while any motor may be powered for
+  the same reason: building and serializing a large trace holds the GIL longer
+  than the watchdog. Release motors, then export.
+- Support the arm before Release, disconnect or a restart. Removing torque is not
+  a safe stop for a gravity-loaded arm.
+- Startup, import, tests and builds never connect hardware or enable torque.
+
+## Control and tuning state (2026-12-01/02)
+
+These changes were measured on this arm with the bare Wingman adapter carried.
+Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
+`tool-change-demo/` and `perf-2026-12-01/`.
+
+- **Gains.** The local profile runs J1 and J4–J6 at kp 100 (kd scaled by √2:
+  6.8, 7.1, 5.7, 5.7); J2/J3 stay at kp 150 / kd 10. The commissioned
+  `config/hardware.rebot.json` still records the original kp 50 values.
+- **Moving-only friction feedforward** (`hardware.moving_friction`): J1 0.5 N·m
+  Coulomb; J2 0.07 N·m Coulomb + 1.2 N·m·s/rad viscous; J3 0.2 N·m Coulomb.
+  Shaped by tanh(v / 0.01 rad/s), clipped to ±0.8 N·m, zero at rest, during
+  teaching and in cached hold commands. J1 stays below its ~0.8 N·m breakaway.
+  On a ±30 mm Y stroke this roughly halved J1 RMS lag (0.68° → 0.35°).
+- **Measured gravity bias** (`config/gravity.wingman.json` `measured_bias_nm`):
+  J3 +0.74 N·m from an eight-pose, two-direction static torque survey. J2 is
+  left at 0 because its offset depends on J1 (see known issues). Bounded to
+  ±1.5 N·m and requires `measured_bias_source`.
+- **Trace guard.** Trace export is blocked while powered (see above).
+- **Dock transfers.** Playback waits at the checked dock pose for up to 5 s for
+  the latch to seat, keeping stiffness, gravity support and every check active;
+  trace capacity includes this wait. A timeout latches a powered hold.
+- **Controller jogging with removable tools** uses the selected pose's tool/load
+  for the whole session; changing tools still requires a planned dock sequence.
+- **Planner speed.** IK searches outward from the current pose and keeps the
+  nearest solution (no elbow/wrist flips on small XYZ edits). Dense trajectory
+  collision checks run in up to four helper processes with unchanged density
+  and margins. The Python tests run in parallel shards.
+- **Mesh serving.** Builds no longer copy ~110 MB of meshes; the server serves
+  `/robot/` from `public/robot/` so browser caches survive rebuilds.
+
+The current tool-change demo is `projects/undocking-demo-v6-seated-2026-12-01.json`
+(hover, 25 mm straight descent, dock, 1 s seat, 80 mm straight pull along the
+taught slot).
+
+## Known issues
+
+- **Holder slot friction.** The tool-side connector drags in the holder slot
+  during docking and undocking. Playback compensates by waiting at the dock and
+  pulling straight out along the taught slot axis, but the mechanical fit is not
+  fixed and no sensor confirms the latch.
+- **J2 sag at the docking side.** The measured J2 bias (−0.80 N·m at J1 ≈ −0.6
+  rad) made sag worse at the docking side (J1 ≈ +0.8 rad), probably from harness
+  routing, so J2 bias is zero and J2 still sags about 0.1–0.3° there. A J1-dependent
+  model needs a new survey. Neither bias has been surveyed with the pipette carried.
+- **GIL / control-loop stalls.** Mitigated (Mach waits, isolated workers, trace
+  guard) but not eliminated: any heavy Python or native work in the server
+  process, or host CPU saturation, can still delay the 50 Hz loop.
+- **Model reference.** The Nov 28 home fit leaves a 2.23 mm J4/J2 gap and about
+  0.74° docked-face tilt; it is not validated encoder accuracy.
+- The holder CAD registration and the v2 adapter are provisional prototypes;
+  software checks do not qualify them mechanically.
+
+## Development server
 
 For development, run `npm start` for the API and `npm run dev` for the Vite UI at
-<http://127.0.0.1:5178>. To test separately from an existing robot session:
-
-```sh
-npm run build
-./scripts/python.sh -m rebot_planner.server --port 8877
-```
-
-The alternate server is simulation only unless explicitly given a hardware
-profile and execution flag. The Vite proxy still targets the normal port 8776.
+<http://127.0.0.1:5178>. The Vite proxy targets the normal port 8776. A separate
+test server (`--port 8877`, above) is simulation only unless explicitly given a
+hardware profile and the execution flag.
 
 ## Use Motion Studio
 
@@ -303,8 +273,8 @@ validation failures. Changing the tool does not change saved joint coordinates.
 
 Projects autosave under `rebot-project-v1` in this browser's local storage.
 Existing project exports in `projects/` are retained; they are never loaded
-or executed automatically. Legacy Linear XY steps are retained on import for recovery, but must be removed
-before planning in Studio. Existing example files remain unchanged.
+or executed automatically. The removed Linear XY step type (replaced by
+Delta XYZ) is no longer accepted on import.
 
 With Wingman selected, **Reset to Home** loads the measured folded reference in
 the editor. The six arm angle controls display angles
@@ -487,6 +457,154 @@ Enter the next point's name before capture, or select and rename any saved point
 in the dialog. Points and renames use the normal project autosave, undo/redo and
 export/import; existing sequence snapshots retain their original names/poses.
 
+## Removable Wingman tools and taught poses
+
+The pose library supports the bare tool-side adapter and the adapter with the
+reinforced v2 harness and completed INTEGRA pipette. Select the tool under
+**Pose library → Current pose tool**, or load a saved pose to use its tool as
+the starting state. Each saved pose and sequence move has its own editable tool
+label. There is no separate carried-tool confirmation in Settings. Selecting a
+tool changes the editor only; it never connects hardware, enables motors or
+moves the arm. The original seven-motor gripper versus six-motor Wingman choice
+still requires disconnection.
+
+**Scene → Tool holder** places the holder from a frozen snapshot of the saved
+`docked` pose. Editing that library pose does not move the holder. **Settings →
+Load model & tool tip** edits sourced mass properties and TCP. Poses and sequence
+steps retain independent snapshots; changing a library pose does not rewrite
+existing steps. Edit a sequence step's tool label directly to change its snapshot.
+Old unassigned poses must be assigned before planning a removable-tool sequence.
+
+A sequence may start and end with different carried-tool states. For example,
+use the bare adapter on the first move, then move to `docked` with **No carried tool** selected,
+then leave with another no-tool pose. The approach uses the carried geometry;
+at the dock a one-second stationary transfer interval switches to the docked
+geometry and unloaded wrist. To pick it up, arrive without the tool and select
+the adapter on the departure pose. Transfers are accepted only at the saved
+coupling transform, with both before/after collision checks. A direct change
+between two carried assemblies or a load/TCP relabeling is rejected: return the
+carried assembly first. This model describes one fixed holder and one removable
+assembly per transfer; it does not invent an additional rack or latch actuator.
+
+The starting tool shown in Sequence comes from the first movement step, including
+inside a repeat block or after an initial pause. It is already carried at the
+start; a different editor tool does not create an initial tool transfer or require
+a dock visit. Starting joint coordinates still come from the editor or fresh live
+feedback. Set the first move's tool label to choose the starting assembly. **Physically Execute** uses that selected
+starting load and the server-retained transfer schedule. **Start gravity teaching**
+uses the current pose's load. Motor-off capture records the selected pose load;
+powered capture must match the active session. Loading or editing a pose while
+motors are off does not alter a running session's gravity model.
+
+Preview, exported trajectories, offline dynamics and live collision/gravity
+workers follow the same transfer schedule. Worker models are prepared before
+motor enable. At a transfer, playback waits at the checked dock target for up to
+five extra seconds, keeping position stiffness and gravity support applied so
+the latch can seat under contact resistance. Arrival uses the existing 0.015 rad
+joint tolerance and a fresh, stable encoder-position window, rather than a single
+noisy firmware velocity reading. While waiting, trajectory time stops; motor
+commands, feedback/collision/tracking checks, Stop, lease, watchdog and any run
+deadline remain active. Gains, effort limits and collision allowances are unchanged.
+Once settled, the full one-second transfer interval begins; subsequent sequence
+steps shift by the actual wait. A blocked or unsettled latch times out into fixed
+powered hold without declaring a tool change or automatically retrying.
+A fresh result for the new model is required before departure, and feedforward
+changes retain the existing slew limits. Failed transfer checks cancel motion
+into powered hold. Traces retain the nominal schedule, actual dock waits and active
+tool index, with capacity for the added waiting time. There is no
+physical attachment sensor: these are operator-declared tool states and nominal
+geometry, not proof that the mechanical changer latched. Existing fresh-start,
+lease, watchdog, bounds, collision, temperature and fault checks remain active.
+Controller jogging uses the selected pose's tool/load and TCP for the whole
+session. It supports the bare wrist, removable adapter and pipette assembly;
+changing the carried tool during a powered run requires a planned dock transfer.
+
+Default estimates are **156 g** for the bare tool side and **470 g** for the complete
+pipette assembly. The [TripleA datasheet, E-3](https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure_Datasheet_WM1-P-.pdf)
+lists the tool side at 156 g. The supplied CAD is treated as an assumed INTEGRA
+VIAFLO single-channel family; the [INTEGRA product description](https://www.integra-biosciences.com/sites/default/files/documents/Product_Description_VIAFLO_2022.pdf)
+and operating manual did not establish its exact SKU or weight. **200 g for the
+complete pipette is a guess**, not a manufacturer specification. Harness mass is
+about 102 g using the user's PLA/20% infill instruction, assumed density
+1.24 g/cm³, six 0.4 mm walls and eight 0.15 mm caps; add a 12 g fastener/liner allowance.
+Printed shell/interior volume is integrated on a 0.6 mm voxel grid. Stock parts use
+uniform CAD volume for COM/inertia; aggregate tensors use the parallel-axis theorem.
+No disposable tip or liquid is included. The stationary holder and existing
+robot-side wrist mass are excluded from these payload totals.
+
+**Settings → Load model & tool tip → Use estimated load** populates editable mass properties. New pose tool selections use these estimates when no saved load is available,
+preserving existing saved load inputs and the selected TCP. Full assumptions and source mesh hashes are in
+`docs/hardware/wingman-tool-load-estimates-2026-11-30.json`; runtime values are in
+`public/robot/tools/wingman/attachments/load_estimates.json`. Reproduce them with
+`.runtime/cad-venv/bin/python scripts/estimate_tool_loads.py` (offline CAD environment
+only). Replace estimates with measured values in **Assembly mass properties**, then
+teach/reassign poses and replan with the revised load. This does not
+retroactively rewrite saved pose or sequence load snapshots.
+
+For scene-only docking, expand **Scene → Tool holder**, load the docking pose,
+then choose **Pick up tool in preview** or **Return tool in preview** while disconnected. The holder stays
+fixed and the assembly changes parent between rack and wrist. These preview
+transfers only change the current editor tool state. Import
+`projects/wingman-docked-preview.json` to inspect the supplied geometry; it never
+executes automatically.
+
+The supplier's **30 mm assembled stack** places the tool mounting face 6 mm
+beyond the existing coupling reference. The holder's separate CAD registration
+is provisional: the saved joint pose alone does not measure its mechanical
+mount. Source hashes, transforms and limitations are in
+`public/robot/tools/wingman/attachments/manifest.json`; the actual saved reference
+is retained in `docs/hardware/wingman-dock-reference-2026-12-01.json`, with the
+previous reference retained alongside it. The project
+`projects/rebot-holder-at-docked-2026-12-01.json` applies that Docked reference
+consistently to scene, pose, sequence and Home snapshots while preserving joint
+angles and carried tools. The supplied
+upper pipette body is retained at its original scale. The missing lower chamber,
+collar and bare nozzle now come from `best_estimate_pipette_v2_symmetric_mm.stl`,
+rigidly registered and joined through the overlapping neck. The head and upper
+grip are unchanged; no disposable tip is invented. Source hashes and the exact
+registration are in `docs/cad/pipette-completed-v1/`. The default TCP is now the
+estimated bare nozzle end. Existing saved TCP entries are preserved; choose
+**Use model tip reference** to reset one explicitly. Measure the operating tip
+before physical use.
+
+**Assembly mass properties** accepts the complete carried mass in kg, COM in
+meters from the coupling reference, and a symmetric positive inertia tensor in
+kg·m² about COM, expressed in coupling-frame axes. Include fasteners, liners and
+the pipette; record the measurement or estimate source. Missing load data blocks
+loaded execution until supplied. With sourced load
+data and the optional physics environment installed, planning calls the offline
+calculator in a bounded separate process and reports sampled joint effort.
+Exported tool plans carry the active recorded joint limits into that calculation.
+The Wingman model has six degrees of freedom; its legacy seventh array slot is
+zero. It uses the existing estimated wrist mass/COM with an explicitly labeled
+uniform-box wrist inertia approximation, never the removed gripper inertials.
+
+An optional project `tool_scene.effort_envelope` object accepts `limit_nm` (six
+positive joint-effort limits) and `source`. Exceeding it rejects the plan;
+static overload reports that slowing cannot resolve it. Without an envelope,
+effort is reported without claiming load-dependent timing qualification. These
+are sampled rigid-body estimates, not certified maxima or actuator ratings.
+Loaded playback requires the isolated
+physics calculation and rejects sampled static or dynamic efforts exceeding the
+existing gravity support envelope. Live compensation remains static gravity
+feedforward; inertia is used for planning analysis, not a new inverse-dynamics
+controller. No gains or limits are widened.
+
+Rebuild the source-derived assets with
+`./scripts/python.sh scripts/build_wingman_assets.py --attachments`. This leaves
+the commissioned robot-side asset manifest intact. The pipette CAD union can
+also be rebuilt with `--reconcile-pipette` in the isolated CAD environment,
+using the dependencies recorded with its source registration. Collision pieces enclose
+every source triangle in 8 mm spatial cells with a 1 µm outward thickness for
+planar cells. The holder, robot-side changer/mounting adapter, and removable
+tool-side connector are allowed to contact each other in both attached and docked
+states. Their collision meshes are separated from the wrist rotor and carried
+harness/pipette, so the allowance does not exempt those parts, arm links, or
+workcell obstacles. The same rules apply to pose checks, planning and isolated
+live geometry workers. This contact allowance does not verify holder registration,
+physical latch engagement, prototype fit/strength, mass distribution or controller
+tracking.
+
 ## Connect and control this robot
 
 ### Use the Wingman without a gripper motor
@@ -542,8 +660,8 @@ mesh cache. Conservative tool collision hulls
 enclose the full CAD surfaces; workcell boxes retain 2 mm clearance. The v2
 adapter remains a PLA fit-check prototype with unverified physical fit and load
 capacity. Software motion support does not qualify the adapter mechanically.
-Offline rigid-body effort calculations reject Wingman exports until suitable
-mass/inertia data are available; the CAD/trajectory benchmark supports both tools.
+Offline rigid-body effort calculations support Wingman using the estimated
+wrist mass/COM and carried-load data; the CAD/trajectory benchmark supports both tools.
 
 `config/hardware.rebot.json` is the commissioned profile for this specific arm
 and dedicated UTC-T01 / XCAN-USB adapter. The active local copy is ignored by Git:
@@ -920,40 +1038,6 @@ For a CAD-checked software comparison across speed/ramp settings:
 
 This checks trajectory derivatives and continuity offline. The discarded
 physical tuning harnesses and damping trials are not part of this workflow.
-
-## Project map
-
-| Location | Responsibility |
-| --- | --- |
-| `web/src/main.jsx` | Shared document, history, playback, connection state, and app layout |
-| `web/src/panels/` | Pose library, sequence editor, scene boxes, and hardware controls |
-| `web/src/Scene.jsx`, `poseInteraction.js` | 3D rendering and direct pose editing; rendering sleeps while unchanged |
-| `web/src/document.js`, `history.js` | Project validation, trajectory preview sampling, undo/redo |
-| `web/src/utils.js` | Shared API, JSON download, and angle conversion helpers |
-| `rebot_planner/model.py` | Profile, kinematics, inverse kinematics, and CAD collision queries |
-| `planning.py`, `motion.py`, `cartesian_motion.py` | Route construction, time scaling, and trajectory evaluation |
-| `hardware.py`, `command_limits.py` | Explicit CAN connection, motor mapping, command bounds, and supervised execution |
-| `control_timing.py` | Session-scoped macOS activity/thread QoS, deadline-wait and bounded GC evidence; no CAN I/O |
-| `collision_monitor.py`, `planning_worker.py` | Isolated geometry processes so native work cannot block motor commands |
-| `trace.py`, `joint_recording.py` | Bounded run diagnostics, passive encoder evidence, recorded-limit proposals, and atomic setup saves |
-| `server.py` | Local HTTP API; no hardware connection on startup |
-| `physics.py`, `scripts/calculate_physics.py` | Optional offline rigid-body calculations |
-| `scripts/physics.sh`, `requirements-physics.*` | Isolated, pinned physics environment |
-| `scripts/fetch_model.py`, `build_collision_parts.py`, `build_wingman_assets.py` | Reproduce vendor assets, collision meshes, and the Wingman runtime assembly |
-| `scripts/export_physics_fk.py`, `replay_joint_recording.py` | Offline model/reference validation |
-| `public/robot/` | Official URDF/meshes, collision manifest, joint profile, source/license records |
-| `config/` | Example, commissioned, and ignored active hardware profiles |
-| `docs/hardware/` | Commissioning records, immutable joint recording, geometry/reference evidence |
-| `docs/cad/` | Mechanical designs and source CAD; reviewed Wingman v2 geometry is promoted into separate runtime assets |
-| `projects/` | Examples and retained user project exports |
-| `tests/` | Software regression tests and fake hardware/native CAN capture fixtures |
-| `third_party/` | Original PCBUSB distribution and its included license/notices |
-
-Paths in the Python-module rows are relative to `rebot_planner/` unless prefixed.
-Installed dependencies (`.venv/`, `node_modules/`), generated UI (`dist/`), and
-runtime data (`.runtime/`) are ignored. Keep new calculation outputs under
-`.runtime/analysis/` or export them elsewhere; do not accumulate trial scripts,
-source copies, or generated experiment reports in the source tree.
 
 ## Model provenance and maintenance
 

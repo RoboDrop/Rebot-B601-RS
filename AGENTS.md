@@ -15,6 +15,26 @@ Bottle missions, camera/vision automation, grasp policies, and damping/tuning
 experiment harnesses were removed intentionally. Do not reintroduce them or
 background services without a new explicit request.
 
+# Location, scope and live-arm hazards
+
+- The repo is `~/Code/Rebot-B601-RS` (moved off iCloud on 2026-12-01). Older
+  `~/Documents/ChatGPT/...` paths in receipts and CAD metadata are historical
+  records; do not rewrite them, and never put the repo back under iCloud.
+- Never run heavy CPU work on this host while any motor may be powered: the
+  test suite, builds, CAD/physics scripts, large trace analysis or trace export.
+  The 50 Hz control loop is a Python thread; GIL contention or CPU saturation can
+  exceed the 150 ms overrun limit or the 300 ms drive watchdog. Check fresh
+  telemetry (`/api/status`: phase and motor states) first, or wait for Release.
+- Keep the trace guard: `GET /api/trace` returns 409 while any motor may be
+  powered. Do not move trace building or serialization into the control loop.
+- Current tuning (see README "Control and tuning state"): moving-only friction
+  feedforward on J1–J3 in `hardware.py`, kp 100 on J1/J4–J6 in the local profile,
+  and the J3 `measured_bias_nm` in `config/gravity.wingman.json`. Change these
+  only from new measured traces, and record the source next to the value.
+- Known open issues: holder slot friction during dock/undock, J2 sag at the
+  docking side (J2 bias left at zero), and residual GIL/scheduling stalls.
+  Do not paper over them by widening limits, tolerances or timeouts.
+
 # Where code belongs
 
 - `web/src/main.jsx` owns shared state; `web/src/panels/` owns focused controls.
@@ -25,6 +45,10 @@ background services without a new explicit request.
 - `hardware.py` is the single CAN owner. Keep camera processing, physics
   calculations, file serialization, and native geometry out of its control loop.
   Geometry during control belongs in the existing isolated workers.
+- `server.py` serves `/robot/` meshes in place from `public/robot/`; builds do
+  not copy them (`copyPublicDir: false`).
+- Sequence steps are `move`, `delta_xyz`, `wait`, `gripper` and repeat blocks.
+  The legacy `linear_xy` step was removed; do not reintroduce it.
 - `physics.py` and `scripts/calculate_physics.py` are offline. Optional physics
   dependencies stay in `.runtime/physics-venv`, outside the live `.venv`.
 - `public/robot/joint_profile.json` is the shared measured profile. Preserve
@@ -118,7 +142,8 @@ background services without a new explicit request.
   and isolated live geometry workers. Keep measured feedback distinct from the
   bounded planning representation. J7 is nominal per-finger travel, not jaw gap.
 - Run `npm test` and `npm run build` for control/planner/UI changes. The suite uses
-  fake motors. For physics changes also run
+  fake motors and runs Python tests in parallel shards via `scripts/run_tests.py`
+  (`REBOT_TEST_JOBS` limits jobs); see the live-arm CPU rule above first. For physics changes also run
   `./scripts/physics.sh -m unittest tests.test_physics -v`.
 - For UI checks: build, then run `./scripts/python.sh -m rebot_planner.server --port 8877`
   without hardware/execution flags. Stop only the test server you started.
