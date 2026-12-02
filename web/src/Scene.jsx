@@ -414,7 +414,7 @@ export default function Scene({
       ),
     );
     plan.segments.forEach((s) => {
-      if (s.method === "Linear XY") {
+      if (s.method === "Delta XYZ") {
         const linePoints = plan.frames.filter(f => f.t >= s.start - 1e-9 && f.t <= s.end + 1e-9)
           .map(f => new THREE.Vector3(...f.tcp));
         g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(linePoints),
@@ -423,8 +423,8 @@ export default function Scene({
       const f = plan.frames.find((f) => f.t >= s.end - 0.001);
       if (!f) return;
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(s.method === "Linear XY" ? 0.003 : 0.009, 12, 12),
-        new THREE.MeshBasicMaterial({ color: s.method === "Linear XY" ? 0x88dbf4 : 0xd5ef77 }),
+        new THREE.SphereGeometry(s.method === "Delta XYZ" ? 0.003 : 0.009, 12, 12),
+        new THREE.MeshBasicMaterial({ color: s.method === "Delta XYZ" ? 0x88dbf4 : 0xd5ef77 }),
       );
       dot.position.set(...f.tcp);
       g.add(dot);

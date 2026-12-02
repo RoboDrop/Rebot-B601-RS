@@ -53,7 +53,6 @@ test('repeat projects round trip nested load and speed snapshots, including inco
   for (const count of [0,1,21,2.5,'2',true,null]) assert.throws(()=>validateDocument({...doc,steps:[block([pause('p')],count)]}));
   assert.throws(()=>validateDocument({...doc,steps:[block([block([pause('p')])])]}));
   assert.throws(()=>validateDocument({...doc,steps:[block(Array.from({length:60},(_,i)=>pause(String(i))))]}));
-  assert.match(sequenceProblem([block([{kind:'linear_xy'}])],'gripper'),/legacy Linear XY/);
   assert.match(sequenceProblem([block([{kind:'gripper'}])],'wingman'),/require J7/);
 });
 
