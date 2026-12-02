@@ -221,11 +221,15 @@ is offered in the menu.
 
 Process-isolated sequence planning has a two-minute wall-clock deadline, including
 model preparation, every expanded repeat, dense collision validation and optional
-tool dynamics analysis. Timed trajectory samples are collision-checked in
+tool dynamics analysis. Joint moves are collision-checked at their timed
+samples. Delta XYZ/Cartesian strokes are collision-checked evenly along the path
+at ≤1 mm of TCP travel (and no coarser than joint moves); their denser timed
+samples (≤0.25 mm, ≥50 Hz) check only the pose tolerance. Checks run in
 parallel: up to four helper processes rebuild the same geometry (they must report
 the same tool identity) and run the unchanged collision query on their share,
-while the planner reports the first collision in time order. Helpers exit with
-their planner. Every sample keeps the same density and collision margins; a
+while the planner reports the first collision in path order. Helpers exit with
+their planner. Tool transfers reuse the worker's cached geometry for each scene.
+Every sample keeps the same density and collision margins; a
 deadline leaves samples unchecked and rejects the plan. Expiry never accepts a
 partial trajectory. Pose queries and jogging
 retain their shorter deadlines. Planning does not start physical motion.

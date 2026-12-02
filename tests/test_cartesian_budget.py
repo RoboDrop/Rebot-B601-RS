@@ -11,7 +11,9 @@ class SlowGeometry:
         self.checks = 0
 
     def collision(self, q):
-        self.clock += .08
+        # Collision samples are spaced <=1 mm along the stroke; pose-tolerance
+        # frames are denser and cheap. Simulate expensive geometry per check.
+        self.clock += .6
         self.checks += 1
         return None
 
@@ -40,8 +42,10 @@ class CartesianBudgetTests(unittest.TestCase):
         plan = plan_sequence(self.payload, self.model)
         self.assertGreater(self.model.clock, 15)
         self.assertLess(self.model.clock, 45)
-        # The larger allowance completes every timed collision check.
-        self.assertEqual(self.model.checks, len(plan["frames"]))
+        # The larger allowance completes every collision check: >=1 per mm
+        # of each 22.4 mm stroke, fewer than the dense pose frames.
+        self.assertGreaterEqual(self.model.checks, 2 * 23)
+        self.assertLess(self.model.checks, len(plan["frames"]))
         self.assertEqual(len(plan["segments"]), 2)
 
     def test_budget_is_shared_and_timeout_identifies_validation_progress(self):
@@ -55,7 +59,7 @@ class CartesianBudgetTests(unittest.TestCase):
         self.assertGreater(self.model.clock, 45)
         self.assertLess(self.model.clock, 120)
         self.assertEqual(len(plan['segments']), 6)
-        self.assertEqual(self.model.checks, len(plan['frames']))
+        self.assertGreaterEqual(self.model.checks, 6 * 23)
 
     def test_worker_deadline_includes_joint_work_and_identifies_current_step(self):
         self.payload['steps'].insert(0, {'kind': 'move', 'name': 'Approach',

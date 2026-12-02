@@ -30,13 +30,18 @@ def _serve(pipe):
             try:
                 payload = job["payload"]
                 configure_limits(job["joint_limits"])
-                key = json.dumps([payload.get("obstacles", []), job["joint_limits"], payload.get("tool", "gripper"), payload.get('tool_scene')], sort_keys=True, allow_nan=False)
-                if key not in models:
-                    models[key] = RobotModel(payload.get("obstacles", []), tool=payload.get("tool", "gripper"), tool_scene=payload.get('tool_scene'))
-                    if len(models) > 3:
-                        models.popitem(last=False)
-                models.move_to_end(key)
-                model = models[key]
+
+                def geometry(obstacles, tool, scene, limits=job["joint_limits"]):
+                    # Tool transfers revisit the same scenes; reuse warm geometry.
+                    key = json.dumps([obstacles, limits, tool, scene], sort_keys=True, allow_nan=False)
+                    if key not in models:
+                        models[key] = RobotModel(obstacles, tool=tool, tool_scene=scene)
+                        if len(models) > 3:
+                            models.popitem(last=False)
+                    models.move_to_end(key)
+                    return models[key]
+
+                model = geometry(payload.get("obstacles", []), payload.get("tool", "gripper"), payload.get('tool_scene'))
                 query = payload.get('_query')
                 if query:
                     # Rendering preserves saved dock evidence even outside the
@@ -67,7 +72,8 @@ def _serve(pipe):
                 if collision:
                     raise ValueError("Live pose collision: " + collision)
                 plan = (plan_jog(payload, model) if payload.get('jog_stream') else
-                        plan_sequence(payload, model, deadline=job['deadline'], collision_pool=pool))
+                        plan_sequence(payload, model, deadline=job['deadline'], collision_pool=pool,
+                                      geometry=geometry))
                 pipe.send({"id": job["id"], "plan": plan})
             except Exception as exc:
                 pipe.send({"id": job["id"], "error": str(exc),

@@ -9,16 +9,19 @@ from .model import (
     LOWER, UPPER, RobotModel, bounded, cartesian_target, tool_offset_vector, vector, tool_name, tool_pose, active_limits,
 )
 from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale
-from .cartesian_motion import build_cartesian_motion, sample_cartesian_piece
+from .cartesian_motion import build_cartesian_motion, sample_cartesian_path, sample_cartesian_piece
 
 UNCHECKED = object()  # Sample not collision-checked (deadline reached).
 RESOLUTION = np.array([0.025] * 6 + [0.0005])
 CARTESIAN_POSITION_TOLERANCE_M = 0.001
 CARTESIAN_ANGULAR_TOLERANCE_RAD = 0.01
 CARTESIAN_MAX_WAYPOINTS = 200
-CARTESIAN_VALIDATION_SPACING_M = 0.00025
+CARTESIAN_VALIDATION_SPACING_M = 0.00025  # Pose-tolerance samples (cheap FK).
+# Collision samples, evenly in path progress; below the 2 mm workcell margin.
+CARTESIAN_COLLISION_SPACING_M = 0.001
+CARTESIAN_COLLISION_ANGLE_RAD = 0.005
 # Share bounded active computation time across Cartesian steps. Collision
-# queries are optimized in RobotModel; every timed sample is still checked.
+# queries are optimized in RobotModel; every collision sample is still checked.
 SEQUENCE_TIMEOUT_S = 120
 CARTESIAN_TIMEOUT_S = SEQUENCE_TIMEOUT_S
 
@@ -307,9 +310,11 @@ def expand_sequence(steps):
 
 
 def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
-                  collision_pool=None):
+                  collision_pool=None, geometry=None):
+    """`geometry(obstacles, tool, tool_scene)` may return a cached RobotModel."""
     from .tool_loads import (tool_scene, identity, carried_load, tool_context, same_installed_tool,
                             validate_context, transfer_scene, at_tool_dock)
+    geometry = geometry or (lambda obstacles, tool, scene: RobotModel(obstacles, tool=tool, tool_scene=scene))
 
     def check_deadline(stage):
         if deadline is not None and time.monotonic() >= deadline:
@@ -334,7 +339,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             scene = tool_scene({**reference, 'attachment': 'docked'}, tool)
             model = None  # Rebuild with the stationary holder present from the start.
     context = tool_context(tool, scene)
-    model = model or RobotModel(payload.get("obstacles", []), tool=tool, tool_scene=scene)
+    model = model or geometry(payload.get("obstacles", []), tool, scene)
     if identity(getattr(model, 'tool_scene', None)) != identity(scene):
         raise ValueError('Plan and geometry attachment models differ')
     offset = tool_offset_vector(payload.get("tool_offset"))
@@ -355,7 +360,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
 
     def transfer(next_scene, index):
         nonlocal model, scene, context, clock
-        next_model = RobotModel(payload.get('obstacles', []), tool=tool, tool_scene=next_scene)
+        next_model = geometry(payload.get('obstacles', []), tool, next_scene)
         # Check both sides of the transfer, including the stationary holder.
         for checked in (model, next_model):
             hit = checked.collision(current)
@@ -474,9 +479,8 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration)
                 start_xyz, start_rotation = desired(0)
                 end_xyz, end_rotation = desired(1)
-                # Bound progress between timed samples as well as joint travel.
-                # All new curves are checked at >=50 Hz and <=0.25 mm of
-                # requested Cartesian progress; no old edge checks are reused.
+                # Pose-tolerance frames: >=50 Hz and <=0.25 mm of requested
+                # Cartesian progress. Collision samples are spaced separately.
                 count = max(
                     int(np.ceil(duration * 50)),
                     int(np.ceil(np.max(path_derivative / RESOLUTION) * PEAKS[0])),
@@ -516,29 +520,45 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     progress = float(septic(u))
                     samples.append((u, progress, sample_cartesian_piece(piece, u)[0] if is_cartesian
                                     else a + (b - a) * progress))
+                checks = [q for _, _, q in samples]
+                if is_cartesian:
+                    # Collision is geometric: check evenly in path progress at
+                    # <=1 mm TCP travel and the joint-move RESOLUTION. Dense
+                    # time samples above remain for the cheap pose tolerance.
+                    sections = piece["cartesian_spline"]
+                    spacing = max(
+                        int(np.ceil(np.max(path_derivative / RESOLUTION))),
+                        int(np.ceil(np.linalg.norm(end_xyz - start_xyz) / CARTESIAN_COLLISION_SPACING_M)),
+                        int(np.ceil((start_rotation.inv() * end_rotation).magnitude()
+                                    / CARTESIAN_COLLISION_ANGLE_RAD)),
+                        4 * (len(path) - 1),
+                    )
+                    checks = [sample_cartesian_path(sections, k / spacing)[0] for k in range(1, spacing)]
+                    checks.append(np.array(piece["q1"]))
                 # Validate timed samples too, not just RRT path edges. Every
                 # sample is checked; a pool only spreads the same checks
-                # across processes, and the first hit in time order is reported.
+                # across processes, and the first hit in path order is reported.
                 stops = [d for d in (deadline, cartesian_deadline if is_cartesian else None) if d is not None]
-                hits = check_samples(model, payload.get("obstacles", []), [q for _, _, q in samples],
+                hits = check_samples(model, payload.get("obstacles", []), checks,
                                      min(stops, default=None), collision_pool)
-                for n, (u, progress, q) in enumerate(samples, 1):
-                    check_deadline(f"{stage}, collision sample {n}/{count}")
-                    hit = hits[n - 1]
+                for n, hit in enumerate(hits, 1):
+                    check_deadline(f"{stage}, collision sample {n}/{len(checks)}")
                     if hit is UNCHECKED:
                         # Only a deadline leaves samples unchecked.
                         if is_cartesian and time.monotonic() > cartesian_deadline:
                             raise ValueError(
                                 f"Step {index + 1} ({step.get('name', kind)}): Cartesian collision validation "
                                 f"exceeded the {cartesian_budget:g} s planning budget "
-                                f"at smooth-stroke sample {n}/{count}. "
+                                f"at smooth-stroke sample {n}/{len(checks)}. "
                                 "Split the sequence into shorter plans; no unchecked trajectory was accepted."
                             )
-                        check_deadline(f"{stage}, collision sample {n}/{count}")
-                        raise ValueError(f"Collision validation stopped at {stage}, sample {n}/{count}. "
+                        check_deadline(f"{stage}, collision sample {n}/{len(checks)}")
+                        raise ValueError(f"Collision validation stopped at {stage}, sample {n}/{len(checks)}. "
                                          "No unchecked trajectory was accepted.")
                     if hit:
                         raise ValueError(f"Trajectory collision: {hit}")
+                for n, (u, progress, q) in enumerate(samples, 1):
+                    check_deadline(f"{stage}, pose sample {n}/{count}")
                     if is_cartesian:
                         if time.monotonic() > cartesian_deadline:
                             raise ValueError(
