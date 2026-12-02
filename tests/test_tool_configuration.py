@@ -107,10 +107,10 @@ class ToolGeometryTests(unittest.TestCase):
         finally:
             monitor.close()
 
-    def test_joint_linear_xy_and_ik_use_wingman_frame_without_gripper_motion(self):
+    def test_joint_delta_xyz_and_ik_use_wingman_frame_without_gripper_motion(self):
         payload = {'tool': 'wingman', 'start': HOME, 'speed': 1,
                    'steps': [{'kind': 'move', 'q': [.05, *HOME[1:]]},
-                             {'kind': 'linear_xy', 'delta_xy': [.003, 0]}]}
+                             {'kind': 'delta_xyz', 'delta_xyz': [.003, 0, 0]}]}
         plan = plan_sequence(payload, self.model)
         self.assertEqual(plan['tool'], 'wingman')
         self.assertTrue(all(f['q'][6] == 0 for f in plan['frames']))

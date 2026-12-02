@@ -155,8 +155,8 @@ class NativeEncodingTests(unittest.TestCase):
         start = [.02, .2, .3, -.02, .1, .1, .025]
         plan = json.loads(json.dumps(plan_sequence({'start': start, 'speed': 18.15, 'ramp': .25,
             'steps': [{'kind': 'move', 'q': [.04, .21, .31, -.04, .1, .1, .025]},
-                      {'kind': 'linear_xy', 'delta_xy': [.08, .01]},
-                      {'kind': 'linear_xy', 'delta_xy': [-.08, -.01]},
+                      {'kind': 'delta_xyz', 'delta_xyz': [.08, .01, 0]},
+                      {'kind': 'delta_xyz', 'delta_xyz': [-.08, -.01, 0]},
                       {'kind': 'wait', 'seconds': .2},
                       {'kind': 'gripper', 'opening': .03},
                       {'kind': 'move', 'q': start}]}, model)))

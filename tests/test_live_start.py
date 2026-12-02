@@ -80,9 +80,9 @@ class LiveStartTests(unittest.TestCase):
         self.assertEqual(self.hw.reads, 0)
         self.assertEqual(plan["start"], self.payload["start"])
 
-    def test_linear_xy_resolves_from_fresh_live_pose_and_is_retained(self):
+    def test_delta_xyz_resolves_from_fresh_live_pose_and_is_retained(self):
         self.app.model = lambda _: LinearModel()
-        self.payload["steps"] = [{"kind": "linear_xy", "delta_xy": [.02, .01]}]
+        self.payload["steps"] = [{"kind": "delta_xyz", "delta_xyz": [.02, .01, 0]}]
         plan = self.app.post("/api/plan", self.payload)
         self.assertEqual(self.hw.reads, 1)
         self.assertEqual(plan["start"], self.hw.state["actual"])
