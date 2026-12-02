@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "date": "2026-12-02",
+  "frame": "Wingman catalogue / docked coupling frame (holder mesh frame), mm and degrees",
+  "applied_after": "Nominal CAD registration in scripts/build_wingman_assets.py (holder_source_origin_mm, side axes, z -9 mm)",
+  "rotation_xyz_deg": [
+    0.7475,
+    0.0,
+    -3.4079
+  ],
+  "translation_mm": [
+    1.965,
+    19.522,
+    0.732
+  ],
+  "evidence": "Three operator-taught contact poses (prong1-3, 2026-12-02). The robot-side prong closest to the robot rests on top of the holder plate, and its inside face (toward the other prong) is lined up with the plate's outside edge, at the back corner, the middle and the leftmost corner. Fit of 5 DOF (in-plane x/y, height, yaw, tilt along the holder) to 3 edge, 2 corner and 3 top-surface contacts.",
+  "fit_residuals_mm": [
+    0.0,
+    -0.19,
+    0.18,
+    0.45,
+    -0.45,
+    -0.09,
+    0.13,
+    -0.04
+  ],
+  "contact_poses_rad": {
+    "prong1": [
+      0.9138534129597247,
+      1.8727918532094918,
+      1.4652522802498424,
+      -1.1205308438802604,
+      0.004678642668295652,
+      -0.15788697823882103,
+      0
+    ],
+    "prong2": [
+      0.8060882748104632,
+      1.7178553011617623,
+      1.270430803313502,
+      -1.0871652366186026,
+      0.010431072034407407,
+      -0.24225902184844017,
+      0
+    ],
+    "prong3": [
+      0.6653410256840289,
+      1.5717391636571847,
+      1.1097418069984997,
+      -1.05993628516444,
+      0.0035281575401313603,
+      -0.3404366932809353,
+      0
+    ]
+  },
+  "dock_reference": "Unchanged (wingman-dock-reference-2026-12-01.json seat). Only the holder mesh moves relative to the coupling frame.",
+  "limits": "Model FK of encoder angles; prong contact taught by eye and feel. Not a certified registration."
+}

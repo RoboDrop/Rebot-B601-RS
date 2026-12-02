@@ -15,9 +15,11 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull
+from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / 'public/robot/tools/wingman'
+HOLDER_REGISTRATION = 'docs/hardware/wingman-holder-registration-2026-12-02.json'
 DTYPE = np.dtype([('normal', '<f4', 3), ('vertices', '<f4', (3, 3)), ('attribute', '<u2')])
 
 
@@ -41,6 +43,211 @@ def shells(triangles):
     count, labels = connected_components(graph, directed=False)
     return [vertices[faces[labels[faces[:, 0]] == i]] for i in range(count)]
 
+
+
+# Attachment collision: a few convex pieces per part instead of a fine grid.
+# Pieces are hulls of the source surface clipped by recursive planes, so their
+# union encloses every source triangle. A piece is accepted once it extends no
+# more than `tolerance` mm beyond the solid; openings narrower than
+# 2 * COLLISION_CLOSING_MM are treated as solid. The harness and pipette are
+# carried rigidly together, so their pieces may fill space the others occupy.
+# Each hull is then replaced by an enclosing polytope with fewer vertices
+# (outward growth <= COLLISION_GROWTH_MM). Units here are mm.
+PAYLOAD = ('tool_side', 'saddle', 'cradle', 'pipette')
+COLLISION = {'holder': (('holder',), 3.0), 'tool_side': (('tool_side',), 3.0),
+             'saddle': (PAYLOAD, 3.0), 'cradle': (PAYLOAD, 3.0), 'pipette': (PAYLOAD, 4.0)}
+COLLISION_VOXEL_MM = 0.5
+COLLISION_CLOSING_MM = 6.0
+COLLISION_GROWTH_MM = 0.25
+
+
+def voxelize(origin, shape, h, triangles):
+    """Solid occupancy from z-ray parity per closed shell, plus surface hits."""
+    solid = np.zeros(shape, bool)
+    jitter = np.array([1.37e-4, 2.71e-4])  # keep rays off shared edges and vertices
+    for shell in shells(triangles):
+        a, b, c = shell[:, 0], shell[:, 1], shell[:, 2]
+        lo = np.floor((shell[:, :, :2].min(1) - origin[:2]) / h - .5 - 1e-9).astype(int) + 1
+        hi = np.floor((shell[:, :, :2].max(1) - origin[:2]) / h - .5).astype(int)
+        count = np.maximum(hi - lo + 1, 0)
+        total = count[:, 0] * count[:, 1]
+        tri = np.repeat(np.arange(len(shell)), total)
+        if not len(tri):
+            continue
+        k = np.arange(len(tri)) - np.repeat(np.cumsum(total) - total, total)
+        ix, iy = lo[tri, 0] + k // count[tri, 1], lo[tri, 1] + k % count[tri, 1]
+        p = origin[:2] + (np.stack([ix, iy], 1) + .5) * h + jitter
+        A, B, C = a[tri], b[tri], c[tri]
+        def edge(u, v):
+            return (v[:, 0]-u[:, 0])*(p[:, 1]-u[:, 1]) - (v[:, 1]-u[:, 1])*(p[:, 0]-u[:, 0])
+        w0, w1, w2 = edge(B, C), edge(C, A), edge(A, B)
+        area = w0 + w1 + w2
+        inside = (((w0 >= 0) & (w1 >= 0) & (w2 >= 0)) | ((w0 <= 0) & (w1 <= 0) & (w2 <= 0))) & (np.abs(area) > 1e-15)
+        z = (w0*A[:, 2] + w1*B[:, 2] + w2*C[:, 2])[inside] / area[inside]
+        column = (ix * shape[1] + iy)[inside]
+        order = np.lexsort((z, column))
+        column, z = column[order], z[order]
+        solid[column // shape[1], column % shape[1], np.clip(np.floor((z - origin[2]) / h).astype(int), 0, shape[2]-1)] = True
+        starts = np.flatnonzero(np.r_[True, column[1:] != column[:-1]])
+        even = np.repeat(np.diff(np.r_[starts, len(column)]) % 2 == 0, np.diff(np.r_[starts, len(column)]))
+        column, z = column[even], z[even]
+        k0 = np.ceil((z[0::2] - origin[2]) / h - .5).astype(int)
+        k1 = np.floor((z[1::2] - origin[2]) / h - .5).astype(int)
+        run = np.maximum(k1 - k0 + 1, 0)
+        rep = np.repeat(np.arange(len(run)), run)
+        kz = k0[rep] + np.arange(len(rep)) - np.repeat(np.cumsum(run) - run, run)
+        ok = (kz >= 0) & (kz < shape[2])
+        cells = column[0::2][rep][ok]
+        solid[cells // shape[1], cells % shape[1], kz[ok]] = True
+    return solid
+
+
+def clip(triangles, normal, offset):
+    """Split triangles exactly at a plane; both sides stay on the source surface."""
+    distance = triangles @ normal - offset
+    negative = distance < 0
+    count = negative.sum(1)
+    left, right = [triangles[count == 3]], [triangles[count == 0]]
+    for lone_negative in (True, False):
+        select = count == (1 if lone_negative else 2)
+        t, d = triangles[select], distance[select]
+        lone = np.argmax(negative[select] if lone_negative else ~negative[select], axis=1)
+        index = (lone[:, None] + np.arange(3)) % 3
+        rows = np.arange(len(t))[:, None]
+        t, d = t[rows, index], d[rows, index]
+        A, B, C = t[:, 0], t[:, 1], t[:, 2]
+        P = A + (B - A) * (d[:, 0] / (d[:, 0] - d[:, 1]))[:, None]
+        Q = A + (C - A) * (d[:, 0] / (d[:, 0] - d[:, 2]))[:, None]
+        (left if lone_negative else right).append(np.stack([A, P, Q], 1))
+        (right if lone_negative else left).append(np.concatenate([np.stack([P, B, C], 1), np.stack([P, C, Q], 1)]))
+    return np.concatenate(left), np.concatenate(right)
+
+
+def subdivide(triangles, max_edge=3.0):
+    """Midpoint subdivision so split scoring sees large flat faces."""
+    done = []
+    while len(triangles):
+        edge = np.linalg.norm(triangles - np.roll(triangles, -1, axis=1), axis=2).max(1)
+        done.append(triangles[edge <= max_edge])
+        a, b, c = (triangles[edge > max_edge][:, i] for i in range(3))
+        ab, bc, ca = (a + b) / 2, (b + c) / 2, (c + a) / 2
+        triangles = np.concatenate([np.stack(v, 1) for v in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))])
+    return np.concatenate(done)
+
+
+def solid_hull(points):
+    points = np.unique(points, axis=0)
+    if len(points) < 4 or np.linalg.matrix_rank(points - points[0], tol=1e-9) < 3:
+        # Planar pieces need thickness for a valid Bullet convex solid.
+        points = np.concatenate([points + e for e in np.eye(3) * 1e-3] + [points - e for e in np.eye(3) * 1e-3])
+    return ConvexHull(points)
+
+
+def collision_pieces(triangles, context, tolerance):
+    from scipy import ndimage
+    h = COLLISION_VOXEL_MM
+    everything = np.concatenate([t.reshape(-1, 3) for t in context])
+    pad = tolerance + COLLISION_CLOSING_MM + 2 * h
+    origin = everything.min(0) - pad
+    shape = tuple(np.ceil((everything.max(0) + pad - origin) / h).astype(int) + 1)
+    solid = np.zeros(shape, bool)
+    for part in context:
+        solid |= voxelize(origin, shape, h, part)
+    grown = ndimage.distance_transform_edt(~solid) * h <= COLLISION_CLOSING_MM
+    solid |= ~(ndimage.distance_transform_edt(grown) * h <= COLLISION_CLOSING_MM)
+    allowed = ndimage.distance_transform_edt(~solid) * h <= tolerance
+
+    def excess(hull):
+        """Voxel centres inside the hull but beyond the allowed region."""
+        points = hull.points[hull.vertices]
+        lo = np.clip(np.floor((points.min(0) - origin) / h).astype(int), 0, np.array(shape) - 1)
+        hi = np.clip(np.ceil((points.max(0) - origin) / h).astype(int), 0, np.array(shape) - 1)
+        centres = origin + (np.argwhere(~allowed[lo[0]:hi[0]+1, lo[1]:hi[1]+1, lo[2]:hi[2]+1]) + lo + .5) * h
+        planes = hull.equations[np.random.default_rng(0).permutation(len(hull.equations))]
+        for chunk in np.array_split(planes, max(1, len(planes) // 16)):
+            centres = centres[np.all(centres @ chunk[:, :3].T + chunk[:, 3] <= 0, axis=1)]
+            if not len(centres):
+                break
+        return len(centres)
+
+    accepted, stack = [], [subdivide(triangles)]
+    while stack:
+        group = stack.pop()
+        hull = solid_hull(group.reshape(-1, 3))
+        points = np.unique(group.reshape(-1, 3), axis=0)
+        if not excess(hull) or np.ptp(points, axis=0).max() < 2:
+            accepted.append(group)
+            continue
+        centre = points.mean(0)
+        best = None
+        for axis in [*np.eye(3), *np.linalg.svd(points - centre, full_matrices=False)[2]]:
+            projection = points @ axis
+            a, b = projection.min(), projection.max()
+            for cut in a + (b - a) * np.arange(1, 10) / 10:
+                if min(cut - a, b - cut) < 1:
+                    continue  # no slivers
+                sides = points[projection < cut], points[projection >= cut]
+                if min(len(sides[0]), len(sides[1])) < 4:
+                    continue
+                try:
+                    hulls = [ConvexHull(side) for side in sides]
+                except Exception:
+                    continue
+                score = (sum(excess(x) for x in hulls), sum(x.volume for x in hulls))
+                if best is None or score < best[0]:
+                    best = (score, axis, cut)
+        if best is None:
+            accepted.append(group)
+        else:
+            stack += list(clip(group, best[1], best[2]))
+
+    pieces = []
+    for group in accepted:
+        out = enclosing_polytope(group.reshape(-1, 3))
+        planes = ConvexHull(out.reshape(-1, 3)).equations
+        if np.max(group.reshape(-1, 3) @ planes[:, :3].T + planes[:, 3]) > 1e-6:
+            raise AssertionError('Collision piece does not enclose its source surface')
+        pieces.append(out)
+    return pieces
+
+
+def enclosing_polytope(points, growth=COLLISION_GROWTH_MM):
+    """Outward-wound triangles of a polytope enclosing `points` (mm) with few
+    vertices: support planes in a growing direction set, refined until every
+    corner is within `growth` of the points' convex hull."""
+    from scipy.optimize import nnls
+    from scipy.spatial import HalfspaceIntersection
+    hull = solid_hull(points)
+    vertices = hull.points[hull.vertices]
+    directions = [*np.eye(3), *-np.eye(3)] + [np.array(v) / np.linalg.norm(v) for v in
+        [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+        + [(x, y, 0) for x in (-1, 1) for y in (-1, 1)] + [(x, 0, z) for x in (-1, 1) for z in (-1, 1)]
+        + [(0, y, z) for y in (-1, 1) for z in (-1, 1)]]
+
+    def offset(point):
+        weight = 1e3
+        system = np.vstack([vertices.T, weight * np.ones(len(vertices))])
+        return point - vertices.T @ nnls(system, np.r_[point, weight], maxiter=5000)[0]
+
+    for _ in range(500):
+        D = np.array(directions)
+        halfspaces = np.hstack([D, -(vertices @ D.T).max(0)[:, None]])
+        corners = HalfspaceIntersection(halfspaces, vertices.mean(0)).intersections
+        corners = np.unique(np.round(corners, 9), axis=0)
+        corners = corners[ConvexHull(corners).vertices]
+        outside = np.flatnonzero((corners @ hull.equations[:, :3].T + hull.equations[:, 3]).max(1) > 1e-9)
+        far = [v for v in (offset(corners[i]) for i in outside) if np.linalg.norm(v) > growth]
+        if not far:
+            break
+        directions += [v / np.linalg.norm(v) for v in sorted(far, key=lambda v: -np.linalg.norm(v))[:4]]
+    else:
+        corners = vertices
+    polytope = ConvexHull(corners)
+    out = corners[polytope.simplices].copy()
+    normals = np.cross(out[:, 1] - out[:, 0], out[:, 2] - out[:, 0])
+    flip = np.sum(normals * polytope.equations[:, :3], axis=1) < 0
+    out[flip] = out[flip][:, [0, 2, 1]]
+    return out
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -211,7 +418,7 @@ def build_attachments():
         'cradle': harness / 'wraparound_cradle_PROTOTYPE.stl',
         'pipette': completed / 'fidelity_with_v2_lower_mm.stl',
     }
-    parts = {}
+    parts, placed = {}, {}
     for name, path in sources.items():
         triangles = read(path)
         if name == 'pipette' and hashlib.sha256(path.read_bytes()).hexdigest() != pipette_evidence['mesh_sha256']:
@@ -221,39 +428,32 @@ def build_attachments():
         elif name == 'holder':
             # Nominal holder datum is explicit and reviewable in the manifest.
             triangles = (triangles - [-8.827640533447, 3.62055385, -27.5]) @ side_axes.T + [0, 0, -9]
+            # Measured correction from operator contact poses, applied in the coupling frame.
+            registration = json.loads((ROOT / HOLDER_REGISTRATION).read_text())
+            rotation = Rotation.from_euler('xyz', registration['rotation_xyz_deg'], degrees=True).as_matrix()
+            triangles = triangles @ rotation.T + registration['translation_mm']
         else:
             if name == 'pipette':
                 triangles = triangles[:, :, [2, 0, 1]] - [params['source_axis_origin_z'], params['source_front_origin_x'], params['source_side_origin_y']]
             triangles = triangles @ harness_axes.T + [0, 0, 6 + params['flange_bottom_z'] + params['flange_thickness']]
-        triangles /= 1000
-        write(dest / f'{name}.stl', triangles)
-        # Partition by triangle centroid, then enclose every triangle's three
-        # vertices in its cell hull. This cannot cut through source surfaces,
-        # unlike mesh decimation. Local hulls retain the holder's open fork.
-        cells = np.floor(triangles.mean(axis=1) / .008).astype(int)
-        _, groups = np.unique(cells, axis=0, return_inverse=True)
+        placed[name] = triangles  # mm, coupling frame
+        write(dest / f'{name}.stl', triangles / 1000)
+    for name, path in sources.items():
+        triangles = placed[name]
+        context, tolerance = COLLISION[name]
         collision_files = []
-        for index in range(groups.max()+1):
-            vertices = np.unique(triangles[groups == index].reshape(-1, 3), axis=0)
-            # Planar cells need thickness for a valid Bullet convex solid.
-            # A 1 micron outward enclosure is below source tessellation accuracy.
-            vertices = np.concatenate([vertices + offset for offset in
-                (np.eye(3)*1e-6).tolist() + (-np.eye(3)*1e-6).tolist()])
-            hull = ConvexHull(vertices)
-            hull_triangles = vertices[hull.simplices].copy()
-            normals = np.cross(hull_triangles[:, 1]-hull_triangles[:, 0], hull_triangles[:, 2]-hull_triangles[:, 0])
-            flip = np.sum(normals*hull.equations[:, :3], axis=1) < 0
-            hull_triangles[flip] = hull_triangles[flip][:, [0, 2, 1]]
+        for index, polytope in enumerate(collision_pieces(triangles, [placed[c] for c in context], tolerance)):
             filename = f'{name}_collision_{index}.stl'
-            write(dest / filename, hull_triangles)
+            write(dest / filename, polytope / 1000)
             collision_files.append(filename)
-        points = triangles.reshape(-1, 3)
+        points = triangles.reshape(-1, 3) / 1000
         parts[name] = {'mesh': f'{name}.stl', 'source': str(path.relative_to(ROOT)),
                        'source_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                        'visual_sha256': hashlib.sha256((dest / f'{name}.stl').read_bytes()).hexdigest(),
                        'collision_sha256': hashlib.sha256(b''.join((dest / f).read_bytes() for f in collision_files)).hexdigest(),
                        'bounds_m': [points.min(0).tolist(), points.max(0).tolist()],
-                       'triangles': len(triangles), 'collision_files': collision_files}
+                       'triangles': len(triangles), 'collision_files': collision_files,
+                       'collision_concavity_fill_mm': tolerance, 'collision_context': list(context)}
         if name == 'pipette':
             parts[name]['reconciliation'] = pipette_evidence
         # Remove only superseded generated pieces of this part. A shorter rebuild
@@ -267,7 +467,9 @@ def build_attachments():
         'source': 'TripleA WINGMAN datasheet V5.0, E-3 (30 mm assembled stack) and E-7; supplier STEP and harness v2 parameters.',
         'parts': parts,
         'mating': {'mount_stack_m': .030, 'tool_mount_from_tcp_m': .006,
-                   'holder_datum': 'Nominal CAD registration; physical holder placement and latch state unverified.',
+                   'holder_datum': 'Nominal CAD registration corrected by operator prong-contact fit; latch state and full physical registration unverified.',
+                   'holder_registration': HOLDER_REGISTRATION,
+                   'holder_registration_sha256': hashlib.sha256((ROOT / HOLDER_REGISTRATION).read_bytes()).hexdigest(),
                    'holder_source_origin_mm': [-8.827640533447, 3.62055385, -27.5]},
         'configurations': {
             'adapter': {'name': 'Bare tool-side adapter', 'parts': ['tool_side'],
@@ -279,7 +481,7 @@ def build_attachments():
                         'catalogue_mass_kg': None}},
         'limitations': ['Exact INTEGRA model, physical mass/COM/inertia and fastening/liner contributions require evidence.',
                          'Prototype geometry is not a load rating. Holder contact and coupling are not certified.',
-                         'Visual meshes retain all triangles. Collision uses 8 mm spatial cells enclosing every source triangle plus 1 micron outward thickness; no collision pair is waived.'],
+                         'Visual meshes retain all triangles. Collision uses a few convex pieces per part that enclose every source triangle; each may fill concavities up to collision_concavity_fill_mm deep and openings narrower than 12 mm, plus at most 0.25 mm outward vertex reduction. Harness and pipette pieces may also fill space occupied by the other rigidly carried parts. No collision pair is waived.'],
         'license': '../WINGMAN-LICENSE.txt'}
     catalogue['revision'] = hashlib.sha256(json.dumps(catalogue, sort_keys=True).encode()).hexdigest()
     (dest / 'manifest.json').write_text(json.dumps(catalogue, indent=2) + '\n')

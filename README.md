@@ -604,9 +604,15 @@ Rebuild the source-derived assets with
 `./scripts/python.sh scripts/build_wingman_assets.py --attachments`. This leaves
 the commissioned robot-side asset manifest intact. The pipette CAD union can
 also be rebuilt with `--reconcile-pipette` in the isolated CAD environment,
-using the dependencies recorded with its source registration. Collision pieces enclose
-every source triangle in 8 mm spatial cells with a 1 µm outward thickness for
-planar cells. The holder, robot-side changer/mounting adapter, and removable
+using the dependencies recorded with its source registration. Each removable part's
+collision is a few convex pieces (holder 7, tool side 26, saddle 31, cradle 7,
+pipette 7) cut from the source surface by recursive planes, so together they
+enclose every source triangle. A piece may fill concavities up to 3 mm deep
+(4 mm on the scanned pipette) and openings narrower than 12 mm, and is then
+replaced by an enclosing polytope at most 0.25 mm larger; the holder fork stays
+open. Harness and pipette pieces may fill space occupied by the other rigidly
+carried parts. The pieces only ever add clearance loss; they never omit surface.
+The robot-side changer, adapter and wrist rotor remain one hull each. The holder, robot-side changer/mounting adapter, and removable
 tool-side connector are allowed to contact each other in both attached and docked
 states. Their collision meshes are separated from the wrist rotor and carried
 harness/pipette, so the allowance does not exempt those parts, arm links, or
@@ -1077,6 +1083,8 @@ the robot. J7's physical jaw spacing remains unmeasured: the displayed travel is
 nominal per-finger URDF travel, not jaw gap.
 
 Collision meshes preserve disconnected CAD shells and selected concave patches.
+`scripts/build_collision_parts.py` omits shells wholly enclosed by another kept
+hull (internal screws, bearings, inserts); the collision union is unchanged.
 Modeled self-contact uses a 0.5 mm overlap threshold: smaller overlaps do not
 block planning, startup, or live collision monitoring. Reported blocking overlaps
 retain their full penetration depth. This operator-selected tolerance allows

@@ -2,7 +2,8 @@
 
 No decimation or inward offsets: source triangles are enclosed by convex hulls,
 except small concave patches retained as exact source triangles. This
-retains assembly recesses that a single whole-link hull incorrectly fills. Runtime needs only
+retains assembly recesses that a single whole-link hull incorrectly fills. Hulls
+wholly enclosed by another kept hull are omitted; the union is unchanged. Runtime needs only
 these generated STL files, not this build step. Source license: CERN-OHL-W-2.0.
 """
 
@@ -27,6 +28,8 @@ REFINEMENT = {("link2", 83): 6, ("link5", 0): 6}
 # of link2's housing also needs its original triangles: its convex hull
 # creates a ~0.033 mm false overlap near the measured execution-stop pose.
 EXACT_PATCHES = {("link2", 83): {26, 27, 30}, ("link5", 0): {39, 52}}
+# 1 nm: far below float32 STL vertex precision at these coordinates.
+CONTAINMENT_TOLERANCE_M = 1e-9
 
 
 def split_triangles(triangles, depth):
@@ -61,7 +64,7 @@ for name in ("link2", "link3", "link4", "link5", "link6", "gripper_end", "grippe
         (np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(vertices),) * 2
     )
     count, labels = connected_components(graph, directed=False)
-    paths = []
+    paths, convex = [], []
     for index in range(count):
         shell_triangles = vertices[faces[labels[faces[:, 0]] == index]].astype(float)
         groups = split_triangles(shell_triangles, REFINEMENT.get((name, index), 0))
@@ -109,12 +112,24 @@ for name in ("link2", "link3", "link4", "link5", "link6", "gripper_end", "grippe
             out["vertices"] = triangles
             out["normal"] = hull.equations[:, :3]
             path = DEST / f"{name}_{index:03}_{part:02}.stl"
-            path.write_bytes(
-                b"Convex CAD part; Seeed B601-RS; CERN-OHL-W-2.0".ljust(80, b"\0")
-                + struct.pack("<I", len(out))
-                + out.tobytes()
-            )
             paths.append(path.name)
+            convex.append((path, out, hull.equations,
+                           np.unique(out["vertices"].reshape(-1, 3), axis=0).astype(float)))
+    # Internal shells (screws, bearings, inserts) often lie wholly inside a
+    # larger hull. Dropping them leaves the union, and so every collision
+    # result, unchanged. Larger pieces are kept first; a piece is dropped only
+    # when a kept convex piece encloses all of its vertices.
+    kept = []
+    for path, out, equations, points in sorted(convex, key=lambda c: -np.prod(np.ptp(c[3], axis=0))):
+        if any(np.all(points @ other[:, :3].T + other[:, 3] <= CONTAINMENT_TOLERANCE_M) for other in kept):
+            paths.remove(path.name)
+            continue
+        kept.append(equations)
+        path.write_bytes(
+            b"Convex CAD part; Seeed B601-RS; CERN-OHL-W-2.0".ljust(80, b"\0")
+            + struct.pack("<I", len(out))
+            + out.tobytes()
+        )
     manifest[name] = {
         "source": str(source.relative_to(ROOT / "public/robot")),
         "sha256": hashlib.sha256(content).hexdigest(),
@@ -122,3 +137,8 @@ for name in ("link2", "link3", "link4", "link5", "link6", "gripper_end", "grippe
     }
     print(name, len(paths), "parts", flush=True)
 (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+# Generated geometry only: remove parts no longer listed in the manifest.
+listed = {path for record in manifest.values() for path in record["parts"]}
+for obsolete in DEST.glob("*.stl"):
+    if obsolete.name not in listed:
+        obsolete.unlink()
