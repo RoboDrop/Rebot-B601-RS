@@ -1,6 +1,4 @@
 import copy
-import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -99,7 +97,7 @@ class CartesianTests(unittest.TestCase):
 
         start = [0, *START[1:]]
         target = {"xyz": [0.004, 0, 0], "quaternion": [0, 0, 0, 1]}
-        for step in ({"kind": "cartesian", "target": target}, {"kind": "linear_xy", "delta_xy": [.004, 0]},
+        for step in ({"kind": "cartesian", "target": target},
                      {"kind": "delta_xyz", "delta_xyz": [.004, 0, 0]}):
             for failure in ("position", "angle", "collision"):
                 with self.subTest(kind=step["kind"], failure=failure):
@@ -108,13 +106,13 @@ class CartesianTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, expect):
                         plan_sequence({"start": start, "steps": [step]}, model)
 
-    def test_linear_xy_holds_entire_pose_along_diagonal_and_returns_after_prior_move(self):
+    def test_delta_xy_holds_entire_pose_along_diagonal_and_returns_after_prior_move(self):
         approach = np.array(START) + [.03, .02, -.02, .01, .01, -.01, 0]
         payload = {"start": START, "tool_offset": TOOL_OFFSET, "steps": [
             {"kind": "move", "q": approach.tolist()},
-            {"kind": "linear_xy", "delta_xy": [-.015, .01]},
+            {"kind": "delta_xyz", "delta_xyz": [-.015, .01, 0]},
             {"kind": "wait", "seconds": .1},
-            {"kind": "linear_xy", "delta_xy": [.015, -.01]},
+            {"kind": "delta_xyz", "delta_xyz": [.015, -.01, 0]},
         ]}
         before = copy.deepcopy(payload)
         plan = plan_sequence(payload, self.model)
@@ -123,10 +121,10 @@ class CartesianTests(unittest.TestCase):
         first = plan["segments"][1]["cartesian"]["start_pose"]
         np.testing.assert_allclose(first["xyz"], initial["xyz"], atol=1e-9)
         for segment in (plan["segments"][1], plan["segments"][3]):
-            self.assertEqual(segment["method"], "Linear XY")
+            self.assertEqual(segment["method"], "Delta XYZ")
             metrics = segment["cartesian"]
             origin = np.array(metrics["start_pose"]["xyz"])
-            displacement = np.array([*metrics["delta_xy"], 0])
+            displacement = np.array(metrics["delta_xyz"])
             np.testing.assert_allclose(metrics["target_pose"]["xyz"], origin + displacement)
             rotation = Rotation.from_quat(metrics["start_pose"]["quaternion"])
             pieces = [p for p in plan["pieces"] if p["start"] >= segment["start"] and p["end"] <= segment["end"]]
@@ -143,15 +141,15 @@ class CartesianTests(unittest.TestCase):
                     self.assertEqual(q[6], START[6])
         np.testing.assert_allclose(self.model.tcp_pose(plan["frames"][-1]["q"], TOOL_OFFSET)["xyz"], initial["xyz"], atol=1e-6)
 
-    def test_linear_xy_invalid_or_unreachable_motion_never_uses_joint_route(self):
-        for delta in (None, [], [0], [0, 0, 0], [float("nan"), 0], [float("inf"), 0],
-                      [1.01, 0], [True, 0], [".01", 0], [0, 0]):
-            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "Linear XY"):
-                plan_sequence({"start": START, "steps": [{"kind": "linear_xy", "delta_xy": delta}]}, self.model)
+    def test_delta_xyz_invalid_or_unreachable_motion_never_uses_joint_route(self):
+        for delta in (None, [], [0], [0, 0], [0, 0, 0, 0], [float("nan"), 0, 0], [float("inf"), 0, 0],
+                      [1.01, 0, 0], [True, 0, 0], [".01", 0, 0], [0, 0, 0]):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "Delta XYZ"):
+                plan_sequence({"start": START, "steps": [{"kind": "delta_xyz", "delta_xyz": delta}]}, self.model)
         with patch("rebot_planner.planning.route", side_effect=AssertionError("Must not detour")):
             with patch.object(self.model, "ik_pose", side_effect=ValueError("unreachable")):
                 with self.assertRaisesRegex(ValueError, "Cartesian waypoint.*unreachable"):
-                    plan_sequence({"start": START, "steps": [{"kind": "linear_xy", "delta_xy": [.02, .01]}]}, self.model)
+                    plan_sequence({"start": START, "steps": [{"kind": "delta_xyz", "delta_xyz": [.02, .01, 0]}]}, self.model)
 
     def test_delta_xyz_moves_the_offset_tool_tip_in_three_base_axes(self):
         delta = np.array([-.005, .003, .004])
@@ -168,17 +166,6 @@ class CartesianTests(unittest.TestCase):
             self.assertEqual(q[6], START[6])
         np.testing.assert_allclose(pose['xyz'], np.array(initial['xyz']) + delta, atol=1e-6)
 
-    def test_saved_linear_xy_example_plans_with_constant_height_and_orientation(self):
-        project = json.loads((Path(__file__).resolve().parents[1] / "projects/linear-xy-example.json").read_text())
-        plan = plan_sequence({**project, "start": project["steps"][0]["q"]}, self.model)
-        self.assertEqual([s["method"] for s in plan["segments"]][2:4], ["Linear XY", "Linear XY"])
-        outward, returning = [s["cartesian"] for s in plan["segments"] if s["method"] == "Linear XY"]
-        np.testing.assert_allclose(outward["target_pose"]["xyz"], np.array(outward["start_pose"]["xyz"]) + [.02, .01, 0])
-        np.testing.assert_allclose(returning["target_pose"]["xyz"], outward["start_pose"]["xyz"], atol=1e-6)
-        for metrics in (outward, returning):
-            self.assertLessEqual(metrics["max_position_error_m"], .001)
-            self.assertLessEqual(metrics["max_angular_error_rad"], .01)
-
     def test_folded_home_100mm_xy_return_completes_dense_cad_validation(self):
         # User-reported timeout at return section 16/21: raising the budget to
         # 45 s alone was insufficient. Exercise the full 100 mm user sequence.
@@ -186,8 +173,8 @@ class CartesianTests(unittest.TestCase):
                 -.00011504888971103355, .0000766992598073557, .0016927528659910244]
         plan = plan_sequence({"start": home, "speed": 10, "ramp": .5, "steps": [
             {"kind": "move", "q": home},
-            {"kind": "linear_xy", "delta_xy": [.1, .01]},
-            {"kind": "linear_xy", "delta_xy": [-.1, -.01]},
+            {"kind": "delta_xyz", "delta_xyz": [.1, .01, 0]},
+            {"kind": "delta_xyz", "delta_xyz": [-.1, -.01, 0]},
             {"kind": "move", "q": home},
         ]}, self.model)
         self.assertEqual(len(plan["pieces"]), 4)
@@ -195,7 +182,7 @@ class CartesianTests(unittest.TestCase):
         # validation remains dense throughout both uninterrupted strokes.
         self.assertGreater(len(plan["frames"]), 1700)
         for segment in plan["segments"][1:3]:
-            self.assertEqual(segment["method"], "Linear XY")
+            self.assertEqual(segment["method"], "Delta XYZ")
             metrics = segment["cartesian"]
             self.assertEqual(metrics["waypoints"], 21)
             self.assertLessEqual(metrics["max_position_error_m"], .001)

@@ -34,8 +34,8 @@ class CartesianMotionTests(unittest.TestCase):
     def setUp(self):
         self.model = CurvedJointModel()
         self.payload = {"start": [0, .2, .3, 0, .1, .1, .025], "speed": 10, "ramp": .5,
-                        "steps": [{"kind": "linear_xy", "delta_xy": [.1, .015]},
-                                  {"kind": "linear_xy", "delta_xy": [-.1, -.015]}]}
+                        "steps": [{"kind": "delta_xyz", "delta_xyz": [.1, .015, 0]},
+                                  {"kind": "delta_xyz", "delta_xyz": [-.1, -.015, 0]}]}
 
     def test_straight_strokes_have_no_internal_stops_and_hold_orientation(self):
         plan = plan_sequence(self.payload, self.model)
@@ -87,7 +87,7 @@ class CartesianMotionTests(unittest.TestCase):
 
     def test_short_strokes_and_speed_scaling(self):
         for length in (.001, .008, .014, .019, .024, .1):
-            steps = [{"kind": "linear_xy", "delta_xy": [length, 0]}]
+            steps = [{"kind": "delta_xyz", "delta_xyz": [length, 0, 0]}]
             slow, fast = [plan_sequence({**self.payload, "steps": steps, "speed": speed}, self.model) for speed in (20, 60)]
             self.assertAlmostEqual(fast["duration"], slow["duration"] / 3)
             np.testing.assert_array_equal(sample_plan_derivatives(slow, -1)[0], slow["start"])

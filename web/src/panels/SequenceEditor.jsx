@@ -189,7 +189,7 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
           </button>
           <div><input aria-label={`Step ${number} name`} value={s.name} maxLength="80" disabled={locked}
             onChange={e => change(s.id, x => ({ ...x, name: e.target.value }))} />
-            <small>{s.kind === 'move' ? 'JOINT MOVE' : s.kind === 'delta_xyz' ? 'DELTA XYZ' : s.kind === 'wait' ? 'TIMED PAUSE' : s.kind === 'loop' ? 'REPEAT BLOCK' : s.kind === 'linear_xy' ? 'UNSUPPORTED STEP' : 'GRIPPER'}</small>
+            <small>{s.kind === 'move' ? 'JOINT MOVE' : s.kind === 'delta_xyz' ? 'DELTA XYZ' : s.kind === 'wait' ? 'TIMED PAUSE' : s.kind === 'loop' ? 'REPEAT BLOCK' : 'GRIPPER'}</small>
           </div>
           <button className="icon subtle" title={s.kind === 'loop' ? 'Remove block and its steps (Undo restores them)' : 'Remove step'}
             aria-label={`Remove step ${number}`} disabled={locked} onClick={() => edit(d => ({ ...d, steps: removeSequenceStep(d.steps, s.id) }))}>×</button>

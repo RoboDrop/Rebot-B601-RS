@@ -29,8 +29,8 @@ class CartesianBudgetTests(unittest.TestCase):
     def setUp(self):
         self.model = SlowGeometry()
         self.payload = {"start": [0, .2, .3, 0, 0, 0, .025], "steps": [
-            {"kind": "linear_xy", "name": "Out", "delta_xy": [.02, .01]},
-            {"kind": "linear_xy", "name": "Back", "delta_xy": [-.02, -.01]},
+            {"kind": "delta_xyz", "name": "Out", "delta_xyz": [.02, .01, 0]},
+            {"kind": "delta_xyz", "name": "Back", "delta_xyz": [-.02, -.01, 0]},
         ]}
         clock = patch("rebot_planner.planning.time.monotonic", side_effect=lambda: self.model.clock)
         clock.start()
@@ -77,7 +77,7 @@ class CartesianBudgetTests(unittest.TestCase):
         with patch("rebot_planner.planning.route", side_effect=slow_joint_route):
             plan = plan_sequence(self.payload, self.model)
         self.assertGreater(self.model.clock, 90)
-        self.assertEqual([s["method"] for s in plan["segments"]], ["Linear XY", "Direct", "Linear XY"])
+        self.assertEqual([s["method"] for s in plan["segments"]], ["Delta XYZ", "Direct", "Delta XYZ"])
 
 
 if __name__ == "__main__":

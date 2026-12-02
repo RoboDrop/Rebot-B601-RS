@@ -39,15 +39,6 @@ export function setJointLimits(limits) {
 // Retain saved poses even when a new recording narrows travel. Active limits
 // are enforced when editing/planning, never by silently dropping user projects.
 export const uid = () => crypto.randomUUID();
-export const linearXYStep = (delta = [0.02, 0], name = "Linear XY move") => ({
-  id: uid(), kind: "linear_xy", name, delta_xy: [...delta],
-});
-export const linearXYExample = () => [
-  linearXYStep([0.02, 0.01], "XY out · +20 X / +10 Y"),
-  linearXYStep([-0.02, -0.01], "XY back · −20 X / −10 Y"),
-];
-export const validXYDelta = delta => Array.isArray(delta) && delta.length === 2 &&
-  delta.every(n => Number.isFinite(n) && Math.abs(n) <= 1);
 export function planStartSource(hardware) {
   return hardware.calibrated && hardware.phase !== "disconnected" ? "live" : "editor";
 }
@@ -149,12 +140,12 @@ export function validateDocument(d) {
     if (s.kind === 'loop') return !inLoop && s.speed === undefined &&
       Number.isInteger(s.count) && s.count >= 2 && s.count <= MAX_LOOP_COUNT &&
       Array.isArray(s.steps) && s.steps.every(child => validStep(child, true));
-    return ["move", "wait", "gripper", "linear_xy", "delta_xyz"].includes(s.kind) &&
-        (s.speed === undefined || (["move", "linear_xy", "delta_xyz"].includes(s.kind) &&
+    return ["move", "wait", "gripper", "delta_xyz"].includes(s.kind) &&
+        (s.speed === undefined || (["move", "delta_xyz"].includes(s.kind) &&
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
         (s.kind === "delta_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
           s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) :
-          s.kind === "linear_xy" ? validXYDelta(s.delta_xy) : s.kind === "move" ? qOk(s.q) :
+          s.kind === "move" ? qOk(s.q) :
           s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30 :
           Number.isFinite(s.opening) && s.opening >= 0 && s.opening <= 0.05);
   }

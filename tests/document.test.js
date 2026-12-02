@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultDocument,validateDocument,sample,HOME,MAX_SPEED,speedPercent,linearXYStep,linearXYExample} from '../web/src/document.js';
+import {defaultDocument,validateDocument,sample,HOME,MAX_SPEED,speedPercent} from '../web/src/document.js';
 import { HOME_REFERENCE, homePose, displayJointAngle, storedJointAngle, isReferenceHome } from '../web/src/document.js';
 
 test('measured home displays zero without rebasing stored poses or finger travel', () => {
@@ -91,27 +91,6 @@ test('new maximum is 100 percent and old speed settings keep their physical valu
  const d=defaultDocument();d.speed=10;assert.equal(validateDocument(d).speed,10);
 });
 
-test('linear XY steps survive export/reload mixed with existing sequence actions',()=>{
- const d=defaultDocument();
- d.steps=[{name:'Start',kind:'move',q:HOME},...linearXYExample(),{name:'Wait',kind:'wait',seconds:1}];
- const loaded=validateDocument(JSON.parse(JSON.stringify(d)));
- assert.deepEqual(loaded.steps.map(s=>s.kind),['move','linear_xy','linear_xy','wait']);
- assert.deepEqual(loaded.steps.slice(1,3).map(s=>s.delta_xy),[[.02,.01],[-.02,-.01]]);
- assert.equal(new Set(loaded.steps.map(s=>s.id)).size,4);
- assert.deepEqual(loaded.poses.map(p=>p.q),d.poses.map(p=>p.q));
-});
-
-test('linear XY import rejects invalid displacement data without discarding zero drafts',()=>{
- const d=defaultDocument();
- for(const delta_xy of [null,[.01],[.01,0,0],[NaN,0],[Infinity,0],[1.001,0],['.01',0],[true,0]]){
-  d.steps=[{...linearXYStep(),delta_xy}];assert.throws(()=>validateDocument(d));
- }
- d.steps=[linearXYStep([0,0])]; // Editable draft; planner rejects zero-length motion.
- assert.deepEqual(validateDocument(d).steps[0].delta_xy,[0,0]);
- const a=linearXYExample(), b=linearXYExample();
- a[0].delta_xy[0]=.3;
- assert.equal(b[0].delta_xy[0],.02);
-});
 
 
 test('recorded limits update shared controls without dropping older saved poses', async()=>{
@@ -132,7 +111,7 @@ test('recorded limits update shared controls without dropping older saved poses'
 test('optional step speed survives history and export without changing inherited steps', async()=>{
  const {createHistory}=await import('../web/src/history.js');
  const d=defaultDocument();d.speed=57.25;
- d.steps=[{id:'a',kind:'move',name:'Move',q:HOME},linearXYStep(),{kind:'wait',name:'Wait',seconds:2},{kind:'gripper',name:'Grip',opening:.02}];
+ d.steps=[{id:'a',kind:'move',name:'Move',q:HOME},{kind:'delta_xyz',name:'Delta',delta_xyz:[.02,0,0]},{kind:'wait',name:'Wait',seconds:2},{kind:'gripper',name:'Grip',opening:.02}];
  const changed={...d,steps:d.steps.map((s,i)=>i===1?{...s,speed:28.625}:s)};
  const history=createHistory();history.record(d);
  assert.deepEqual(history.undo(changed),d);assert.deepEqual(history.redo(d),changed);
