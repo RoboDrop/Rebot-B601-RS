@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rebot_planner.hardware import Hardware, next_control_tick, MOVING_FRICTION_NM, moving_friction
+from rebot_planner.hardware import Hardware, geometry_pose, ripple_feedforward, torque_ripple_spec, next_control_tick, MOVING_FRICTION_NM, MOVING_FRICTION_NEGATIVE_NM, moving_friction
 from rebot_planner.collision_monitor import CollisionMonitorError
 from rebot_planner.model import HOME, ROOT, LOWER
 from rebot_planner.planning import plan_sequence
@@ -522,6 +522,40 @@ class HardwareTests(unittest.TestCase):
                 # Instrumentation describes the actual call and holding gains.
                 self.assertIn(("command", joint, *row["motor_commands"][joint]), commands)
 
+    def test_torque_ripple_is_bounded_zero_at_rest_and_disabled_when_stale(self):
+        config = {"model_offset": [0.1, 0.2, 0.3, 0, 0, 0, 0], "torque_ripple": {
+            "cycles_per_rev": 126, "harmonics": 1, "model_offset": [0.1, 0.2],
+            "joints": [{"unsigned_nm": [0., -0.2], "signed_nm": [0.03, 0.]},
+                       {"unsigned_nm": [0.1, 0.], "signed_nm": [0., 0.]}]}}
+        spec = torque_ripple_spec(config)
+        target = np.zeros(7); target[0] = np.pi / 2 / 126  # sin = 1, cos = 0 for J1
+        np.testing.assert_array_equal(ripple_feedforward(spec, target, np.zeros(7)), np.zeros(7))
+        moving = ripple_feedforward(spec, target, np.full(7, .3))
+        self.assertAlmostEqual(moving[0], -0.2, places=6)
+        self.assertTrue(np.all(moving[2:] == 0))
+        # Signed (friction-like) terms flip with direction; unsigned do not.
+        target[0] = 0
+        self.assertAlmostEqual(ripple_feedforward(spec, target, np.full(7, .3))[0], 0.03, places=6)
+        self.assertAlmostEqual(ripple_feedforward(spec, target, np.full(7, -.3))[0], -0.03, places=6)
+        self.assertIsNone(ripple_feedforward(None, target, np.ones(7)).any() or None)
+        # A changed encoder zero makes the fitted phase invalid: disabled, not applied.
+        stale = {**config, "model_offset": [0.1, 0.25, 0.3, 0, 0, 0, 0]}
+        self.assertIsNone(torque_ripple_spec(stale))
+        self.assertIsNone(torque_ripple_spec({"model_offset": [0] * 7}))
+        bad = json.loads(json.dumps(config)); bad["torque_ripple"]["joints"][0]["unsigned_nm"] = [0., 0.5]
+        with self.assertRaisesRegex(ValueError, "within"):
+            torque_ripple_spec(bad)
+
+    def test_geometry_pose_projects_only_noise_band_overruns(self):
+        from rebot_planner.model import PROFILE
+        lower = np.asarray(PROFILE["lower"])
+        q = list(lower + .1); q[6] = 0.
+        q[2] = lower[2] - .0005
+        self.assertEqual(geometry_pose(q, PROFILE)[2], lower[2])
+        q[2] = lower[2] - .01
+        self.assertEqual(geometry_pose(q, PROFILE)[2], q[2])
+        self.assertEqual(geometry_pose(q, PROFILE)[0], q[0])
+
     def test_moving_friction_is_j1_only_smooth_bounded_and_zero_at_rest(self):
         np.testing.assert_array_equal(moving_friction(np.zeros(7)), np.zeros(7))
         fast = moving_friction(np.full(7, .3))
@@ -529,7 +563,14 @@ class HardwareTests(unittest.TestCase):
         self.assertGreater(fast[1], fast[2] * 0)  # J2 Coulomb + viscous
         np.testing.assert_array_equal(fast[3:], np.zeros(4))
         self.assertTrue(np.all(np.abs(moving_friction(np.full(7, 5.))) <= .8 + 1e-12))
-        np.testing.assert_allclose(moving_friction(np.full(7, -.3)), -fast)
+        slow_down = moving_friction(np.full(7, -.3))
+        # Symmetric except J3, which needs more assist moving negative.
+        np.testing.assert_allclose(np.delete(slow_down, 2), -np.delete(fast, 2))
+        self.assertAlmostEqual(slow_down[2], -MOVING_FRICTION_NEGATIVE_NM[2], places=6)
+        self.assertGreater(MOVING_FRICTION_NEGATIVE_NM[2], MOVING_FRICTION_NM[2])
+        # Continuous through a J3 reversal too: both sides vanish at zero velocity.
+        j3 = [moving_friction([0, 0, v, *[0.] * 4])[2] for v in np.linspace(-.002, .002, 41)]
+        self.assertLess(np.max(np.abs(np.diff(j3))), .03)
         # Continuous through a reversal: no torque step at zero velocity.
         speeds = np.linspace(-.002, .002, 41)
         values = [moving_friction([v, *[0.] * 6])[0] for v in speeds]
@@ -721,7 +762,10 @@ class HardwareTests(unittest.TestCase):
             "start_source": "live", "speed": 0.45, "obstacles": [],
             "steps": [{"kind": "move", "name": "home", "q": target}],
         })
-        self.assertEqual(checked[0][1], measured)
+        # Resting inside the noise band is the arm on its stop: geometry is
+        # checked at the stop (operator request 2026-12-02), tracking stays raw.
+        self.assertEqual(checked[0][1], LOWER[1])
+        self.assertEqual(hw.measured[1], measured)
         self.assertEqual(plan["start"][1], LOWER[1])
         # Capture the worker dispatch without enabling or commanding motors.
         with patch("rebot_planner.hardware.threading.Thread") as worker:

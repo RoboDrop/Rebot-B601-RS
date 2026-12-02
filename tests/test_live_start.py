@@ -109,6 +109,24 @@ class LiveStartTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "offline"):
                 self.app.post("/api/plan", self.payload)
 
+    def test_resting_on_a_recorded_stop_is_not_a_collision(self):
+        from rebot_planner.model import PROFILE
+        stop = PROFILE["lower"][2]
+
+        class StopCollisionModel(ClearModel):
+            def collision(self, q):
+                return "past the J3 stop" if q[2] < stop - 1e-12 else None
+
+        self.app.model = lambda _: StopCollisionModel()
+        # Bumper compression inside the feedback noise band: plans normally.
+        self.hw.state["measured"] = list(self.hw.state["actual"])
+        self.hw.state["measured"][2] = stop - 0.0005
+        self.app.post("/api/plan", self.payload)
+        # A real overrun beyond the band is still checked as measured.
+        self.hw.state["measured"][2] = stop - 0.01
+        with self.assertRaisesRegex(ValueError, "Live pose collision: past the J3 stop"):
+            self.app.post("/api/plan", self.payload)
+
     def test_projected_start_does_not_hide_measured_collision(self):
         self.hw.state["measured"] = list(self.hw.state["actual"])
         self.hw.state["measured"][1] = -0.003835

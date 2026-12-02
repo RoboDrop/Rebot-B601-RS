@@ -28,9 +28,17 @@ background services without a new explicit request.
 - Keep the trace guard: `GET /api/trace` returns 409 while any motor may be
   powered. Do not move trace building or serialization into the control loop.
 - Current tuning (see README "Control and tuning state"): moving-only friction
-  feedforward on J1–J3 in `hardware.py`, kp 100 on J1/J4–J6 in the local profile,
-  and the J3 `measured_bias_nm` in `config/gravity.wingman.json`. Change these
-  only from new measured traces, and record the source next to the value.
+  feedforward on J1–J3 in `hardware.py` (J3 direction-dependent), kp 150 on J1 and
+  kp 100 on J4–J6 in the local profile, the J3 `measured_bias_nm` in
+  `config/gravity.wingman.json`, and the J1–J3 drive `torque_ripple` feedforward
+  in the local profile (evidence: `docs/hardware/drive-torque-ripple-2026-12-02.json`).
+  The ripple phase is tied to motor zero; it disables itself if `model_offset`
+  changes, so refit from new slow sweeps after any re-zero. Change these only
+  from new measured traces, and record the source next to the value.
+- Live collision geometry uses `hardware.geometry_pose`: readings within the
+  limit noise band past a recorded stop (e.g. J3 on the folded-Home bumper) are
+  the arm resting on that stop (operator request 2026-12-02). Larger overruns,
+  tracking, holds and traces keep the raw measurement.
 - Known open issues: holder slot friction during dock/undock, J2 sag at the
   docking side (J2 bias left at zero), and residual GIL/scheduling stalls.
   Do not paper over them by widening limits, tolerances or timeouts.
