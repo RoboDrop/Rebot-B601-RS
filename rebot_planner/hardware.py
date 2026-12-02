@@ -32,8 +32,8 @@ from .planning import plan_start_alignment, sample_plan_state
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
-from .gravity import load_profile, identity as gravity_identity, EndpointAccuracy, TeachingTransition
-from .tool_loads import tool_scene, tool_context, validate_context, same_installed_tool, identity as load_identity, require_carried_load
+from .gravity import load_profile, identity as gravity_identity, EndpointAccuracy, TeachingTransition, gravity_bias
+from .tool_loads import tool_scene, tool_context, validate_context, same_installed_tool, identity as load_identity, require_carried_load, DOCK_SETTLE_TIMEOUT_S
 
 
 class SupportPause(RuntimeError):
@@ -58,6 +58,29 @@ TRACKING_TOLERANCE = np.array([0.18] * 6 + [0.004])
 HOLD_TARGET_TOLERANCE = np.array([0.015] * 6 + [0.0005])
 HOLD_SLOPE_LIMIT = np.array([0.01] * 6 + [0.0005])
 HOLD_RANGE_LIMIT = np.array([0.003] * 6 + [0.0003])
+# Base-joint (J1) Coulomb friction feedforward, applied only while the
+# trajectory commands J1 velocity. The 2026-12-01 ±30 mm Delta-Y trace showed
+# J1 needs ~0.56 N·m (median) to keep sliding and ~0.8 N·m to break away; at
+# kp 50 that stick-slip left J1 ~0.9° behind and bent straight TCP paths.
+# 0.5 N·m stays below breakaway, so it cannot drive J1 on its own. It is
+# smoothed by tanh(v / scale) and is exactly zero at rest, so holds, stops,
+# teaching and cached powered-hold commands carry no friction torque.
+# J2/J3 (2026-12-02 traces at kp 150): moving lag fits ~0.07 N·m Coulomb plus
+# ~1.4–1.6 N·m·s/rad viscous on J2, and ~0.2–0.25 N·m total on J3 at typical
+# speeds. Values are set slightly below those fits to avoid overcompensation.
+MOVING_FRICTION_NM = np.array([0.5, 0.07, 0.2, 0., 0., 0., 0.])
+MOVING_VISCOUS_NM_S_RAD = np.array([0., 1.2, 0., 0., 0., 0., 0.])
+MOVING_FRICTION_VELOCITY_RAD_S = 0.01
+# Never let friction feedforward dominate at high joint speeds.
+MOVING_FRICTION_LIMIT_NM = 0.8
+
+
+def moving_friction(velocity):
+    """Model-coordinate friction feedforward for a commanded joint velocity."""
+    velocity = np.asarray(velocity, dtype=float)
+    effort = (MOVING_FRICTION_NM * np.tanh(velocity / MOVING_FRICTION_VELOCITY_RAD_S)
+              + MOVING_VISCOUS_NM_S_RAD * velocity)
+    return np.clip(effort, -MOVING_FRICTION_LIMIT_NM, MOVING_FRICTION_LIMIT_NM)
 
 
 class _HoldPositionWindow:
@@ -322,8 +345,8 @@ class Hardware:
             require_carried_load(plan.get('tool_scene'))
             for change in plan.get('tool_changes', []):
                 require_carried_load(change['tool_scene'])
-            if plan.get('jog'):
-                raise ValueError('Controller jogging is unavailable with removable assemblies; use tool-aware teaching and sequence playback')
+            if plan.get('jog') and plan.get('tool_changes'):
+                raise ValueError('Controller jogging cannot transfer tools; use a planned dock sequence')
         elif plan.get('tool_generation', self.tool_generation) != self.tool_generation:
             raise ValueError('Installed tool changed since planning; replan')
         if 'tool_context' in plan and not plan.get('pose_tools'):
@@ -487,9 +510,19 @@ class Hardware:
                  float(gravity[i] * self.config['model_sign'][i]) if gravity is not None else 0.)
                 for i in range(self.motor_count)]
 
+    def with_moving_friction(self, commands, velocity):
+        """Add friction feedforward to sent commands only; never to cached holds."""
+        friction = moving_friction(velocity)
+        return [(*command[:4], command[4] + float(friction[i] * self.config['model_sign'][i]))
+                for i, command in enumerate(commands)]
+
+    def _modeled_gravity(self, monitor, measured):
+        """Model gravity plus the optional measured constant bias from the gravity profile."""
+        return monitor.gravity_effort(measured) + gravity_bias(self.gravity_profile)
+
     def _gravity_update(self, monitor, measured, dt=None):
         try:
-            effort = monitor.gravity_effort(measured)
+            effort = self._modeled_gravity(monitor, measured)
         except GravityPoseLag as exc:
             raise SupportPause(str(exc) + '; powered hold requested') from exc
         if np.any(np.abs(effort) > self.gravity_profile['max_effort_nm']):
@@ -1253,6 +1286,13 @@ class Hardware:
             plan = {**plan, 'gravity_compensation': bool(self.gravity_status['ready'])}
             self.trace = MotionTrace(plan, self.control_hz)
             self.trace.metadata["software"] = self.software
+            self.trace.metadata["friction_feedforward"] = {
+                "coulomb_nm": MOVING_FRICTION_NM[:self.motor_count].tolist(),
+                "viscous_nm_s_rad": MOVING_VISCOUS_NM_S_RAD[:self.motor_count].tolist(),
+                "limit_nm": MOVING_FRICTION_LIMIT_NM,
+                "velocity_scale_rad_s": MOVING_FRICTION_VELOCITY_RAD_S,
+                "note": "Added to sent motion commands as coulomb*tanh(v/scale) + viscous*v, clipped to limit; "
+                        "zero at rest, during teaching and in cached powered-hold commands."}
             self.trace.metadata['gravity'] = deepcopy(self.gravity_status)
             self.trace.metadata["torque_feedback_note"] = TORQUE_FEEDBACK_NOTE
             self.trace.metadata["hardware"] = {
@@ -1508,6 +1548,7 @@ class Hardware:
         tool_index = 0
         transfer_pending = None
         transfer_settled = True
+        dock_wait = None
         # Prevalidated immutable contexts; no hashing or serialization in CAN.
         tool_contexts = [tool_context(self.tool, c['tool_scene']) for c in tool_changes]
         tool_identities = [load_identity(c['tool_scene']) for c in tool_changes]
@@ -1598,7 +1639,8 @@ class Hardware:
                 if self.teaching_session:
                     self._check_teaching_feedback()
             if self.jog_session:
-                jog_stream = JogStream(plan_start, self.tool, plan.get('obstacles', []), self._check_abort)
+                jog_stream = JogStream(plan_start, self.tool, plan.get('obstacles', []), self._check_abort,
+                                       tool_scene=plan.get('tool_scene'))
                 self.jog_stream = jog_stream
                 self._check_abort()
                 self._feedback()
@@ -1654,21 +1696,40 @@ class Hardware:
                     measured = np.array(self.measured)
                     if self.teaching_session:
                         self._check_teaching_feedback()
+                    hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
+                                                    measured, self.feedback_sample_at)
                     elapsed_tool = max(0., now - trajectory_began)
                     if tool_index < len(tool_changes) and now >= trajectory_began:
                         change = tool_changes[tool_index]
                         if elapsed_tool >= change['start']:
-                            if (elapsed_tool >= change['end'] or
-                                    np.any(np.abs(measured - change['q']) > HOLD_TARGET_TOLERANCE) or
-                                    np.max(np.abs(self.actual_velocity[:6])) > .02):
-                                raise SupportPause('Tool transfer did not reach a stationary dock pose; powered hold requested')
-                            tool_index += 1
-                            monitor.select_scene(scene_indices[tool_index - 1])
-                            transfer_pending = now
-                            transfer_settled = False
-                            self.tool_scene = change['tool_scene']
-                            self._tool_context = tool_contexts[tool_index - 1]
-                            self._tool_identity = tool_identities[tool_index - 1]
+                            if dock_wait is None:
+                                dock_wait = {'tool_index': tool_index + 1,
+                                    'planned_time_s': change['start'],
+                                    'wall_start_s': trajectory_began + change['start'] - trace_began,
+                                    'wait_seconds': 0., 'status': 'waiting'}
+                                self.trace.metadata.setdefault('dock_waits', []).append(dock_wait)
+                            dock_wait['wait_seconds'] = now - trace_began - dock_wait['wall_start_s']
+                            # Keep commanding the checked dock pose against latch
+                            # resistance. Freeze only trajectory time, never CAN,
+                            # watchdog, lease, run deadline or feedback checks.
+                            # The full model/load interval starts AFTER arrival.
+                            trajectory_began += elapsed_tool - change['start']
+                            elapsed_tool = change['start']
+                            arrived = (np.all(np.abs(measured - change['q']) <= HOLD_TARGET_TOLERANCE)
+                                       and hold_check['settled'])
+                            if dock_wait['wait_seconds'] > DOCK_SETTLE_TIMEOUT_S:
+                                dock_wait['status'] = 'timed_out'
+                                raise SupportPause('Dock latching did not settle within 5 seconds; powered hold requested')
+                            if arrived:
+                                dock_wait['status'] = 'settled'
+                                dock_wait = None
+                                tool_index += 1
+                                monitor.select_scene(scene_indices[tool_index - 1])
+                                transfer_pending = now
+                                transfer_settled = False
+                                self.tool_scene = change['tool_scene']
+                                self._tool_context = tool_contexts[tool_index - 1]
+                                self._tool_identity = tool_identities[tool_index - 1]
                     monitor.check(measured)
                     if transfer_pending is not None:
                         if monitor.latest is not None:
@@ -1685,12 +1746,10 @@ class Hardware:
                         self._gravity_update(monitor, measured, period)
                     if not transfer_settled and elapsed_tool >= tool_changes[tool_index - 1]['end']:
                         if (transfer_pending is not None or (self.support_enabled and
-                                np.max(np.abs(monitor.gravity_effort(measured) - self.gravity_effort)) > .01)):
+                                np.max(np.abs(self._modeled_gravity(monitor, measured) - self.gravity_effort)) > .01)):
                             raise SupportPause('Tool load did not settle before departure; powered hold requested')
                         transfer_settled = True
                     stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
-                    hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
-                                                    measured, self.feedback_sample_at)
                     with self.transition_lock:
                         pending, self.pending_plan = self.pending_plan, None
                         if pending is not None:
@@ -1754,9 +1813,12 @@ class Hardware:
                     stages.append(("sample_done", time.monotonic() - trace_began, thread_time()))
                     # Smoothly release position stiffness only after gravity support
                     # is established. Damping and gravity remain throughout teaching.
-                    commands = self.position_commands(target, velocity, ramp=gain,
+                    base_commands = self.position_commands(target, velocity, ramp=gain,
                         gravity=self.gravity_effort if self.support_enabled else None,
                         damping=damping, stiffness=stiffness)
+                    # Teaching releases stiffness and is guided by hand: no friction push.
+                    commands = (base_commands if self.teaching_session
+                                else self.with_moving_friction(base_commands, velocity))
                     command_at = time.monotonic()
                     if command_at - tick > .15:
                         raise ControlLoopOverrun(tick, command_at, 'before_send')
@@ -1814,7 +1876,7 @@ class Hardware:
                     # zero velocity and commissioned hold gains. Recovery must
                     # not depend on a command builder or geometry succeeding.
                     self.hold_commands = [(cmd[0], 0., self.config['kp'][i], self.config['kd'][i], cmd[4])
-                                          for i, cmd in enumerate(commands)]
+                                          for i, cmd in enumerate(base_commands)]
                     self.elapsed = elapsed if jog_stream and not self.returning_home else min(elapsed, plan["duration"])
                     with self.transition_lock:
                         if self.teaching_session and self.phase == 'teaching':

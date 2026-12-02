@@ -117,7 +117,9 @@ export default function HardwarePanel({
         <p>Connected; measured pose is outside the planning limits.
           Planned motion is blocked; joint surveying remains available. {hardware.pose_warning}</p>
       )}
-      <button className="full" disabled={!online || active || busy || !hardware.trace_available}
+      <button className="full" disabled={!online || active || recording || busy || !hardware.trace_available ||
+        Boolean(hardware.motor_states?.some(state => state !== 0))}
+        title="Available when every motor is off; exporting while powered can delay motor commands."
         onClick={() => task(async () => {
           const trace = await api("trace");
           download(`rebot-motion-trace-${trace.plan_id || "run"}.json`, trace);

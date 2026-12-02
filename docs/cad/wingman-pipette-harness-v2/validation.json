@@ -1,5 +1,5 @@
 {
-  "status": "GEOMETRY PROTOTYPE; strength and actual mechanism fit unverified",
+  "status": "FAILED PHYSICAL FIT REPORTED BY USER; historical CAD checks do not establish mechanism clearance or retention",
   "units": "mm",
   "source_mesh_bounds": [
     [
@@ -242,5 +242,10 @@
     "section_comparison_is_not_strength_validation": true,
     "source_longitudinal_axis_parallel_to_coupling_plane": true,
     "all_checks_passed": true
-  }
+  },
+  "reported_physical_failures": [
+    "Ejector barrel interferes with lower extensions",
+    "Loose without the undocumented-at-handoff separate liners",
+    "No positive stop against upward movement during tip pickup"
+  ]
 }

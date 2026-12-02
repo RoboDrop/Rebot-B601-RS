@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rebot_planner.hardware import Hardware, next_control_tick
+from rebot_planner.hardware import Hardware, next_control_tick, MOVING_FRICTION_NM, moving_friction
 from rebot_planner.collision_monitor import CollisionMonitorError
 from rebot_planner.model import HOME, ROOT, LOWER
 from rebot_planner.planning import plan_sequence
@@ -483,9 +483,21 @@ class HardwareTests(unittest.TestCase):
             else:
                 self.assertTrue(all(c[3] == 0 for c in joint_commands))
             self.assertTrue(all(c[5] == hw.config["kd"][joint] for c in joint_commands[1:]))
-            self.assertTrue(all(c[6] == 0 for c in joint_commands))
+            if joint == 0:
+                # J1 friction feedforward follows commanded velocity (raw sign
+                # included), is below breakaway, and vanishes at rest.
+                self.assertTrue(any(c[6] < 0 for c in joint_commands))
+                self.assertTrue(all(c[6] <= 0 and abs(c[6]) <= MOVING_FRICTION_NM[0] + 1e-12
+                                    for c in joint_commands))
+                self.assertTrue(all(c[6] == 0 for c in joint_commands if c[3] == 0))
+            elif joint >= 3:
+                self.assertTrue(all(c[6] == 0 for c in joint_commands))
+            # Every joint: no friction torque once commanded velocity is zero.
+            self.assertTrue(all(c[6] == 0 for c in joint_commands if c[3] == 0))
         self.assertTrue(all(not m.enabled for m in hw.motors))
+        self.assertTrue(all(c[4] == 0 for c in hw.hold_commands))
         trace = hw.motion_trace()
+        self.assertEqual(trace["friction_feedforward"]["coulomb_nm"][0], MOVING_FRICTION_NM[0])
         self.assertEqual(trace["plan_id"], plan["id"])
         self.assertGreater(trace["summary"]["motion_samples"], 0)
         self.assertTrue(any(r["desired_velocity"][0] > 0 for r in trace["samples"]))
@@ -509,6 +521,20 @@ class HardwareTests(unittest.TestCase):
                 prior = ended
                 # Instrumentation describes the actual call and holding gains.
                 self.assertIn(("command", joint, *row["motor_commands"][joint]), commands)
+
+    def test_moving_friction_is_j1_only_smooth_bounded_and_zero_at_rest(self):
+        np.testing.assert_array_equal(moving_friction(np.zeros(7)), np.zeros(7))
+        fast = moving_friction(np.full(7, .3))
+        self.assertAlmostEqual(fast[0], MOVING_FRICTION_NM[0], places=6)
+        self.assertGreater(fast[1], fast[2] * 0)  # J2 Coulomb + viscous
+        np.testing.assert_array_equal(fast[3:], np.zeros(4))
+        self.assertTrue(np.all(np.abs(moving_friction(np.full(7, 5.))) <= .8 + 1e-12))
+        np.testing.assert_allclose(moving_friction(np.full(7, -.3)), -fast)
+        # Continuous through a reversal: no torque step at zero velocity.
+        speeds = np.linspace(-.002, .002, 41)
+        values = [moving_friction([v, *[0.] * 6])[0] for v in speeds]
+        self.assertLess(np.max(np.abs(np.diff(values))), .01)
+        self.assertLess(MOVING_FRICTION_NM[0], .8)  # below measured J1 breakaway
 
     def test_actual_velocity_mapping_has_sign_and_scale_but_no_offsets(self):
         hw = self.make()

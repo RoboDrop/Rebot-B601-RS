@@ -1,0 +1,29 @@
+PRINT ONLY THESE TWO FILES FIRST:
+  fit_gauge_upper.stl
+  fit_gauge_lower.stl
+
+No separate liners, silicone, foam or TPU are required.
+Units: mm. Scale: 100%. They are thin rigid fit gauges, NOT robot mounts.
+Each has about 10 cubic centimeters of solid material; use the slicer's own
+print-time estimate. Place the flat split face toward the bed and inspect
+support/overhangs before printing. The STLs retain assembly coordinates.
+
+Use three of the original M4 x 25 screws, full M4 nuts, and head washers.
+Two screws close the body band; one closes the rear finger-rest capture.
+No additional gap-stop washers are needed. Tighten gently and evenly; do not
+force the casing or tighten to hard closure.
+
+CHECK OFF THE ROBOT:
+1. Rear finger rest fits its pocket without forcing it or bending the rest.
+2. Ejector button AND lower barrel complete their full stroke and return freely.
+3. Screen, controls and top remain accessible.
+4. Gentle upward movement of the pipette is caught by the rear shoulder.
+
+The actual barrel travel is unknown. The redesigned lower edge is raised,
+but a stationary STL cannot establish that the real ejector clears it.
+If any check fails, do not print the full mount. Report exactly where it touches.
+
+Only after these fit checks: use the full saddle and rear-capture cradle files
+in the main v3 package. The thin gauges must not be used for robot tip pickup.
+Load capacity of the full printed mount and pipette finger rest is untested.
+See README.md in the main package for assembly and Wingman screw details.

@@ -510,18 +510,27 @@ class RobotModel:
             raise ValueError("Enter a finite XYZ target within 2 meters")
         seed = tool_pose(seed, self.tool)
         rng = np.random.default_rng(42)
-        for attempt in range(12):
-            start = seed[:6] if attempt == 0 else rng.uniform(LOWER[:6], UPPER[:6])
-            fit = least_squares(
-                lambda x: np.array(self.tcp([*x, seed[6]])) - target,
-                start,
-                bounds=(LOWER[:6], UPPER[:6]),
-                max_nfev=180,
-                diff_step=1e-5,
-            )
-            q = np.array([*fit.x, seed[6]])
-            if np.linalg.norm(fit.fun) < 0.002 and not self.collision(q):
-                return q.tolist()
+        # Search outward from the current pose: the seed itself, then nearby
+        # starts, then the whole range. Within a ring, keep the solution
+        # closest to the seed so small XYZ edits do not flip the elbow or wrist.
+        rings = [[seed[:6]],
+                 [np.clip(seed[:6] + rng.normal(0, 0.15, 6), LOWER[:6], UPPER[:6]) for _ in range(4)],
+                 [rng.uniform(LOWER[:6], UPPER[:6]) for _ in range(11)]]
+        for starts in rings:
+            found = []
+            for start in starts:
+                fit = least_squares(
+                    lambda x: np.array(self.tcp([*x, seed[6]])) - target,
+                    start,
+                    bounds=(LOWER[:6], UPPER[:6]),
+                    max_nfev=180,
+                    diff_step=1e-5,
+                )
+                q = np.array([*fit.x, seed[6]])
+                if np.linalg.norm(fit.fun) < 0.002 and not self.collision(q):
+                    found.append(q)
+            if found:
+                return min(found, key=lambda q: float(np.max(np.abs(q[:6] - seed[:6])))).tolist()
         raise ValueError(
             "No collision-free position IK solution found; change the target or seed pose"
         )

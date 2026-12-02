@@ -141,6 +141,10 @@ test('playback reports a missed accuracy target without offering teaching contro
       assert.doesNotMatch(text(tree), /hand guidance|Hand guidance|Resume gravity mode/);
       if (phase === 'running') assert.match(text(tree), /Sequence playback active/);
       if (phase === 'holding') assert.match(text(tree), /Sequence finished/);
+      if (phase === 'ready') {
+        assert.match(text(tree), /Previous run/);
+        assert.match(text(tree), /not a result for the current plan/);
+      } else assert.doesNotMatch(text(tree), /Previous run/);
     }
   } finally { await server.close(); }
 });

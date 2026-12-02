@@ -50,14 +50,26 @@ motors are off does not alter a running session's gravity model.
 
 Preview, exported trajectories, offline dynamics and live collision/gravity
 workers follow the same transfer schedule. Worker models are prepared before
-motor enable. At a transfer, live feedback must be near the dock and stationary;
-a fresh result for the new model is required before departure, and feedforward
+motor enable. At a transfer, playback waits at the checked dock target for up to
+five extra seconds, keeping position stiffness and gravity support applied so
+the latch can seat under contact resistance. Arrival uses the existing 0.015 rad
+joint tolerance and a fresh, stable encoder-position window, rather than a single
+noisy firmware velocity reading. While waiting, trajectory time stops; motor
+commands, feedback/collision/tracking checks, Stop, lease, watchdog and any run
+deadline remain active. Gains, effort limits and collision allowances are unchanged.
+Once settled, the full one-second transfer interval begins; subsequent sequence
+steps shift by the actual wait. A blocked or unsettled latch times out into fixed
+powered hold without declaring a tool change or automatically retrying.
+A fresh result for the new model is required before departure, and feedforward
 changes retain the existing slew limits. Failed transfer checks cancel motion
-into powered hold. Traces retain the schedule and active tool index. There is no
+into powered hold. Traces retain the nominal schedule, actual dock waits and active
+tool index, with capacity for the added waiting time. There is no
 physical attachment sensor: these are operator-declared tool states and nominal
 geometry, not proof that the mechanical changer latched. Existing fresh-start,
 lease, watchdog, bounds, collision, temperature and fault checks remain active.
-Controller jogging remains unavailable with removable assemblies.
+Controller jogging uses the selected pose's tool/load and TCP for the whole
+session. It supports the bare wrist, removable adapter and pipette assembly;
+changing the carried tool during a powered run requires a planned dock transfer.
 
 Default estimates are **156 g** for the bare tool side and **470 g** for the complete
 pipette assembly. The [TripleA datasheet, E-3](https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure_Datasheet_WM1-P-.pdf)
@@ -158,8 +170,9 @@ npm ci
 Open <http://127.0.0.1:8776>. This launch is simulation only: it does not open CAN
 or enable physical execution. `start.sh` builds the interface before starting
 the Python server. Dependencies are pinned in `uv.lock` and `package-lock.json`.
-Builds clear only the generated `dist/` directory, with bounded filesystem
-cleanup retries for transient directory-not-empty errors.
+Builds write only the small UI bundle to `dist/`. The Python server serves
+`/robot/` meshes in place from `public/robot/`, so builds do not copy them and
+browser caches survive rebuilds.
 
 For development, run `npm start` for the API and `npm run dev` for the Vite UI at
 <http://127.0.0.1:5178>. To test separately from an existing robot session:
@@ -225,6 +238,17 @@ repeat drafts can be saved, but must be fixed before planning. A timed pause is
 an automatic dwell; operator-controlled Stop/Pause and its powered-hold behavior
 are unchanged. No indefinite wait, automatic tool swap, or unimplemented logic
 is offered in the menu.
+
+Process-isolated sequence planning has a two-minute wall-clock deadline, including
+model preparation, every expanded repeat, dense collision validation and optional
+tool dynamics analysis. Timed trajectory samples are collision-checked in
+parallel: up to four helper processes rebuild the same geometry (they must report
+the same tool identity) and run the unchanged collision query on their share,
+while the planner reports the first collision in time order. Helpers exit with
+their planner. Every sample keeps the same density and collision margins; a
+deadline leaves samples unchecked and rejects the plan. Expiry never accepts a
+partial trajectory. Pose queries and jogging
+retain their shorter deadlines. Planning does not start physical motion.
 
 Use **Connect**, **Capture live pose**, and **Disconnect** in the upper-right header.
 **Settings** contains **Hotkeys**, **Import project**, and **Export project**.
@@ -348,7 +372,12 @@ the dialog closes or stops polling for five seconds. It is never started on
 application launch or import.
 
 Jogging controls the physical robot only. Connect the robot using the header,
-match the installed tool, then open the dialog and choose **Start robot jogging**. This button enables a position hold, then accepts
+match the installed tool and select the current carried assembly in the pose
+editor, then open the dialog and choose **Start robot jogging**. The selected
+load and TCP are retained for gravity support, XYZ jogging and rewind/redo.
+Missing carried-load data blocks startup; preparation alone never changes the
+active load or commands motors. Editing a pose during jogging does not change
+the powered session's load. This button enables a position hold, then accepts
 velocity commands from the sticks and buttons. Let go of both sticks and release
 all buttons first. Controller jogging has **collision checking disabled** in
 robot jogging, including startup and live monitoring.
@@ -543,7 +572,9 @@ In the upper-right header, **Connect** starts telemetry without enabling
 motors. **Capture live pose** copies the measurement to the editor.
 Plan and preview, then open **Sequence** and double-click **Physically Execute**. Execution requires the
 launch flag, verified configuration, a matching fresh start, and a valid server
-plan. A single click does not execute. Keep the controlling page open.
+plan. A single click does not execute. Keep the controlling page open. Use one
+Motion Studio tab: every tab autosaves the same browser project, so the footer
+warns when another tab is open.
 
 Without gravity support (including the original gripper), the arm holds its final
 pose until **Stop & disable torque** in **Sequence**. Disconnect also
@@ -568,8 +599,14 @@ motors. The original gripper retains its existing controller behavior.
 Missing/invalid load data, mismatched assembly geometry and nonzero attached
 payloads block execution instead of silently falling back.
 
-The isolated geometry worker computes static gravity effort using the existing
-model transforms and explicit installed mass/center-of-mass data. Playback adds
+An isolated gravity worker computes static gravity effort using the existing
+model transforms and explicit installed mass/center-of-mass data. During sequence
+execution, collision checks run in a separate isolated worker so dense geometry
+does not delay gravity updates. Each worker processes at most one pending pose;
+both retain the 250 ms deadline, and gravity retains the 0.03 rad pose-lag guard.
+Tool transfers require fresh results from both workers for the new tool model.
+Both workers are prepared before motor enable and closed with the session.
+Playback adds
 bounded, rate-limited feedforward to the commissioned position gains. At the
 sequence endpoints it reports the measured joint error against the unchanged
 0.003 rad (0.17°) accuracy target. This is informational: playback follows the
@@ -578,6 +615,31 @@ updates while the motors hold the final target. It does not learn torque, accumu
 change saved angles, or automatically return Home. Absolute tool accuracy and
 repeatability still require measurement; friction, compliance and calibration
 errors are not eliminated by a gravity model.
+
+The base joint (J1) also receives a 0.5 N·m Coulomb friction feedforward while
+the trajectory or jog commands J1 velocity, shaped by tanh(velocity / 0.01 rad/s).
+It is zero at rest, during gravity teaching and in cached powered-hold commands,
+and stays below the ~0.8 N·m breakaway measured on 2026-12-01, so it cannot move
+J1 by itself. Without it, J1 stick-slip (about 0.9° lag at kp 50) bent straight
+Delta XYZ strokes by 2–4 mm. Gains, limits and stop behavior are unchanged; traces
+record the setting under `friction_feedforward`. Held endpoints keep their
+existing J1 static error because no friction is applied at rest.
+J2 and J3 receive smaller moving-only terms fitted from the same Y-stroke traces
+(J2 0.07 N·m Coulomb + 1.2 N·m·s/rad viscous; J3 0.2 N·m Coulomb). Each joint's
+friction feedforward is clipped to ±0.8 N·m. The local hardware profile runs
+J1 and J4–J6 at kp 100 (kd scaled by √2) since 2026-12-02.
+
+The gravity profile may also carry `measured_bias_nm` (six values within ±1.5 N·m)
+with a required `measured_bias_source`. It is added to model gravity everywhere
+support is computed, including holds and teaching, and is still subject to
+`max_effort_nm` and the slew limit. The installed value (J3 +0.74 N·m; J2 0)
+comes from a 2026-12-02 two-direction static torque survey with the bare adapter
+carried; measured-minus-model torque was pose-independent across eight poses at J1 = −0.6 rad. J2 showed −0.80 N·m there but over-corrected at the docking side, so its offset depends on J1 and is left at zero. It
+has not been surveyed with a picked-up tool; repeat the survey for that load.
+After release, the retained measurement is labeled **Previous run**; it is not
+an accuracy result for a newly edited or failed plan. Relative Delta XYZ moves
+start at the previous planned endpoint. A saved joint pose, including Home,
+sets an absolute target and does not inherit earlier Cartesian offsets.
 
 In **Settings → Gravity Support**, click **Start gravity mode** once to power
 the arm. Teaching follows Seeed example 9's basic control: a half-second smooth
@@ -781,7 +843,9 @@ not establish a physical improvement.
 tracking error, raw encoder positions, temperatures, motor states, feedback ages,
 and command timing for startup, trajectory, and five seconds of settling.
 Fault diagnostics are retained with the trace. Export after stopping, before
-another run replaces it.
+another run replaces it. Export (and `GET /api/trace`) is refused while any motor
+may be powered, including holds and jogging: building a large trace can pause the
+control loop longer than the motor watchdog. Release motors first.
 Gravity runs additionally retain model feedforward, profile identity, powered
 waypoint position errors, pause diagnostics, and up to 60 seconds of extra powered-hold diagnostics. Trace motor
 arrays remain six entries for Wingman; no J7 query or command is introduced.
@@ -893,6 +957,18 @@ source copies, or generated experiment reports in the source tree.
 
 ## Model provenance and maintenance
 
+The separate [Wingman pipette harness v3](docs/cad/wingman-pipette-harness-v3/README.md)
+is a dry-fit redesign with a raised lower edge, rear finger-rest capture, and
+thin fit gauges. V2 failed physical fit: ejector interference, looseness and
+upward slipping were reported. V3 requires an actual ejector/fit check before
+printing the full mount; CAD checks alone do not validate the mechanism.
+The requested [1 mm-per-side clearance revision](docs/cad/wingman-pipette-harness-v3-1mm/README.md)
+provides 2 mm total nominal clearance and retains the original v3 files separately.
+The [earlier v1 design](docs/cad/wingman-pipette-harness-v1/README.md) retains the
+original photo-based ejector estimate; v2 preserves a conservative open front corridor.
+It is offline design work; its payload and geometry are not installed in
+Motion Studio's bare-Wingman model.
+
 `public/robot/joint_profile.json` is the shared commissioned baseline for joint
 limits and CAD-origin corrections. Applied recordings override limits through
 the local hardware configuration; Python and the browser use the same active values. It references the
@@ -921,6 +997,11 @@ npm test
 npm run build
 ./scripts/physics.sh -m unittest tests.test_physics -v
 ```
+
+`npm test` runs the Python tests through `scripts/run_tests.py`: one interpreter
+per test class, at most eight tests per shard, in parallel (`REBOT_TEST_JOBS`
+sets the number of jobs). Failing shards print their full output. A single
+module still runs with `./scripts/python.sh -m unittest tests.test_planning -v`.
 
 The normal suite exercises model geometry, trajectory derivatives, project
 validation, pose editing, command encoding, telemetry, recording, execution

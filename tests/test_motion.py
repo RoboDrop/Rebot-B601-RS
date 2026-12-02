@@ -180,6 +180,20 @@ class MotionTests(unittest.TestCase):
             self.assertEqual(snap["samples"][0]["wall_time"], 0)
             self.assertGreaterEqual(snap["samples"][-1]["wall_time"], end-1/hz)
 
+    def test_trace_retains_repeated_dock_waits_and_final_settling(self):
+        for hz in (50, 100):
+            trace = MotionTrace({'duration': 8., 'tool_changes': [{} for _ in range(8)]}, hz)
+            trace.metadata['startup_alignment'] = {'duration': 1.}
+            trace.metadata['dock_waits'] = [{'wait_seconds': 5.} for _ in range(8)]
+            end = 1 + 8 + 40 + 5
+            for tick in range(end * hz + 1):
+                trace.append({'wall_time': tick / hz, 'phase': 'settling'})
+            trace.append({'wall_time': end + 1., 'phase': 'settling'})
+            snap = trace.snapshot()
+            self.assertEqual(snap['summary']['dropped_samples'], 0)
+            self.assertEqual(snap['samples'][0]['wall_time'], 0.)
+            self.assertEqual(snap['samples'][-1]['wall_time'], end)
+
     def test_zero_length_and_tiny_moves_have_exact_endpoints(self):
         for distance in (0, 1e-12, 1e-5):
             target = list(HOME)

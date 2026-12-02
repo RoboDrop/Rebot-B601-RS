@@ -26,6 +26,7 @@ def clear_planner_process(pipe):
             plan = plan_sequence(job["payload"], ClearModel())
             plan["worker_pid"] = os.getpid()
             plan["checked_measured"] = job["measured"]
+            plan['remaining_deadline'] = job['deadline'] - time.monotonic()
             pipe.send({"id": job["id"], "plan": plan})
     except (EOFError, BrokenPipeError):
         pass
@@ -71,6 +72,17 @@ class PlanningWorkerTests(unittest.TestCase):
         self.assertIsNone(self.worker.process)
         following = self.worker.plan(self.payload, self.payload["start"], timeout=5)
         self.assertNotEqual(first["worker_pid"], following["worker_pid"])
+
+    def test_sequence_budget_is_longer_but_queries_and_jogs_remain_bounded(self):
+        result = self.worker.plan(self.payload, self.payload['start'])
+        self.assertGreater(result['remaining_deadline'], 100)
+        self.assertLess(result['remaining_deadline'], 120)
+        for flag in ('_query', 'jog_stream'):
+            result = self.worker.plan({**self.payload, flag: 'pose'}, self.payload['start'])
+            self.assertGreater(result['remaining_deadline'], 40)
+            self.assertLess(result['remaining_deadline'], 45)
+            with self.assertRaisesRegex(ValueError, 'at most 45'):
+                self.worker.plan({**self.payload, flag: 'pose'}, self.payload['start'], timeout=46)
 
     def test_real_worker_receives_changed_joint_limits_and_invalidates_its_cache(self):
         from rebot_planner.model import active_limits, configure_limits

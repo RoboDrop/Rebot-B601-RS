@@ -23,3 +23,5 @@ export function download(name, value) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+// Transient refusals while another planner request (or Studio tab) runs.
+export const isPlannerBusy = message => /^(Planner is busy|Planning worker is busy)/.test(message || "");

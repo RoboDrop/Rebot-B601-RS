@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rebot_planner.gravity import GravityModel, EndpointAccuracy, TeachingTransition, load_profile
+from rebot_planner.gravity import GravityModel, EndpointAccuracy, TeachingTransition, load_profile, gravity_bias
 from rebot_planner.collision_monitor import CollisionMonitor, GravityPoseLag
 from rebot_planner.model import ROOT, HOME, RobotModel
 
@@ -66,6 +66,27 @@ class GravityTests(unittest.TestCase):
         self.assertEqual(state['load_kg'], .21)
         self.assertNotIn('qualified', data)
 
+    def test_measured_bias_is_optional_bounded_and_sourced(self):
+        config = json.loads((ROOT / 'config/hardware.example.json').read_text())
+        config['tool'] = 'wingman'
+        self.assertEqual(gravity_bias(profile(config)).tolist(), [0.] * 6)
+        self.assertEqual(gravity_bias(None).tolist(), [0.] * 6)
+        good = {**profile(config), 'measured_bias_nm': [0, -.8, .74, 0, 0, 0], 'measured_bias_source': 'survey'}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'gravity.json'
+            for bad in ({**good, 'measured_bias_source': ' '}, {**good, 'measured_bias_nm': [0, 2, 0, 0, 0, 0]},
+                        {**good, 'measured_bias_nm': [0, .1, 0]}, {**good, 'measured_bias_nm': [float('nan')] + [0] * 5}):
+                path.write_text(json.dumps(bad))
+                self.assertFalse(load_profile(path, config)[1]['ready'])
+            path.write_text(json.dumps(good))
+            data, status = load_profile(path, config)
+            self.assertTrue(status['ready'], status['reason'])
+            self.assertEqual(gravity_bias(data).tolist(), [0, -.8, .74, 0, 0, 0])
+
+    def test_installed_wingman_profile_validates(self):
+        from rebot_planner.gravity import validate_profile
+        validate_profile(json.loads((ROOT / 'config/gravity.wingman.json').read_text()))
+
     def test_seeed_transition_blends_target_and_gains_over_half_second(self):
         config = {'kp': [150]*7, 'kd': [10]*7}
         transition = TeachingTransition(np.zeros(7), config, profile())
@@ -97,12 +118,12 @@ class GravityTests(unittest.TestCase):
             monitor.initial(q, lambda: None)
             expected = GravityModel(RobotModel(tool='wingman'), profile()).evaluate(q)[0]
             # Model construction above is deliberately outside the live owner.
-            with patch('rebot_planner.collision_monitor.time.monotonic', return_value=monitor.latest_at + .01):
+            with patch('rebot_planner.collision_monitor.time.monotonic', return_value=monitor.gravity.latest_at + .01):
                 np.testing.assert_allclose(monitor.gravity_effort(q), expected)
                 displaced = list(q); displaced[1] += .04
                 with self.assertRaisesRegex(GravityPoseLag, 'fell behind'):
                     monitor.gravity_effort(displaced)
-            with patch('rebot_planner.collision_monitor.time.monotonic', return_value=monitor.latest_at + .251):
+            with patch('rebot_planner.collision_monitor.time.monotonic', return_value=monitor.gravity.latest_at + .251):
                 with self.assertRaisesRegex(RuntimeError, 'stale'):
                     monitor.gravity_effort(q)
         finally:
@@ -118,7 +139,7 @@ class GravityTests(unittest.TestCase):
         monitor.initial(q,lambda:None)
         np.testing.assert_allclose(monitor.gravity_effort(q),expected)
         monitor.check(q)
-        monitor._wait(5,lambda:None)
+        monitor.gravity._wait(5,lambda:None)
         np.testing.assert_allclose(monitor.gravity_effort(q),expected)
 
     def test_accuracy_reports_every_waypoint_without_a_synthetic_start_gate(self):

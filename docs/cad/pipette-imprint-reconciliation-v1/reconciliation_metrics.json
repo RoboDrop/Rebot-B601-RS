@@ -1,0 +1,568 @@
+{
+  "newbody1": {
+    "samples": 51625,
+    "median_distance_mm": 0.48964005014783846,
+    "rms_distance_mm": 0.9205933370028379,
+    "p95_distance_mm": 1.8745431580826473,
+    "median_signed_offset_mm": 0.015633043275786657,
+    "coverage_z_mm": [
+      160.71172912641103,
+      276.4995835843523
+    ],
+    "print_to_model_transform": [
+      [
+        0.10336758214849684,
+        -0.027697960672160744,
+        -0.9942574947846163,
+        11.633948943732964
+      ],
+      [
+        0.9944852989442777,
+        -0.014934311352955323,
+        0.10380730479177652,
+        -133.92490249903722
+      ],
+      [
+        -0.01772380163772642,
+        -0.9995047720341416,
+        0.02600149104359329,
+        325.65271000748965
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "scale_applied": 1.0,
+    "unconstrained_similarity_diagnostic": {
+      "median": 0.25770675915161895,
+      "rms": 0.7041772727823152,
+      "p90": 0.9992715655415574,
+      "p95": 1.9035793200666393,
+      "scale": 0.9616278173213163
+    },
+    "reconstructed_mesh": {
+      "watertight": true,
+      "volume_mm3": 60122.39614354988,
+      "bounds_mm": [
+        [
+          -5.366783618927002,
+          -46.453155517578125,
+          160.29031372070312
+        ],
+        [
+          21.15648651123047,
+          27.285587310791016,
+          276.77716064453125
+        ]
+      ],
+      "triangles": 338688,
+      "raster_pitch_print_mm": 0.3,
+      "small_components_discarded": 0
+    }
+  },
+  "bodyfill2": {
+    "samples": 50028,
+    "median_distance_mm": 0.4863232012774853,
+    "rms_distance_mm": 0.8902350624515109,
+    "p95_distance_mm": 1.823397985540945,
+    "median_signed_offset_mm": 0.03603874291190928,
+    "coverage_z_mm": [
+      161.0980768262579,
+      276.86310825284045
+    ],
+    "print_to_model_transform": [
+      [
+        -0.021105065472701856,
+        -0.006357695114356005,
+        0.999757048449384,
+        -18.091622090295445
+      ],
+      [
+        0.9995730921564328,
+        0.020074109331932235,
+        0.02122883820069654,
+        -136.2338600998449
+      ],
+      [
+        -0.02020419877685035,
+        0.9997782803438731,
+        0.005931315572686906,
+        116.41895043019464
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "scale_applied": 1.0,
+    "unconstrained_similarity_diagnostic": {
+      "median": 0.2846664595141898,
+      "rms": 0.6814052720267452,
+      "p90": 1.1477111312240293,
+      "p95": 1.815793032159886,
+      "scale": 0.9633201820390743
+    },
+    "reconstructed_mesh": {
+      "watertight": true,
+      "volume_mm3": 60421.607655642205,
+      "bounds_mm": [
+        [
+          -21.303312301635742,
+          -46.69377899169922,
+          160.6796875
+        ],
+        [
+          1.925807237625122,
+          27.42824935913086,
+          277.0646057128906
+        ]
+      ],
+      "triangles": 335408,
+      "raster_pitch_print_mm": 0.3,
+      "small_components_discarded": 0
+    }
+  },
+  "box": {
+    "samples": 37224,
+    "median_distance_mm": 0.06944089767022488,
+    "rms_distance_mm": 0.14344228315553958,
+    "p95_distance_mm": 0.3232595216923864,
+    "median_signed_offset_mm": -0.038606761611929455,
+    "coverage_z_mm": [
+      2.6379083659440274,
+      274.64322399226455
+    ],
+    "print_to_model_transform": [
+      [
+        0.0002595477366493673,
+        0.0021992141441068216,
+        -1.4999983653631457,
+        -0.5430516341161616
+      ],
+      [
+        -0.0007517926235662007,
+        1.4999981996116651,
+        0.0021990838169016784,
+        -210.70132553224087
+      ],
+      [
+        1.4999997891475974,
+        0.0007514112928081123,
+        0.00026064966043850136,
+        -46.97934509864671
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "scale_applied": 1.5,
+    "unconstrained_similarity_diagnostic": {
+      "median": 0.12037946102760605,
+      "rms": 0.13456316224062229,
+      "p90": 0.18848333984294602,
+      "p95": 0.21281156204212218,
+      "scale": 1.007681499342951
+    },
+    "reconstructed_mesh": {
+      "watertight": true,
+      "volume_mm3": 84289.09876492374,
+      "bounds_mm": [
+        [
+          -21.663135528564453,
+          -48.49856185913086,
+          0.6016878485679626
+        ],
+        [
+          -0.45618563890457153,
+          28.450244903564453,
+          274.6413269042969
+        ]
+      ],
+      "triangles": 233740,
+      "raster_pitch_print_mm": 0.3,
+      "small_components_discarded": 2
+    }
+  },
+  "combined_upper_envelope": {
+    "operation": "Union of two aligned cavity positives; unmeasured overlap represented by outer envelope",
+    "watertight": true,
+    "components": 1,
+    "bounds_mm": [
+      [
+        -21.303312301635742,
+        -46.69377899169922,
+        160.29031372070312
+      ],
+      [
+        21.15648651123047,
+        27.42824935913086,
+        277.0646057128906
+      ]
+    ],
+    "triangles": 514016,
+    "volume_mm3": 112962.34990421387
+  },
+  "side_profile_samples": [
+    {
+      "z_mm": 170.0,
+      "v2_y_min_mm": -19.679588940319217,
+      "v2_y_max_mm": 17.31428435758305,
+      "v2_depth_mm": 36.99387329790227,
+      "newbody1_y_min_mm": -21.041782715564153,
+      "newbody1_y_max_mm": 18.891811323315608,
+      "newbody1_depth_mm": 39.93359403887976,
+      "bodyfill2_y_min_mm": -20.923997740131412,
+      "bodyfill2_y_max_mm": 18.809212053012704,
+      "bodyfill2_depth_mm": 39.73320979314411,
+      "box_y_min_mm": -19.554481991289038,
+      "box_y_max_mm": 17.10118578119652,
+      "box_depth_mm": 36.65566777248556
+    },
+    {
+      "z_mm": 175.0,
+      "v2_y_min_mm": -20.121542805252155,
+      "v2_y_max_mm": 19.31664881202197,
+      "v2_depth_mm": 39.43819161727413,
+      "newbody1_y_min_mm": -20.950745749201033,
+      "newbody1_y_max_mm": 21.26714735989464,
+      "newbody1_depth_mm": 42.21789310909567,
+      "bodyfill2_y_min_mm": -20.827186309044087,
+      "bodyfill2_y_max_mm": 21.038684809966146,
+      "bodyfill2_depth_mm": 41.86587111901024,
+      "box_y_min_mm": -19.945950713819478,
+      "box_y_max_mm": 18.930384929333016,
+      "box_depth_mm": 38.876335643152494
+    },
+    {
+      "z_mm": 180.0,
+      "v2_y_min_mm": -19.96372469001945,
+      "v2_y_max_mm": 22.53646110744046,
+      "v2_depth_mm": 42.500185797459906,
+      "newbody1_y_min_mm": -20.808584616169668,
+      "newbody1_y_max_mm": 25.81950147853284,
+      "newbody1_depth_mm": 46.62808609470251,
+      "bodyfill2_y_min_mm": -20.724173968659965,
+      "bodyfill2_y_max_mm": 25.776913177998523,
+      "bodyfill2_depth_mm": 46.50108714665849,
+      "box_y_min_mm": -19.876603192536365,
+      "box_y_max_mm": 22.03055521872378,
+      "box_depth_mm": 41.90715841126014
+    },
+    {
+      "z_mm": 185.0,
+      "v2_y_min_mm": -19.950107254398077,
+      "v2_y_max_mm": 25.90856107249795,
+      "v2_depth_mm": 45.85866832689602,
+      "newbody1_y_min_mm": -20.570240324741196,
+      "newbody1_y_max_mm": 26.688846240577316,
+      "newbody1_depth_mm": 47.25908656531851,
+      "bodyfill2_y_min_mm": -20.57213442357764,
+      "bodyfill2_y_max_mm": 26.87399959640941,
+      "bodyfill2_depth_mm": 47.44613401998705,
+      "box_y_min_mm": -19.86092278133779,
+      "box_y_max_mm": 25.53765379627517,
+      "box_depth_mm": 45.39857657761296
+    },
+    {
+      "z_mm": 190.0,
+      "v2_y_min_mm": -19.94990581168708,
+      "v2_y_max_mm": 21.31171826990043,
+      "v2_depth_mm": 41.26162408158751,
+      "newbody1_y_min_mm": -20.276803167837745,
+      "newbody1_y_max_mm": 18.583290869777848,
+      "newbody1_depth_mm": 38.860094037615596,
+      "bodyfill2_y_min_mm": -20.402131529767914,
+      "bodyfill2_y_max_mm": 18.73008270795581,
+      "bodyfill2_depth_mm": 39.13221423772372,
+      "box_y_min_mm": -19.857151420232952,
+      "box_y_max_mm": 22.19642759160479,
+      "box_depth_mm": 42.05357901183774
+    },
+    {
+      "z_mm": 195.0,
+      "v2_y_min_mm": -19.945204858373057,
+      "v2_y_max_mm": 17.15421055299105,
+      "v2_depth_mm": 37.099415411364106,
+      "newbody1_y_min_mm": -20.21652394627214,
+      "newbody1_y_max_mm": 18.126191928219654,
+      "newbody1_depth_mm": 38.342715874491795,
+      "bodyfill2_y_min_mm": -20.22218041054512,
+      "bodyfill2_y_max_mm": 18.218509738151457,
+      "bodyfill2_depth_mm": 38.440690148696575,
+      "box_y_min_mm": -19.852611850485786,
+      "box_y_max_mm": 17.006264596240225,
+      "box_depth_mm": 36.858876446726015
+    },
+    {
+      "z_mm": 200.0,
+      "v2_y_min_mm": -44.83672683330027,
+      "v2_y_max_mm": 18.28684648061227,
+      "v2_depth_mm": 63.12357331391254,
+      "newbody1_y_min_mm": -46.02229861809158,
+      "newbody1_y_max_mm": 18.958277531991474,
+      "newbody1_depth_mm": 64.98057615008305,
+      "bodyfill2_y_min_mm": -45.98380392631942,
+      "bodyfill2_y_max_mm": 19.169646121831942,
+      "bodyfill2_depth_mm": 65.15345004815136,
+      "box_y_min_mm": -44.546379974854396,
+      "box_y_max_mm": 18.0061779036138,
+      "box_depth_mm": 62.55255787846819
+    },
+    {
+      "z_mm": 205.0,
+      "v2_y_min_mm": -43.0877695927706,
+      "v2_y_max_mm": 15.456228796960746,
+      "v2_depth_mm": 58.54399838973134,
+      "newbody1_y_min_mm": -43.557439829967976,
+      "newbody1_y_max_mm": 14.505272244011088,
+      "newbody1_depth_mm": 58.062712073979064,
+      "bodyfill2_y_min_mm": -43.74295167386274,
+      "bodyfill2_y_max_mm": 14.73954503534485,
+      "bodyfill2_depth_mm": 58.482496709207595,
+      "box_y_min_mm": -42.9150585410718,
+      "box_y_max_mm": 15.454744501805866,
+      "box_depth_mm": 58.36980304287766
+    },
+    {
+      "z_mm": 210.0,
+      "v2_y_min_mm": -37.263950532100935,
+      "v2_y_max_mm": 11.332464959371752,
+      "v2_depth_mm": 48.59641549147268,
+      "newbody1_y_min_mm": -36.5483250765999,
+      "newbody1_y_max_mm": 11.368195759444369,
+      "newbody1_depth_mm": 47.91652083604427,
+      "bodyfill2_y_min_mm": -37.223129434354234,
+      "bodyfill2_y_max_mm": 11.565837689296595,
+      "bodyfill2_depth_mm": 48.78896712365083,
+      "box_y_min_mm": -37.22509705080288,
+      "box_y_max_mm": 11.324729241940332,
+      "box_depth_mm": 48.54982629274321
+    },
+    {
+      "z_mm": 215.0,
+      "v2_y_min_mm": -25.31680230732501,
+      "v2_y_max_mm": 8.960530544223536,
+      "v2_depth_mm": 34.27733285154854,
+      "newbody1_y_min_mm": -24.51100374849884,
+      "newbody1_y_max_mm": 9.27658372553891,
+      "newbody1_depth_mm": 33.78758747403775,
+      "bodyfill2_y_min_mm": -24.97505009713998,
+      "bodyfill2_y_max_mm": 9.51205993962735,
+      "bodyfill2_depth_mm": 34.487110036767334,
+      "box_y_min_mm": -25.37144848807861,
+      "box_y_max_mm": 8.89523136695981,
+      "box_depth_mm": 34.26667985503842
+    },
+    {
+      "z_mm": 220.0,
+      "v2_y_min_mm": -22.124105940560405,
+      "v2_y_max_mm": 6.61391129370067,
+      "v2_depth_mm": 28.738017234261076,
+      "newbody1_y_min_mm": -21.919611683779493,
+      "newbody1_y_max_mm": 6.999543884530579,
+      "newbody1_depth_mm": 28.91915556831007,
+      "bodyfill2_y_min_mm": -22.052052325014454,
+      "bodyfill2_y_max_mm": 7.239509242784169,
+      "bodyfill2_depth_mm": 29.291561567798624,
+      "box_y_min_mm": -22.07568588568224,
+      "box_y_max_mm": 6.552637372548276,
+      "box_depth_mm": 28.628323258230516
+    },
+    {
+      "z_mm": 225.0,
+      "v2_y_min_mm": -21.813402699209554,
+      "v2_y_max_mm": 4.203414787377158,
+      "v2_depth_mm": 26.01681748658671,
+      "newbody1_y_min_mm": -21.775192627929318,
+      "newbody1_y_max_mm": 4.782795999014006,
+      "newbody1_depth_mm": 26.557988626943324,
+      "bodyfill2_y_min_mm": -21.739174119611057,
+      "bodyfill2_y_max_mm": 5.08746679957958,
+      "bodyfill2_depth_mm": 26.826640919190638,
+      "box_y_min_mm": -21.725893468576096,
+      "box_y_max_mm": 4.120121149831496,
+      "box_depth_mm": 25.846014618407594
+    },
+    {
+      "z_mm": 230.0,
+      "v2_y_min_mm": -22.583306922104317,
+      "v2_y_max_mm": 1.762973927817438,
+      "v2_depth_mm": 24.346280849921754,
+      "newbody1_y_min_mm": -22.619521319087436,
+      "newbody1_y_max_mm": 2.3633237856990994,
+      "newbody1_depth_mm": 24.982845104786534,
+      "bodyfill2_y_min_mm": -22.68897264249824,
+      "bodyfill2_y_max_mm": 2.637553227796238,
+      "bodyfill2_depth_mm": 25.32652587029448,
+      "box_y_min_mm": -22.5053396620283,
+      "box_y_max_mm": 1.7335240377523422,
+      "box_depth_mm": 24.238863699780644
+    },
+    {
+      "z_mm": 235.0,
+      "v2_y_min_mm": -24.579261388989924,
+      "v2_y_max_mm": -0.4953964541627062,
+      "v2_depth_mm": 24.08386493482722,
+      "newbody1_y_min_mm": -24.44582478653296,
+      "newbody1_y_max_mm": 0.223448491404196,
+      "newbody1_depth_mm": 24.669273277937155,
+      "bodyfill2_y_min_mm": -24.22070266221538,
+      "bodyfill2_y_max_mm": 0.5311038796050256,
+      "bodyfill2_depth_mm": 24.751806541820407,
+      "box_y_min_mm": -24.496601920248867,
+      "box_y_max_mm": -0.5519368667905866,
+      "box_depth_mm": 23.94466505345828
+    },
+    {
+      "z_mm": 240.0,
+      "v2_y_min_mm": -26.439759496447756,
+      "v2_y_max_mm": -2.708834815540968,
+      "v2_depth_mm": 23.73092468090679,
+      "newbody1_y_min_mm": -26.15104295518095,
+      "newbody1_y_max_mm": -2.176076165378054,
+      "newbody1_depth_mm": 23.9749667898029,
+      "bodyfill2_y_min_mm": -25.842791501640093,
+      "bodyfill2_y_max_mm": -1.8443452127763946,
+      "bodyfill2_depth_mm": 23.998446288863697,
+      "box_y_min_mm": -26.335547908512158,
+      "box_y_max_mm": -2.7122643175429118,
+      "box_depth_mm": 23.623283590969248
+    },
+    {
+      "z_mm": 245.0,
+      "v2_y_min_mm": -27.581390656349445,
+      "v2_y_max_mm": -3.4603070531722517,
+      "v2_depth_mm": 24.121083603177194,
+      "newbody1_y_min_mm": -27.42260611620562,
+      "newbody1_y_max_mm": -5.153612690579014,
+      "newbody1_depth_mm": 22.268993425626608,
+      "bodyfill2_y_min_mm": -27.243211610385043,
+      "bodyfill2_y_max_mm": -4.720385044483476,
+      "bodyfill2_depth_mm": 22.522826565901568,
+      "box_y_min_mm": -27.475217522601863,
+      "box_y_max_mm": -3.557012532564792,
+      "box_depth_mm": 23.918204990037072
+    },
+    {
+      "z_mm": 250.0,
+      "v2_y_min_mm": -28.994729630089292,
+      "v2_y_max_mm": -5.879320444498944,
+      "v2_depth_mm": 23.115409185590348,
+      "newbody1_y_min_mm": -29.020881838203007,
+      "newbody1_y_max_mm": -7.652297886795051,
+      "newbody1_depth_mm": 21.368583951407956,
+      "bodyfill2_y_min_mm": -29.001349586573884,
+      "bodyfill2_y_max_mm": -7.351186763728163,
+      "bodyfill2_depth_mm": 21.650162822845722,
+      "box_y_min_mm": -28.917607999819445,
+      "box_y_max_mm": -5.968381788355835,
+      "box_depth_mm": 22.94922621146361
+    },
+    {
+      "z_mm": 255.0,
+      "v2_y_min_mm": -30.91252157508267,
+      "v2_y_max_mm": -8.282358220699024,
+      "v2_depth_mm": 22.630163354383647,
+      "newbody1_y_min_mm": -31.03620112915088,
+      "newbody1_y_max_mm": -9.909124336186238,
+      "newbody1_depth_mm": 21.12707679296464,
+      "bodyfill2_y_min_mm": -30.760589945147338,
+      "bodyfill2_y_max_mm": -9.53605324823097,
+      "bodyfill2_depth_mm": 21.224536696916367,
+      "box_y_min_mm": -30.82322329628963,
+      "box_y_max_mm": -8.371092216310345,
+      "box_depth_mm": 22.452131079979285
+    },
+    {
+      "z_mm": 260.0,
+      "v2_y_min_mm": -33.312690318237365,
+      "v2_y_max_mm": -10.668002285299245,
+      "v2_depth_mm": 22.64468803293812,
+      "newbody1_y_min_mm": -32.79046702533619,
+      "newbody1_y_max_mm": -11.986418590620785,
+      "newbody1_depth_mm": 20.804048434715405,
+      "bodyfill2_y_min_mm": -32.35659637869901,
+      "bodyfill2_y_max_mm": -11.622073685297547,
+      "bodyfill2_depth_mm": 20.734522693401463,
+      "box_y_min_mm": -33.2458922069821,
+      "box_y_max_mm": -10.745540785623286,
+      "box_depth_mm": 22.500351421358815
+    },
+    {
+      "z_mm": 265.0,
+      "v2_y_min_mm": -34.720760351285385,
+      "v2_y_max_mm": -13.028980597233529,
+      "v2_depth_mm": 21.691779754051858,
+      "newbody1_y_min_mm": -34.28838013528655,
+      "newbody1_y_max_mm": -13.57436921463014,
+      "newbody1_depth_mm": 20.714010920656413,
+      "bodyfill2_y_min_mm": -33.85091396890868,
+      "bodyfill2_y_max_mm": -13.214482956672814,
+      "bodyfill2_depth_mm": 20.636431012235864,
+      "box_y_min_mm": -34.559609535065455,
+      "box_y_max_mm": -13.117536687777715,
+      "box_depth_mm": 21.44207284728774
+    },
+    {
+      "z_mm": 270.0,
+      "v2_y_min_mm": -33.77034258270125,
+      "v2_y_max_mm": -16.822128520281396,
+      "v2_depth_mm": 16.94821406241985,
+      "newbody1_y_min_mm": -34.013450727030396,
+      "newbody1_y_max_mm": -15.410179771699188,
+      "newbody1_depth_mm": 18.603270955331208,
+      "bodyfill2_y_min_mm": -33.90004652659578,
+      "bodyfill2_y_max_mm": -15.007372045023931,
+      "bodyfill2_depth_mm": 18.89267448157185,
+      "box_y_min_mm": -33.341512622156145,
+      "box_y_max_mm": -16.940413860632585,
+      "box_depth_mm": 16.40109876152356
+    }
+  ],
+  "sources": [
+    {
+      "path": "/Users/neilson/Documents/Codex/2026-11-15/thi/outputs/best_estimate_pipette_v2_symmetric_mm.stl",
+      "sha256": "6b87d285c21dd9e8fa54a880a6bc0105b09aab73a4e69a5be1075aaa8d7be7da"
+    },
+    {
+      "path": "/Users/neilson/Downloads/newbody1_0.3mm_PLA_MK3S_1h9m.gcode",
+      "sha256": "763aa60f592138083684b05c38892f93f73f7fefa4ab0f1bff39375a767f2e73"
+    },
+    {
+      "path": "/Users/neilson/Downloads/box_part1_0.3mm_PLA_MK3S_2h35m.gcode",
+      "sha256": "2baecf0af35b72eacfd75ff1546528fd84610f8d8512da01e3b8408e5a6abeb3"
+    },
+    {
+      "path": "/Users/neilson/Downloads/bodyfill2_0.3mm_PLA_MK3S_1h1m.gcode",
+      "sha256": "5c45924431222a8e9828ed7f8ae2a4a4f0250bf324abbce7a2ada40691c221cc"
+    }
+  ],
+  "method": [
+    "Parse G0/G1 with modal XYZ and extrusion modes, ignore printer commands and non-perimeter paths.",
+    "Rejoin perimeter fragments, use nesting parity to distinguish carrier material from cavity; loop direction alone is not sufficient.",
+    "Nominal 0.6 mm external perimeter is offset by 0.3 mm from nozzle centerline. Variable-width thin carrier edges are excluded from registration.",
+    "Remove residual carrier slivers with a 0.12 mm morphological opening, below the nominal line-width uncertainty.",
+    "Close small perimeter gaps up to 3.5 mm when reconstructing polygons; this affects cropped/thin carrier edges and is not measured geometry.",
+    "Place slices at layer mid-height; rasterize cavity positives at 0.3 mm in print coordinates; remove small isolated components.",
+    "Rigidly register each cavity point set to v2; use fixed 1.0 scales for body files and a provisional 1.5 for the box. Fit uses trimmed nearest-surface sampling; reported final distances are point-to-triangle distances for all retained samples.",
+    "Recover side projections from the sliced cavity polygons. Partial solid end caps and split-plane caps are artificial.",
+    "Do not replace v2, infer original clearance, fill unobserved geometry, or treat the scaled box as independent physical size evidence."
+  ],
+  "limitations": [
+    "No physical fit or imprint clearance has been established. G-code is a sliced CAD proxy, not physical metrology.",
+    "User confirmed that one file was incorrectly sized; identity of box and factor 1.5 are inferred geometrically.",
+    "The two full-size imprints cover approximately Z=161\u2013277 mm after independent rigid registration. Their axial crop does not establish the full 275 mm length.",
+    "1.5\u00d7 scaled box has coarser effective 0.45 mm layer sampling.",
+    "Original v2 remains the reference for the nozzle, lower shaft, connector recess and complete symmetric solid.",
+    "A free uniform scale fit would shrink full-size body clouds by about 3.5\u20134%; that diagnostic is not applied because clearance/scale/shape differences cannot be distinguished from these files alone.",
+    "Reconstructed partial solids are for CAD comparison, not validated full-pipette models or fit-certified tooling."
+  ]
+}

@@ -56,7 +56,7 @@ def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_
         pipe.close()
 
 
-class CollisionMonitor:
+class _ModelWorker:
     def __init__(self, obstacles, check_abort, tool="gripper", gravity_profile=None, check_collisions=True, tool_scene=None, tool_scenes=None):
         self.tool_index = 0
         self.tool_count = len(tool_scenes) if tool_scenes else 1
@@ -119,8 +119,12 @@ class CollisionMonitor:
         effort = np.asarray(result['gravity_nm'], dtype=float)
         if effort.shape != (6,) or not np.isfinite(effort).all():
             raise RuntimeError('Invalid gravity result')
-        if np.max(np.abs(np.asarray(q)[:6] - np.asarray(result['q'])[:6])) > .03:
-            raise GravityPoseLag('Gravity calculation fell behind the measured pose')
+        delta = np.abs(np.asarray(q)[:6] - np.asarray(result['q'])[:6])
+        joint = int(np.argmax(delta))
+        if delta[joint] > .03:
+            age_ms = (time.monotonic() - self.latest_at) * 1000
+            raise GravityPoseLag('Gravity calculation fell behind the measured pose '
+                f'(J{joint + 1}: {np.degrees(delta[joint]):.2f}°, result age {age_ms:.1f} ms)')
         return effort
 
     def select_scene(self, index):
@@ -163,3 +167,60 @@ class CollisionMonitor:
             self.process.terminate()
             self.process.join(timeout=1)
         self.pipe.close()
+
+
+class CollisionMonitor:
+    """Independent collision and gravity lanes, both outside the CAN owner.
+
+    Dense collision geometry can take several control ticks. It must retain its
+    own checked poses and deadline without delaying gravity for newer feedback.
+    Each lane has at most one outstanding request; neither queues old poses.
+    """
+
+    def __init__(self, obstacles, check_abort, tool="gripper", gravity_profile=None,
+                 check_collisions=True, tool_scene=None, tool_scenes=None):
+        self.workers = []
+        self.collision = self.gravity = None
+        options = dict(tool=tool, tool_scene=tool_scene, tool_scenes=tool_scenes)
+        try:
+            check_abort()
+            if check_collisions:
+                self.collision = _ModelWorker(obstacles, check_abort, **options)
+                self.workers.append(self.collision)
+            if gravity_profile is not None:
+                self.gravity = _ModelWorker([], check_abort, gravity_profile=gravity_profile,
+                                            check_collisions=False, **options)
+                self.workers.append(self.gravity)
+        except Exception:
+            self.close()
+            raise
+
+    @property
+    def latest(self):
+        # A tool transfer may depart only after BOTH lanes accept the new scene.
+        if not self.workers or any(worker.latest is None for worker in self.workers):
+            return None
+        return (self.gravity or self.collision).latest
+
+    def initial(self, q, check_abort):
+        check_abort()
+        for worker in self.workers:
+            worker.initial(q, check_abort)
+
+    def check(self, q):
+        for worker in self.workers:
+            worker.check(q)
+
+    def gravity_effort(self, q):
+        if self.gravity is None:
+            raise RuntimeError('Gravity result is stale or missing')
+        return self.gravity.gravity_effort(q)
+
+    def select_scene(self, index):
+        for worker in self.workers:
+            worker.select_scene(index)
+
+    def close(self):
+        for worker in self.workers:
+            worker.close()
+        self.workers.clear()

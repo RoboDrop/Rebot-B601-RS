@@ -48,6 +48,25 @@ class CartesianBudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"Step 2 \(Back\): Cartesian collision validation.*20 s.*sample"):
             plan_sequence(self.payload, self.model, cartesian_budget_seconds=20)
 
+    def test_repeated_strokes_keep_all_checks_beyond_old_worker_deadline(self):
+        payload = {**self.payload, 'steps': [
+            {'kind': 'loop', 'count': 3, 'steps': self.payload['steps']}]}
+        plan = plan_sequence(payload, self.model, deadline=120)
+        self.assertGreater(self.model.clock, 45)
+        self.assertLess(self.model.clock, 120)
+        self.assertEqual(len(plan['segments']), 6)
+        self.assertEqual(self.model.checks, len(plan['frames']))
+
+    def test_worker_deadline_includes_joint_work_and_identifies_current_step(self):
+        self.payload['steps'].insert(0, {'kind': 'move', 'name': 'Approach',
+                                       'q': self.payload['start']})
+        def slow_joint_route(_model, start, goal, **_kwargs):
+            self.model.clock += 119
+            return [start, goal], 'Direct'
+        with patch('rebot_planner.planning.route', side_effect=slow_joint_route):
+            with self.assertRaisesRegex(ValueError, r'deadline.*step 1 \(Approach\).*collision sample'):
+                plan_sequence(self.payload, self.model, deadline=120)
+
     def test_intervening_joint_work_does_not_consume_cartesian_budget(self):
         self.payload["steps"].insert(1, {"kind": "move", "q": [.02, .21, .3, 0, 0, 0, .025]})
 

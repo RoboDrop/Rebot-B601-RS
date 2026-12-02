@@ -412,6 +412,29 @@ class JogStreamTests(unittest.TestCase):
 
 
 class JogExecutionTests(unittest.TestCase):
+    def test_loaded_jog_binds_selected_load_to_gravity_stream_and_trace(self):
+        from tests.test_tool_teaching import estimated_scene
+        from rebot_planner.tool_loads import tool_context
+        selected = tool_context('wingman', estimated_scene('pipette'))['tool_scene']
+        with patch.object(gravity, 'GravityMonitor', wraps=gravity.GravityMonitor) as monitors:
+            hw, app = self.make(wingman=True)
+            plan = app.post('/api/jog/prepare', {'tool': 'wingman', 'obstacles': [],
+                'tool_context': tool_context('wingman', selected)})
+            self.assertIsNone(hw.tool_scene)
+            app.post('/api/execute', {'plan_id': plan['id'], 'confirm': 'EXECUTE ON REBOT'})
+            self.settled(hw)
+            self.assertEqual(monitors.call_args.kwargs['tool_scene'], selected)
+            self.assertEqual(hw.tool_scene, selected)
+            self.assertEqual(hw.jog_stream.tool_scene, selected)
+            self.assertEqual(hw.trace.metadata['plan']['tool_scene'], selected)
+            self.assertEqual(hw.status()['gravity']['load'], selected['loads']['pipette'])
+            stream_scene = hw.jog_stream._payload([hw.actual, *[[0.]*7]*3], {'x': .1}, .3)['tool_scene']
+            self.assertEqual(stream_scene, selected)
+            selected['tcp_m'][2] += .1
+            self.assertNotEqual(hw.jog_stream.tool_scene, selected, 'Editor changes cannot change an active jog model')
+            self.assertEqual({c[1] for c in hw.controller.calls if c[0] == 'command'}, set(range(6)))
+            hw.release(); hw.worker.join(3)
+
     def test_late_cancel_is_noop_only_when_no_execution_session_exists(self):
         hw = Hardware()
         self.assertEqual(hw.cancel_jog('retired', 1)['phase'], 'disconnected')
@@ -448,7 +471,7 @@ class JogExecutionTests(unittest.TestCase):
             if kwargs.get('check_state'): kwargs['check_state']()
             return plan_jog(payload,model) if 'direction' in payload else plan_sequence(payload,model)
         app.held_planner = SimpleNamespace(plan=plan,close=lambda:None)
-        self.enterContext(patch('rebot_planner.hardware.JogStream',lambda start,tool,obstacles,check: JogStream(start,tool,obstacles,check,planner=FastPlanner(tool))))
+        self.enterContext(patch('rebot_planner.hardware.JogStream',lambda start,tool,obstacles,check,**options: JogStream(start,tool,obstacles,check,planner=FastPlanner(tool),**options)))
         return hw,app
 
     def settled(self,hw):

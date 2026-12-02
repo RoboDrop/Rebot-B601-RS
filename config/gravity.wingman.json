@@ -57,5 +57,14 @@
     15,
     15
   ],
-  "teaching_transition_s": 0.5
+  "teaching_transition_s": 0.5,
+  "measured_bias_nm": [
+    0,
+    0,
+    0.74,
+    0,
+    0,
+    0
+  ],
+  "measured_bias_source": "2026-12-02 static torque survey, bare Wingman adapter carried (removable tool docked): 8 poses at J1=-0.6 rad, J2 0.5-1.4 rad, J3 0.7-1.3 rad, each held 3 s after approaching from both sides to cancel friction. Measured minus model torque was pose-independent: J2 -0.80 +/- 0.06 N m, J3 +0.74 +/- 0.07 N m (consistent with the steady 0.2-0.3 deg J2/J3 sag at kp 150). J1 and J4-J6 left at zero. J2 was then set to zero: a ±30 mm Y run at the docking side (J1 about +0.8 rad) with the J2 term made J2 sag worse (endpoint -0.3 deg vs -0.1 deg without), so the J2 offset depends on J1 (likely harness routing) and was only measured at J1=-0.6. J3 +0.74 improved J3 there (endpoint hysteresis -0.09/-0.37 deg -> +0.10/+0.04 deg). Not yet surveyed with the heavier picked-up tool. Data: .runtime/analysis/y-corkscrew-2026-12-01/survey_points.json."
 }

@@ -33,8 +33,10 @@ export default function RobotStopControls({ hardware, setHardware, message, resu
     </>}
     {!hardware.teaching && endpoint && <p role="status" className="validation"
       title={endpoint.error_rad.map((error, i) => `J${i + 1}: ${degrees(error).toFixed(2)}°`).join(" · ")}>
+      {!supported && "Previous run · "}
       {endpoint.final ? "Final pose" : "Last waypoint"} “{endpoint.name}”: largest measured error {degrees(endpoint.max_error_rad).toFixed(2)}° (J{endpoint.worst_joint}).
       {" "}Accuracy target ±{degrees(accuracy.tolerance_rad).toFixed(2)}° {endpoint.within_tolerance ? "met" : "not met"}.
+      {!supported && " Recorded before motors were released; this is not a result for the current plan."}
     </p>}
     {!supported && <button className="danger full" disabled={hardware.phase === "disconnected" || recording}
       onClick={() => action("stop", {})}>■ Stop & disable torque{floating && <small>ESC</small>}</button>}
