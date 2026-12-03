@@ -1,0 +1,498 @@
+{
+ "schema": 1,
+ "date": "2026-12-03",
+ "method": "Supervised guarded presses with the Wingman changer prongs (no tool), planned via /api/plan from live and executed via /api/execute with all checks active. Vertical presses at about 2 mm/s, 3 to 7 mm past the expected surface (about 6 to 25 N). Contact onset is the knee of measured versus commanded progress, using FK of measured joint angles (model frame). Raw traces and scripts: .runtime/analysis/probe-2026-12-03/.",
+ "frame": "Robot base_link (model) frame, mm. These are model-frame heights as the arm reads them, not external metrology.",
+ "repeatability_mm": "Vertical onset repeats within about 0.4 mm (x-45 y220: -5.8 / -6.0; x-45 y295: -7.1 / -6.7). Free-air stick-slip lag is \u00b10.6 to 2 mm.",
+ "pad": {
+  "top_onsets_mm": {
+   "V x+0 y145": [
+    -7.99,
+    132.81,
+    -1.59
+   ],
+   "V x+0 y170": [
+    7.95,
+    157.62,
+    -1.92
+   ],
+   "E x+0 y175": [
+    10.31,
+    165.78,
+    -2.02
+   ],
+   "E x+0 y181": [
+    10.77,
+    171.55,
+    -3.27
+   ],
+   "E x+0 y187": [
+    11.28,
+    177.44,
+    -1.08
+   ],
+   "E x-45 y157": [
+    -33.24,
+    147.88,
+    -2.23
+   ],
+   "E x-45 y169": [
+    -34.7,
+    159.84,
+    -1.48
+   ],
+   "E x-45 y181": [
+    -34.89,
+    171.45,
+    -1.85
+   ],
+   "E x+35 y170": [
+    24.32,
+    160.82,
+    -0.85
+   ],
+   "V x-45 y145": [
+    -36.91,
+    133.69,
+    -2.24
+   ]
+  },
+  "left_edge_y_mm": {
+   "x0": [
+    175,
+    181
+   ],
+   "x-45": [
+    169,
+    181
+   ],
+   "x+35": [
+    158,
+    184
+   ],
+   "estimate": 178
+  },
+  "note": "Contact compresses (slope 0.3-0.5) like a rubber pad. Unprobed: front, back and right extents (right side has the holder stand)."
+ },
+ "table": {
+  "onsets_mm": {
+   "V x+0 y195": [
+    8.67,
+    182.01,
+    -4.76
+   ],
+   "V x+0 y220": [
+    7.75,
+    208.36,
+    -6.13
+   ],
+   "V x+0 y245": [
+    8.73,
+    232.59,
+    -6.07
+   ],
+   "V x+0 y270": [
+    8.22,
+    257.57,
+    -6.07
+   ],
+   "V x+0 y295": [
+    9.79,
+    282.47,
+    -7.89
+   ],
+   "V x-45 y145": [
+    -36.91,
+    133.69,
+    -2.24
+   ],
+   "V x-45 y220": [
+    -36.54,
+    207.49,
+    -6.02
+   ],
+   "V x-45 y295": [
+    -37.25,
+    308.57,
+    -6.71
+   ]
+  },
+  "note": "Model-frame table reads -4.6 to -7.9 mm and drops with reach."
+ },
+ "kinematic_observation": "The measured pad-to-table step is about 4 mm in model frame (the physical pad is 2 mm), and table readings fall by about 2.4 mm per 100 mm of reach (about 1.4\u00b0). This suggests a J2/J3 reference pitch error. It is recorded as evidence only; calibration was not changed.",
+ "base_edges": "Not probed. The convex base_link collision hull blocks the 74 mm changer flange near the plate edge, and leaning the changer either cannot be reached or folds link2 into link5.",
+ "holder": {
+  "decision": "Registration updated to docs/hardware/wingman-holder-registration-2026-12-03.json (height +1.47 mm, tilt -0.86\u00b0 about holder y, slot centre +0.16 mm). Yaw and along-slot position unchanged.",
+  "top_surface": "9 slow load/unload presses; real top 0.25-2.4 mm above the old model (mean 1.4 mm). After correction the residual is 0.43 mm rms (max 0.61).",
+  "slot_walls": "Loading-branch side presses from inside the slot at the plate height: left wall -1.17 \u00b1 0.08 mm (three repeats at y50), right wall -1.26 to -1.53 mm (farther than CAD each side). Slot centre +0.16 mm. The slot end is 4.4-5.1 mm deeper than CAD.",
+  "rejected_methods": "Vertical drop tests beside edges repeatedly stopped 2.4-3.4 mm below the top regardless of offset (likely the unmodeled stand or edge rounding), and lateral deflection biased their positions. They were not used for the registration.",
+  "unresolved": "Slot width and depth differ from the supplier CAD; the holder shape is still CAD. Absolute accuracy is limited by FK error (about \u00b11 mm locally)."
+ },
+ "scene_obstacles": [
+  {
+   "name": "Base pad (probed 2026-12-03)",
+   "center": [
+    -0.015,
+    0.03899999999999999,
+    -0.0033
+   ],
+   "size": [
+    0.17,
+    0.278,
+    0.005
+   ],
+   "enabled": true
+  },
+  {
+   "name": "Table (probed 2026-12-03)",
+   "center": [
+    0.05,
+    0.0,
+    -0.014499999999999999
+   ],
+   "size": [
+    0.7,
+    0.8,
+    0.02
+   ],
+   "enabled": true
+  }
+ ],
+ "scene_check": "With these boxes, tool-change-cycle-update-poses-2026-12-02, undocking-demo-v6-seated-2026-12-01 and square-yz-180mm-2026-12-02 still plan.",
+ "table_survey": {
+  "method": "36 slow loading/unloading presses (about 1 mm/s) in front of (x 180-370 mm) and left of (y 210-330 mm) the robot. Contact is the zero-force intersection of each branch; branches agree within 0.2-0.6 mm at most sites.",
+  "sites": {
+   "T x+180 y-70": {
+    "point_mm": [
+     169.993,
+     -59.362,
+     -2.442
+    ],
+    "hysteresis_mm": -0.163,
+    "used": true
+   },
+   "T x+180 y+0": {
+    "point_mm": [
+     170.244,
+     -10.746,
+     -2.426
+    ],
+    "hysteresis_mm": -0.353,
+    "used": true
+   },
+   "T x+180 y+70": {
+    "point_mm": [
+     170.775,
+     58.697,
+     -3.305
+    ],
+    "hysteresis_mm": -0.205,
+    "used": true
+   },
+   "T x+180 y+140": {
+    "point_mm": [
+     171.164,
+     127.477,
+     -4.039
+    ],
+    "hysteresis_mm": 0.017,
+    "used": true
+   },
+   "T x+230 y-70": {
+    "point_mm": [
+     221.192,
+     -59.058,
+     -3.471
+    ],
+    "hysteresis_mm": -0.141,
+    "used": true
+   },
+   "T x+230 y+0": {
+    "point_mm": [
+     220.605,
+     -11.206,
+     -3.427
+    ],
+    "hysteresis_mm": -0.54,
+    "used": true
+   },
+   "T x+230 y+70": {
+    "point_mm": [
+     221.048,
+     58.185,
+     -4.145
+    ],
+    "hysteresis_mm": -0.304,
+    "used": true
+   },
+   "T x+230 y+140": {
+    "point_mm": [
+     232.226,
+     127.322,
+     -4.155
+    ],
+    "hysteresis_mm": -0.363,
+    "used": true
+   },
+   "T x+280 y-70": {
+    "point_mm": [
+     270.177,
+     -58.865,
+     -6.34
+    ],
+    "hysteresis_mm": 0.002,
+    "used": true
+   },
+   "T x+280 y+0": {
+    "point_mm": [
+     280.792,
+     -10.132,
+     -6.288
+    ],
+    "hysteresis_mm": -0.189,
+    "used": true
+   },
+   "T x+280 y+70": {
+    "point_mm": [
+     270.028,
+     57.564,
+     -7.11
+    ],
+    "hysteresis_mm": -0.079,
+    "used": true
+   },
+   "T x+280 y+140": {
+    "point_mm": [
+     271.24,
+     127.449,
+     -7.587
+    ],
+    "hysteresis_mm": 0.857,
+    "used": true
+   },
+   "T x+330 y-70": {
+    "point_mm": [
+     329.439,
+     -82.198,
+     -6.372
+    ],
+    "hysteresis_mm": 1.737,
+    "used": false
+   },
+   "T x+330 y+0": {
+    "point_mm": [
+     341.459,
+     -12.476,
+     -6.648
+    ],
+    "hysteresis_mm": -0.306,
+    "used": true
+   },
+   "T x+330 y+70": {
+    "point_mm": [
+     321.558,
+     57.362,
+     -6.229
+    ],
+    "hysteresis_mm": 2.585,
+    "used": false
+   },
+   "T x+330 y+140": {
+    "point_mm": [
+     331.452,
+     138.428,
+     -6.775
+    ],
+    "hysteresis_mm": 2.887,
+    "used": false
+   },
+   "T x+370 y-70": {
+    "point_mm": [
+     380.753,
+     -79.461,
+     -7.648
+    ],
+    "hysteresis_mm": 0.142,
+    "used": true
+   },
+   "T x+370 y+0": {
+    "point_mm": [
+     381.094,
+     -11.846,
+     -8.302
+    ],
+    "hysteresis_mm": 0.06,
+    "used": true
+   },
+   "T x+370 y+70": {
+    "point_mm": [
+     381.278,
+     78.565,
+     -7.7
+    ],
+    "hysteresis_mm": 0.706,
+    "used": true
+   },
+   "T x+370 y+140": {
+    "point_mm": [
+     381.451,
+     140.215,
+     -7.774
+    ],
+    "hysteresis_mm": 3.597,
+    "used": false
+   },
+   "T x-120 y+210": {
+    "point_mm": [
+     -110.143,
+     198.71,
+     -9.563
+    ],
+    "hysteresis_mm": -0.25,
+    "used": true
+   },
+   "T x-60 y+210": {
+    "point_mm": [
+     -52.073,
+     198.67,
+     -4.938
+    ],
+    "hysteresis_mm": -0.356,
+    "used": true
+   },
+   "T x+0 y+210": {
+    "point_mm": [
+     7.719,
+     197.838,
+     -5.377
+    ],
+    "hysteresis_mm": -0.514,
+    "used": true
+   },
+   "T x+60 y+210": {
+    "point_mm": [
+     52.16,
+     198.824,
+     -5.511
+    ],
+    "hysteresis_mm": -0.268,
+    "used": true
+   },
+   "T x+120 y+210": {
+    "point_mm": [
+     111.434,
+     198.109,
+     -6.822
+    ],
+    "hysteresis_mm": 0.088,
+    "used": true
+   },
+   "T x-120 y+270": {
+    "point_mm": [
+     -127.392,
+     284.473,
+     -7.871
+    ],
+    "hysteresis_mm": 0.74,
+    "used": true
+   },
+   "T x-60 y+270": {
+    "point_mm": [
+     -59.659,
+     283.913,
+     -7.241
+    ],
+    "hysteresis_mm": -0.415,
+    "used": true
+   },
+   "T x+0 y+270": {
+    "point_mm": [
+     8.212,
+     270.649,
+     -5.846
+    ],
+    "hysteresis_mm": 3.063,
+    "used": false
+   },
+   "T x+60 y+270": {
+    "point_mm": [
+     68.141,
+     283.884,
+     -7.404
+    ],
+    "hysteresis_mm": -0.439,
+    "used": true
+   },
+   "T x+120 y+270": {
+    "point_mm": [
+     129.119,
+     284.002,
+     -8.136
+    ],
+    "hysteresis_mm": 0.127,
+    "used": true
+   },
+   "T x-120 y+330": {
+    "point_mm": [
+     -128.132,
+     343.382,
+     -15.744
+    ],
+    "hysteresis_mm": null,
+    "used": false
+   },
+   "T x-60 y+330": {
+    "point_mm": [
+     -52.265,
+     343.644,
+     -6.725
+    ],
+    "hysteresis_mm": 4.072,
+    "used": false
+   },
+   "T x+0 y+330": {
+    "point_mm": [
+     7.342,
+     343.932,
+     -6.264
+    ],
+    "hysteresis_mm": -1.06,
+    "used": false
+   },
+   "T x+60 y+330": {
+    "point_mm": [
+     69.336,
+     343.512,
+     -6.461
+    ],
+    "hysteresis_mm": 5.086,
+    "used": false
+   },
+   "T x+120 y+330": {
+    "point_mm": [
+     128.379,
+     343.474,
+     -6.372
+    ],
+    "hysteresis_mm": 5.73,
+    "used": false
+   },
+   "T x+200 y+210": {
+    "point_mm": [
+     200.639,
+     198.197,
+     -7.966
+    ],
+    "hysteresis_mm": 0.304,
+    "used": true
+   }
+  },
+  "flat_table_fit": {
+   "plane_only_rms_mm": 1.65,
+   "with_J2_offset_rms_mm": 0.91,
+   "J2_offset_deg": -1.94,
+   "J2_offset_sd_deg": 0.18,
+   "note": "Adding J3-J5 offsets does not improve the fit. Remaining site residuals of \u00b11-2.6 mm vary by row and by J1 (behind-left -2.6 mm), so absolute FK accuracy is about \u00b11-2 mm, while repeatability is about 0.3 mm. No calibration was changed: a -1.9\u00b0 J2 offset would contradict the Nov 28 Home height measurements, so it needs operator review."
+  }
+ }
+}

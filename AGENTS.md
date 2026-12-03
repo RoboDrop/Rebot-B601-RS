@@ -35,6 +35,10 @@ background services without a new explicit request.
   The ripple phase is tied to motor zero; it disables itself if `model_offset`
   changes, so refit from new slow sweeps after any re-zero. Change these only
   from new measured traces, and record the source next to the value.
+- The released folded-Home rest (J4 motor resting on J2, J4 ≈ -0.003 rad) is
+  modeled as ~0.5 mm link2/link5 overlap. On operator direction (2026-12-03)
+  only that pair has a 0.7 mm allowance (`LINK2_LINK5_REST_CONTACT_M`, evidence in
+  `docs/hardware/folded-home-rest-contact-2026-12-03.json`); all other pairs keep 0.5 mm.
 - Live collision geometry uses `hardware.geometry_pose`: readings within the
   limit noise band past a recorded stop (e.g. J3 on the folded-Home bumper) are
   the arm resting on that stop (operator request 2026-12-02). Larger overruns,

@@ -153,6 +153,17 @@ taught slot).
 - **GIL / control-loop stalls.** Mitigated (Mach waits, isolated workers, trace
   guard) but not eliminated: any heavy Python or native work in the server
   process, or host CPU saturation, can still delay the 50 Hz loop.
+- **Folded-Home rest contact.** Released at Home, the wrist settles at J4 ≈ -0.003 rad
+  with the J4 motor resting on J2; the CAD reports this as 0.504 mm link2/link5 overlap,
+  which blocked live planning. That pair alone allows 0.7 mm
+  (`docs/hardware/folded-home-rest-contact-2026-12-03.json`); a new home fit should replace it.
+- **Workcell probe (2026-12-03).** Prong presses measured the base pad (left edge at
+  y ≈ 178 mm) and the table, which are now Scene boxes, and found the model-frame
+  table dropping about 2.4 mm per 100 mm of reach (pad step reads ~4 mm for a 2 mm
+  pad). A 36-point flat-table survey fits a -1.9° J2 offset (1.65 → 0.91 mm rms) but
+  leaves ±1-2.6 mm structure, so calibration is unchanged. The holder registration
+  was updated (+1.47 mm height, -0.86° tilt, slot centre +0.16 mm;
+  `wingman-holder-registration-2026-12-03.json`). See `docs/hardware/workcell-probe-2026-12-03.json`.
 - **Model reference.** The Nov 28 home fit leaves a 2.23 mm J4/J2 gap and about
   0.74° docked-face tilt; it is not validated encoder accuracy.
 - The holder CAD registration and the v2 adapter are provisional prototypes;

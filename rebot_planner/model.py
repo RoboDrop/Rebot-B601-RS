@@ -17,6 +17,12 @@ VELOCITY = np.array([0.25] * 6 + [0.01])
 ACCELERATION = np.array([0.5] * 6 + [0.02])
 HOME = [0, 1.2, 1.6, 0, 0, 0, 0.025]
 SELF_COLLISION_TOLERANCE_M = 0.0005
+# Released at folded Home, the wrist settles at J4 = -0.0030 rad with the J4 motor
+# resting on J2; the CAD reports that physical contact as 0.504 mm link2/link5
+# overlap (0.063 mm per mrad of J4). Operator directed 2026-12-03 that this rest
+# is not a self-collision. 0.7 mm covers the rest plus ~3 mrad of settling.
+LINK2_LINK5_REST_CONTACT_M = 0.0007
+REST_CONTACT_EVIDENCE = "docs/hardware/folded-home-rest-contact-2026-12-03.json"
 TOOLS = {"gripper": {"name": "Parallel gripper", "motor_count": 7, "tcp": "gripper_end"},
          "wingman": {"name": "Wingman · adapter v2 + robot side", "motor_count": 6, "tcp": "wingman_tcp"}}
 
@@ -384,6 +390,9 @@ class RobotModel:
         for i, first in enumerate(robot_links):
             for second in robot_links[i + 1:]:
                 margins.setPairCollisionMargin(first, second, -SELF_COLLISION_TOLERANCE_M)
+        # Measured folded-Home rest: the J4 motor physically rests on J2 (see
+        # REST_CONTACT_EVIDENCE). Only this pair gets the wider allowance.
+        margins.setPairCollisionMargin("link2", "link5", -LINK2_LINK5_REST_CONTACT_M)
         self.manager.setCollisionMarginData(margins)
         self.request = ContactRequest(ContactTestType_ALL)
         self.request.calculate_distance = True

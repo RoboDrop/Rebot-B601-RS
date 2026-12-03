@@ -60,18 +60,18 @@
       "mesh": "holder.stl",
       "source": "docs/cad/triplea-wingman/stl/WM1-P-03-01_tool-holder.stl",
       "source_sha256": "409dc3241ed6797c7804846dad6400d6ed53550e77812b014f774393c228c4ec",
-      "visual_sha256": "2c14195681c7efd377dcf7975fe87a0ebbaf9aaa9d54188964d5edc71abe5bb5",
-      "collision_sha256": "04a771546b9ba74ad8e1b3f3035fda0a6ea825f0647c706f72f958b46c05424f",
+      "visual_sha256": "f71ea9b12bdfe9bb3e5f9aab8c83348b3a259c14b76d2cf6eb1a2e13507da6b1",
+      "collision_sha256": "5c40024a1c8997895c31c355750a23717c82d081c492c3e02b5bc692a24bdef5",
       "bounds_m": [
         [
-          -0.044299568165206256,
-          -0.0177232914647307,
-          -0.010859535361444768
+          -0.04401977612473383,
+          -0.01771129085359656,
+          -0.012942577036410345
         ],
         [
-          0.05162928068659349,
-          0.11203476307095775,
-          -0.004593309771472545
+          0.05192485920282573,
+          0.11204951442978699,
+          -0.00513674064814549
         ]
       ],
       "triangles": 28908,
@@ -280,8 +280,8 @@
     "mount_stack_m": 0.03,
     "tool_mount_from_tcp_m": 0.006,
     "holder_datum": "Nominal CAD registration corrected by operator prong-contact fit; latch state and full physical registration unverified.",
-    "holder_registration": "docs/hardware/wingman-holder-registration-2026-12-02.json",
-    "holder_registration_sha256": "494ab8dfd555562af1f3e496bde703bcad8af21cedad1771fe7df46f3375c9ab",
+    "holder_registration": "docs/hardware/wingman-holder-registration-2026-12-03.json",
+    "holder_registration_sha256": "2d39ab13f3e739b04a79272342b99faa9fd9e31f2e58a1b017557786e7254f03",
     "holder_source_origin_mm": [
       -8.827640533447,
       3.62055385,
@@ -325,5 +325,5 @@
     "Visual meshes retain all triangles. Collision uses a few convex pieces per part that enclose every source triangle; each may fill concavities up to collision_concavity_fill_mm deep and openings narrower than 12 mm, plus at most 0.25 mm outward vertex reduction. Harness and pipette pieces may also fill space occupied by the other rigidly carried parts. No collision pair is waived."
   ],
   "license": "../WINGMAN-LICENSE.txt",
-  "revision": "137dc1e4a8821f00a1cb37890014519c30638b060efd9fab359e960c64a62921"
+  "revision": "3f414386b3147163e3927c68ee198a7ca4f318c5cec64ce1183e3ee6c215deda"
 }

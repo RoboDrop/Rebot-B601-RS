@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "pair": ["link2", "link5"],
+  "allowance_mm": 0.7,
+  "default_self_contact_tolerance_mm": 0.5,
+  "authorization": "Operator directed on 2026-12-03 that the released folded-Home rest is not a self-collision and must not block live planning again.",
+  "evidence": {
+    "rest_q_rad": [-0.0626, -0.0091, -0.0128, -0.0030, -0.0095, -2.6714, 0.0],
+    "observations": "Released at folded Home after two supervised probing runs; both times the wrist settled at J4 = -0.0030 rad (J3 on its folded-Home stop). Live planning was refused with 'link2 / link5 (0.504 mm overlap)'. The home reference already records that the J4 motor touches J2 physically (model-home-reference-2026-11-28.json).",
+    "modeled_overlap_mm_per_mrad_J4": 0.063,
+    "modeled_overlap_at_rest_mm": 0.504
+  },
+  "scope": "Only the link2/link5 pair. Every other robot pair keeps 0.5 mm; workcell obstacles keep their 2 mm clearance. 0.7 mm admits the measured rest plus about 3 mrad of further J4 settling; deeper overlap is still a collision.",
+  "limits": "Does not correct the kinematic reference or the CAD; a new home fit with physical evidence should replace this allowance."
+}

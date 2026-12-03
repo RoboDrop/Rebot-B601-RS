@@ -1,0 +1,39 @@
+{
+ "schema": 1,
+ "date": "2026-12-03",
+ "frame": "Wingman catalogue / docked coupling frame (holder mesh frame), mm and degrees",
+ "applied_after": "Nominal CAD registration in scripts/build_wingman_assets.py (holder_source_origin_mm, side axes, z -9 mm)",
+ "rotation_xyz_deg": [
+  0.8863,
+  -0.8518,
+  -3.4083
+ ],
+ "translation_mm": [
+  2.113,
+  19.521,
+  -0.674
+ ],
+ "previous_registration": "docs/hardware/wingman-holder-registration-2026-12-02.json",
+ "previous_sha256": "494ab8dfd555562af1f3e496bde703bcad8af21cedad1771fe7df46f3375c9ab",
+ "correction_in_previous_holder_frame": {
+  "rotation_xyz_deg": [
+   0.088,
+   -0.859,
+   0.0
+  ],
+  "translation_mm": [
+   0.16,
+   0.0,
+   -1.466
+  ],
+  "one_sigma": {
+   "rx_deg": 0.19,
+   "ry_deg": 0.182,
+   "tz_mm": 0.168,
+   "tx_mm": 0.1
+  }
+ },
+ "evidence": "2026-12-03 supervised probing with the bare Wingman robot side, empty holder. Height and tilt come from 9 top-surface presses (slow loading and unloading; friction biases cancel in the mean): residual 1.57 mm rms before, 0.43 mm after. The lateral shift (+0.16 mm) is the slot centre from loading-branch contacts on both slot walls (y 40-50, repeats within 0.2 mm); a symmetric detection bias cancels in the centre. Yaw and the along-slot position are unchanged: the remaining edge data were inconsistent (stand contact under drop tests, friction in sideways presses). See docs/hardware/workcell-probe-2026-12-03.json.",
+ "unresolved_geometry": "Slot walls read 1.2-1.5 mm farther each side than CAD (possible detection bias up to about 1 mm), and the slot end 4.4-5.1 mm deeper than CAD. The holder shape is still the supplier CAD; these differences are not modeled.",
+ "limits": "Model-frame (FK of encoder angles) measurements near the dock configuration; the table survey shows absolute FK error of about \u00b11-2.6 mm across the workspace, so this registration is locally consistent with docking poses, not externally metrological."
+}

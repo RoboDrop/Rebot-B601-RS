@@ -5,7 +5,8 @@ from unittest.mock import patch
 import numpy as np
 
 from rebot_planner.model import (
-    HOME, RobotModel, SELF_COLLISION_TOLERANCE_M, active_limits, configure_limits,
+    HOME, LINK2_LINK5_REST_CONTACT_M, RobotModel, SELF_COLLISION_TOLERANCE_M, active_limits,
+    configure_limits,
 )
 from rebot_planner.planning import plan_sequence
 
@@ -93,6 +94,23 @@ class CollisionQueryTests(unittest.TestCase):
         obstacle_model = RobotModel([{"center": model.tcp(q), "size": [.1, .1, .1]}],
                                     tool="wingman")
         self.assertIn("obstacle_1", obstacle_model.collision(q))
+
+    def test_measured_folded_home_rest_contact_is_not_a_self_collision(self):
+        # Released at folded Home on 2026-12-03 the wrist settled twice at
+        # J4 = -0.0030 rad (J4 motor resting on J2): 0.504 mm modeled overlap.
+        rest = [-0.06, -0.0114, -0.01227, -0.0030, -0.0095, -2.6714, 0.0]
+        model = RobotModel(tool="wingman")
+        for j4 in (-0.0030, -0.0060):
+            with self.subTest(j4=j4):
+                q = [*rest[:3], j4, *rest[4:]]
+                self.assertIsNone(model.collision(q))
+                self.assertIsNone(model.collision_report(q))
+        # Deeper link2/link5 overlap and every other pair keep their limits.
+        deeper = [*rest[:3], -0.0075, *rest[4:]]
+        self.assertIn("link2 / link5", model.collision(deeper))
+        self.assertLessEqual(model.collision_report(deeper)["distance_m"], -LINK2_LINK5_REST_CONTACT_M)
+        self.assertGreater(LINK2_LINK5_REST_CONTACT_M, SELF_COLLISION_TOLERANCE_M)
+        self.assertLess(LINK2_LINK5_REST_CONTACT_M, 0.001)
 
     def test_disabled_obstacle_does_not_block_a_clear_pose(self):
         model = RobotModel([{"center": self.model.tcp(HOME),
