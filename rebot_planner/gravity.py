@@ -60,9 +60,26 @@ def load_profile(path, config):
 MAX_BIAS_NM = 1.5
 
 
-def gravity_bias(profile):
-    """Constant per-joint support added to model gravity (zero when not measured)."""
-    return np.asarray((profile or {}).get('measured_bias_nm', [0.] * 6), dtype=float)
+MAX_BIAS_POINTS = 64
+
+
+def gravity_bias(profile, q=None):
+    """Per-joint support added to model gravity (zero when not measured).
+
+    A constant measured_bias_nm plus, when q is given, a Gaussian-weighted
+    interpolation of measured residuals at surveyed J1-J3 poses. The prior
+    weight fades the interpolated term back to zero away from surveyed poses.
+    """
+    profile = profile or {}
+    bias = np.asarray(profile.get('measured_bias_nm', [0.] * 6), dtype=float)
+    points = profile.get('measured_bias_points')
+    if points and q is not None:
+        poses = np.asarray([p['q'] for p in points], dtype=float)
+        values = np.asarray([p['bias_nm'] for p in points], dtype=float)
+        sigma = float(profile['measured_bias_kernel_rad'])
+        weight = np.exp(-np.sum((poses - np.asarray(q, dtype=float)[:3]) ** 2, axis=1) / (2 * sigma ** 2))
+        bias = bias + weight @ values / (weight.sum() + float(profile['measured_bias_prior_weight']))
+    return bias
 
 
 def validate_profile(data):
@@ -91,6 +108,22 @@ def validate_profile(data):
             raise ValueError(f'measured_bias_nm requires six values within ±{MAX_BIAS_NM} N·m.')
         if not isinstance(data.get('measured_bias_source'), str) or not data['measured_bias_source'].strip():
             raise ValueError('measured_bias_nm requires a measured_bias_source.')
+    if 'measured_bias_points' in data:
+        points = data['measured_bias_points']
+        if not isinstance(points, list) or not 1 <= len(points) <= MAX_BIAS_POINTS:
+            raise ValueError(f'measured_bias_points requires 1-{MAX_BIAS_POINTS} surveyed poses.')
+        for point in points:
+            q = np.asarray(point.get('q') if isinstance(point, dict) else None, dtype=float)
+            bias = np.asarray(point.get('bias_nm'), dtype=float)
+            if (q.shape != (3,) or not np.isfinite(q).all() or np.any(np.abs(q) > 2 * np.pi)
+                    or bias.shape != (6,) or not np.isfinite(bias).all() or np.any(np.abs(bias) > MAX_BIAS_NM)):
+                raise ValueError(f'Each measured bias point needs J1-J3 q and six bias values within ±{MAX_BIAS_NM} N·m.')
+        for name, low, high in [('measured_bias_kernel_rad', .05, 1.5), ('measured_bias_prior_weight', .001, 10)]:
+            value = data.get(name)
+            if type(value) not in (float, int) or not np.isfinite(value) or not low <= value <= high:
+                raise ValueError(f'Invalid {name}.')
+        if not isinstance(data.get('measured_bias_points_source'), str) or not data['measured_bias_points_source'].strip():
+            raise ValueError('measured_bias_points requires a measured_bias_points_source.')
     for name, low, high in [('teaching_transition_s', .1, 3), ('arrival_tolerance_rad', .001, .015),
                             ('teaching_seconds', 1, 300)]:
         value = data.get(name)

@@ -157,7 +157,7 @@ class ToolTeachingTests(unittest.TestCase):
                 self.assertEqual({c[1] for c in commands}, set(range(6)))
                 if failure:
                     self.assertIn('model feedback missing', hw.trace.metadata['support_pause']['reason'])
-                    bias = gravity_bias(PROFILE) * np.array(hw.config['model_sign'][:6])
+                    bias = gravity_bias(PROFILE, DOCK) * np.array(hw.config['model_sign'][:6])
                     self.assertFalse(any(abs(c[-1] - bias[c[1]]) > 1e-9 for c in commands), 'Keep the last valid feedforward on failure')
                 else:
                     self.assertTrue(any(abs(c[-1]) > .1 for c in commands))
@@ -565,4 +565,4 @@ class ToolTeachingTests(unittest.TestCase):
                     self.assertTrue(commands, hw.error)
                     self.assertEqual({c[1] for c in commands}, set(range(6)))
                     last = {c[1]: c[-1] for c in commands}
-                    np.testing.assert_allclose([last[i] for i in range(6)], (expected + gravity_bias(PROFILE)) * np.array(hw.config['model_sign'][:6]), atol=1e-10)
+                    np.testing.assert_allclose([last[i] for i in range(6)], (expected + gravity_bias(PROFILE, hw.measured)) * np.array(hw.config['model_sign'][:6]), atol=1e-10)

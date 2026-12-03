@@ -120,9 +120,12 @@ Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
   teaching), clipped to ±0.4 N·m, and disabled automatically if `model_offset`
   changes. Refit from new slow sweeps after any motor re-zero.
 - **Measured gravity bias** (`config/gravity.wingman.json` `measured_bias_nm`):
-  J3 +0.74 N·m from an eight-pose, two-direction static torque survey. J2 is
-  left at 0 because its offset depends on J1 (see known issues). Bounded to
-  ±1.5 N·m and requires `measured_bias_source`.
+  J3 +0.74 N·m from an eight-pose, two-direction static torque survey, plus
+  `measured_bias_points` (2026-12-03): measured-minus-model J2/J3 torque at 22
+  surveyed poses, Gaussian-interpolated in J1–J3 (0.2 rad) and fading to zero away
+  from them. J2 is about −0.9 N·m over most of the workspace but about 0 at the
+  docking approach, so a constant J2 bias is wrong. Every value is bounded to
+  ±1.5 N·m and needs a source (`docs/hardware/gravity-survey-2026-12-03.json`).
 - **Trace guard.** Trace export is blocked while powered (see above).
 - **Dock transfers.** Playback waits at the checked dock pose for up to 5 s for
   the latch to seat, keeping stiffness, gravity support and every check active;
@@ -146,10 +149,11 @@ taught slot).
   during docking and undocking. Playback compensates by waiting at the dock and
   pulling straight out along the taught slot axis, but the mechanical fit is not
   fixed and no sensor confirms the latch.
-- **J2 sag at the docking side.** The measured J2 bias (−0.80 N·m at J1 ≈ −0.6
-  rad) made sag worse at the docking side (J1 ≈ +0.8 rad), probably from harness
-  routing, so J2 bias is zero and J2 still sags about 0.1–0.3° there. A J1-dependent
-  model needs a new survey. Neither bias has been surveyed with the pipette carried.
+- **J2 gravity error is pose-dependent.** The 2026-12-03 survey interpolates it
+  (see Measured gravity bias): held J2 error fell from about +0.3° to under 0.1°
+  across the workspace and the docking approach is unchanged. Folded Home still
+  holds about 7 mrad above the bumper (was 11): the error rises steeply in the last
+  0.1 rad of the fold and is capped at 1.5 N·m. Not surveyed with a tool carried.
 - **GIL / control-loop stalls.** Mitigated (Mach waits, isolated workers, trace
   guard) but not eliminated: any heavy Python or native work in the server
   process, or host CPU saturation, can still delay the 50 Hz loop.

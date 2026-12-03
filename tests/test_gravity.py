@@ -83,6 +83,28 @@ class GravityTests(unittest.TestCase):
             self.assertTrue(status['ready'], status['reason'])
             self.assertEqual(gravity_bias(data).tolist(), [0, -.8, .74, 0, 0, 0])
 
+    def test_surveyed_bias_points_interpolate_and_fade_to_constant(self):
+        config = {'tool': 'wingman', 'kp': [50]*7}
+        points = [{'q': [0, .8, .9], 'bias_nm': [0, -1, .2, 0, 0, 0]}, {'q': [.8, 1.4, 1.1], 'bias_nm': [0, .1, .4, 0, 0, 0]}]
+        good = {**profile(config), 'measured_bias_nm': [0, 0, .74, 0, 0, 0], 'measured_bias_source': 'survey',
+                'measured_bias_points': points, 'measured_bias_kernel_rad': .3, 'measured_bias_prior_weight': .05,
+                'measured_bias_points_source': 'two-direction survey'}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'gravity.json'
+            for bad in ({**good, 'measured_bias_points_source': ''}, {**good, 'measured_bias_kernel_rad': 0},
+                        {**good, 'measured_bias_points': [{'q': [0, 0], 'bias_nm': [0] * 6}]},
+                        {**good, 'measured_bias_points': [{'q': [0, 0, 0], 'bias_nm': [0, 2, 0, 0, 0, 0]}]}):
+                path.write_text(json.dumps(bad))
+                self.assertFalse(load_profile(path, config)[1]['ready'])
+            path.write_text(json.dumps(good))
+            data, status = load_profile(path, config)
+            self.assertTrue(status['ready'], status['reason'])
+        at_point = gravity_bias(data, [0, .8, .9, 0, 0, 0, 0])
+        self.assertAlmostEqual(at_point[1], -0.95, delta=.01)              # nearly the measured value
+        far = gravity_bias(data, [-2.5, 2.5, .2, 0, 0, 0, 0])
+        np.testing.assert_allclose(far, [0, 0, .74, 0, 0, 0], atol=1e-6)    # fades back to the constant bias
+        np.testing.assert_allclose(gravity_bias(data), [0, 0, .74, 0, 0, 0])  # no pose: constant only
+
     def test_installed_wingman_profile_validates(self):
         from rebot_planner.gravity import validate_profile
         validate_profile(json.loads((ROOT / 'config/gravity.wingman.json').read_text()))

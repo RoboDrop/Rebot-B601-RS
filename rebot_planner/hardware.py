@@ -598,8 +598,8 @@ class Hardware:
                 for i, command in enumerate(commands)]
 
     def _modeled_gravity(self, monitor, measured):
-        """Model gravity plus the optional measured constant bias from the gravity profile."""
-        return monitor.gravity_effort(measured) + gravity_bias(self.gravity_profile)
+        """Model gravity plus the measured bias (constant and surveyed-pose interpolation) from the gravity profile."""
+        return monitor.gravity_effort(measured) + gravity_bias(self.gravity_profile, measured)
 
     def _gravity_update(self, monitor, measured, dt=None):
         try:
