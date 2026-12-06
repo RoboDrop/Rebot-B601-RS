@@ -54,10 +54,17 @@ tests; see the J3 entry under Known issues.)
   J3's reported torque exceeds its MIT command (feedforward + kp·error + kd·velocity
   error) by **+0.226 ± 0.081 N·m** on average, independent of approach direction.
   It is **not a constant**: 3,884 static windows from 68 traces (11-26 to 12-06)
-  show it grows with load, mostly as a scale error. J3 ≈ +0.07 N·m + 4.7 % of
+  show it grows with load. A straight-line fit gives J3 ≈ +0.07 N·m + 4.7 % of
   commanded torque; J2 ≈ +6.8 % with no offset (both torque directions); J1 ≈ 0.
-  This was measured only for J3 at +1 to +5.5 N·m and J2 at −3 to +6 N·m. Carried-tool
-  loads and negative J3 torque are untested (`offset_map.py`). Every gravity fit so far used *reported*
+  **Load test 2026-12-06 (no added weight):** J3 was held at 50°, 70° and 92°, and J2 was
+  moved to change J3's load at each J3 angle (9 two-sided holds, `j3load.py`, `trace-j3L.json`).
+  At J3 70° the gap went +0.05 → +0.18 → +0.22 → +0.24 N·m as load rose 1.1 → 4.9 N·m.
+  At 92° it was −0.06 at ~0 load. Load explains it (RMS 0.033 N·m vs 0.09 for a constant);
+  J3's angle adds nothing. So this is the drive's torque reporting, not J3's position.
+  J2 shows the same curve, and it changes sign with the torque. Over all 63 holds, for both
+  RS06 joints, gap ≈ −0.07 + 0.32·tanh(τ/w) with w 2.2 (J3) / 3.3 (J2) N·m. It rises
+  steeply below ~3 N·m and levels off near +0.25 above 4 N·m (`shape_fit.py`, evidence
+  `docs/hardware/torque-report-shape-2026-12-06.json`). Every gravity fit so far used *reported*
   torque, but Guide and feedforward act in *commanded* torque. That mismatch
   explains the recurring J3 symptoms: Guide over-support, the parked equilibrium, the
   12-06 runaway, and the link3 fit forced to its bound.
@@ -77,15 +84,16 @@ tests; see the J3 entry under Known issues.)
     `config/gravity.wingman.json`, plus `reported_torque_offset` (J3 +0.226 N·m) in
     the hardware profile. The Live force guard subtracts that offset from reported
     torque so it compares against the model in commanded units. The constant is a
-    simplification. It over-corrects J3 by up to ~0.15 N·m at light load and
-    under-corrects at heavy load, and J2's ~7 % is not corrected at all (up to
-    ~0.4 N·m at heavy J2 poses, about 1 N at the tool against a 15 N default
-    threshold). A per-joint scale + offset correction is the better form. Evidence:
+    simplification. It is right at J3's usual working load (3.5–5 N·m) but
+    over-corrects by up to ~0.28 N·m when J3 is nearly unloaded (forearm upright).
+    J2 is not corrected at all (about ±0.25 N·m at heavy loads in either direction).
+    Either way that is about 1 N at the tool against a 15 N default threshold. The
+    better form is the tanh curve above, for J2 and J3, evaluated at commanded torque. Evidence:
     `docs/hardware/gravity-commanded-fit-2026-12-06.json`.
   - **Test B rerun with the installed profile:** at J3 14° the Guide hand-over
     moved J3 0.04° (was 1.8°); 50° and 70° stayed still; J4 moved ≤ 0.02° (was
     ≤ 0.29°). 0 overruns, 0 skipped ticks. J5 still sinks about 1° (see below).
-  - Scripts and traces are in `.runtime/analysis/j3-torque-2026-12-06/` (`j3survey.py`,
+  - Scripts and traces are in `.runtime/analysis/j3-torque-2026-12-06/` (`j3survey.py`, `j3load.py`, `shape_fit.py`,
     `j3guide.py`, `extract_cmd.py`, `fit_cmd.py`, `analyse_A.py`, traces `trace-j3A/B/B2.json`).
 - **A Live "go to" folded Home never reports completion.** Seen in both J3 Guide
   runs: the arm reaches the folded rest, but the bumper stops J3 about 1.6° short of
@@ -170,7 +178,7 @@ changes) and `config/gravity.wingman.json`.
   changes. Refit from new slow sweeps after any re-zero (`scripts/fit_torque_ripple.py`).
 - Gravity (fitted on commanded torque, 2026-12-06): link4 moment 0.046/0/0 kg·m,
   link3 0.018/−0.024/0 kg·m, J2/J3 constants +0.109/+0.225 N·m. Teaching gains kp 15 / kd 2.5.
-- J2/J3 torque reports read ~5–7 % high; the force guard currently removes a constant J3 +0.226 N·m (`reported_torque_offset`).
+- J2/J3 torque reports differ from the command by a load-dependent amount (≈ −0.07 + 0.32·tanh(τ/w), w 2–3 N·m). The force guard currently removes a constant J3 +0.226 N·m (`reported_torque_offset`).
 - RS00 drives cap kd at 5.0 and motorbridge clamps silently. The 12-01 change
   that set J4–J6 kd to 7.1/5.7/5.7 never took effect. hardware.py now rejects any
   gain outside a drive's range.

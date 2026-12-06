@@ -1,0 +1,33 @@
+{
+  "what": "RS06 reported-minus-commanded torque vs commanded torque, two-sided static holds",
+  "date": "2026-12-06",
+  "model": "gap_nm = a*tanh(tau_cmd/w) + b",
+  "holds": 63,
+  "samples_per_joint": 126,
+  "fit": {
+    "J2": {
+      "a": 0.328,
+      "w": 3.34,
+      "b": -0.07,
+      "rms": 0.07,
+      "linear_offset_scale": [
+        -0.069,
+        0.071
+      ],
+      "rms_linear": 0.077
+    },
+    "J3": {
+      "a": 0.316,
+      "w": 2.15,
+      "b": -0.076,
+      "rms": 0.072,
+      "linear_offset_scale": [
+        0.059,
+        0.038
+      ],
+      "rms_linear": 0.078
+    }
+  },
+  "load_test": "J3 fixed at 50/70/92 deg, J2 swept: at J3 70 deg gap +0.05/+0.18/+0.22/+0.24 for load 1.1/2.7/4.0/4.9; at 92 deg gap -0.06 at load -0.13. Angle terms add nothing (RMS 0.033 load-only vs 0.030 with angle bins).",
+  "scripts": ".runtime/analysis/j3-torque-2026-12-06/ (j3load.py, extract_cmd.py, load_test.py, shape_fit.py)"
+}
