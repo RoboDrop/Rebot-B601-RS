@@ -27,7 +27,7 @@ confirmed, and the server never enables torque on startup.
 | 200 Hz command rate | 0 skipped ticks, 0 overruns, lateness ≤ 0.43 ms; J2 tracking RMS −15 % vs 50 Hz | `.runtime/analysis/metal-inspired-2026-12-06/` |
 | Flow-through blending of Go-to-pose moves (opt-in) | Passes through poses at commanded speed; stopped time 3.96 → 1.46 s on Home → P1–P4 | same |
 | Drive torque-ripple feedforward (J1–J3) | 2026-12-06 refit: ripple left for the servo −65/−54/−21 %, 0.8–10 Hz wobble −48/−49/−11 % (J1/J2/J3) | `docs/hardware/drive-torque-ripple-2026-12-06.json` |
-| Straight Cartesian strokes | ±30 mm Y run: tool twist 1.83° → 0.49°, sideways bend 1.19 mm, Z wobble 1.46 mm (2026-12-02, before the ripple refit and 200 Hz) | `.runtime/analysis/y-straightness-2026-12-02/results.md` |
+| Straight Cartesian strokes | ±30 mm Y run, mean per stroke, 12-02 → 12-06 (200 Hz, refit ripple; before the 12-06 gravity refits): error vs plan 1.65 → 1.11 mm, sideways 1.19 → 1.03 mm, endpoint 1.09 → 0.86 mm, tool twist 0.49° → 0.37°, Z wobble 1.46 → 1.41 mm. The residual repeats every stroke (systematic): mostly J2 (0.31 mm of Z) and J4 (~0.2 mm sideways); J4 tracking RMS rose 0.11° → 0.15° | `.runtime/analysis/y-straightness-2026-12-02/results.md`, `.runtime/analysis/followups-2026-12-06/trace_y_mirrored.json` (`yrun.py`) |
 | Live tab (tape, nudges, force guard, back-off) | In use with Wingman and gravity support; no collision checking by operator decision | `tests/test_live_*.py` |
 | Live Guide / gravity teaching | J4 drift fixed (untouched J4 moved 0.04° in 10 s, was 16°). J2–J4 travel limit (45°, re-anchored at rest) stops runaway | `docs/hardware/gravity-distal-fit-2026-12-06.json`, `gravity-link3-fit-2026-12-06.json` |
 | Switch 2 Pro Controller jogging, rewind and redo | Working | operator guide |
@@ -44,8 +44,11 @@ tests; see the J3 entry under Known issues.)
    commit 6acfc8d). Compare J2 tracking with
    `.runtime/analysis/undock-2026-12-03/trace-undock.json`. At speed 10 the old
    limit barely binds, so the comparison must be at dock speed.
-2. **Y-straightness rerun** with today's control (200 Hz, refit ripple, kp 150 J1):
-   `.runtime/analysis/followups-2026-12-06/yrun.py`. Compare with the 12-02 results above.
+2. **Gravity survey with a tool carried** (needs a pickup from the holder). All
+   fits so far are bare-adapter.
+
+The Y-straightness rerun was done 2026-12-06 (table above). It predates the
+commanded-torque gravity refit, so another run is optional, not owed.
 
 ## Known issues
 
@@ -88,7 +91,8 @@ tests; see the J3 entry under Known issues.)
     over-corrects by up to ~0.28 N·m when J3 is nearly unloaded (forearm upright).
     J2 is not corrected at all (about ±0.25 N·m at heavy loads in either direction).
     Either way that is about 1 N at the tool against a 15 N default threshold. The
-    better form is the tanh curve above, for J2 and J3, evaluated at commanded torque. Evidence:
+    better form is the tanh curve above, for J2 and J3, evaluated at commanded torque.
+    Operator decision 12-06: keep the constant; the curve is not wanted. Evidence:
     `docs/hardware/gravity-commanded-fit-2026-12-06.json`.
   - **Test B rerun with the installed profile:** at J3 14° the Guide hand-over
     moved J3 0.04° (was 1.8°); 50° and 70° stayed still; J4 moved ≤ 0.02° (was
@@ -107,7 +111,7 @@ tests; see the J3 entry under Known issues.)
 - **J2 moving vs static.** Slowly moving J2 reads about −0.45 N·m against the
   static constant; untested since the 12-06 refit.
 - **Gravity never surveyed with a tool carried.** All fits use the bare adapter.
-  Pipette-loaded support is model-only.
+  Pipette-loaded support is model-only (owed check 2 above).
 - **Holder slot friction.** The tool-side connector drags in the slot during
   dock and undock (~13 N measured 12-01). Playback waits at the dock and pulls
   straight along the taught slot axis. Nothing senses the latch.
@@ -119,8 +123,9 @@ tests; see the J3 entry under Known issues.)
   threads five minutes after start and failed every request. The suspected cause
   is a request handler blocked on a lock (jog-input path) with
   `ThreadingHTTPServer` spawning one stuck thread per poll. It recovered after an
-  adapter replug, and the root cause has not been found. If `/api/status` stops answering,
-  support the arm before anything else.
+  adapter replug, and the root cause has not been found. The operator deprioritised
+  the investigation on 12-06. If `/api/status` stops answering, support the arm
+  before anything else.
 - **Workcell and model calibration.** The Nov 28 home fit leaves a 2.23 mm J4/J2
   gap and ~0.74° docked-face tilt. Probing (12-03) found the model-frame table
   dropping ~2.4 mm per 100 mm of reach; a −1.9° J2 offset only halves it, so
@@ -144,13 +149,22 @@ tests; see the J3 entry under Known issues.)
 
 - **No Z lift on the dock slide.** Raising the path +1 mm jammed the tool and
   faulted J4 (12-01). The press-down helps the tool slide out.
-- **No drive-cogging cancellation in Guide** until the J3 offset is explained
-  (runaway incident 12-06, reverted in f7aab6f). Any Guide feedforward change
-  must first be tried with a travel limit or a hand on the arm.
+- **No drive-cogging cancellation in Guide.** It ran J3 away (12-06, reverted in
+  f7aab6f). The J3 jump it targeted is gone since the commanded-torque gravity
+  refit, so it is no longer needed. Any Guide feedforward change must first be
+  tried with a travel limit or a hand on the arm.
+- **No ripple cancellation at the measured angle**, moving or in Guide: it acts as
+  a delayed position-dependent spring and exposed the J3 runaway.
 - **Soft free-space wrist stays off.** Measured worse: J4 tracking 0.31° → 0.76°,
   tool error 1.2 → 2.1 mm.
 - **400 Hz is evaluation-only.** Only 368 Hz is delivered (six blocking USB sends
   take ~1.9 ms of a ~2.3 ms tick); no tracking gain over 200 Hz.
+- **No C++/non-blocking CAN driver rewrite.** The drives close kp/kd internally;
+  host feedback is already ~1 ms old at 200 Hz and jitter is unchanged at 400 Hz.
+- **No J2/J3 kp 150 → 175 trial**; the ripple refit, friction FF and 200 Hz cover
+  the lag it targeted. No holding-only integral term (hunting risk; no peer uses one).
+- **No absolute torque calibration** (known weight): gravity and feedforward are
+  fitted in commanded torque, so nothing depends on the drives' true torque scale.
 - **Base tilt rejected** by the gravity fit; the pose-interpolated J2/J3 bias
   table (12-03) was replaced by physical link moments (12-06).
 - **Live sessions skip collision checking** (operator decision 12-03); the force
@@ -188,15 +202,14 @@ changes) and `config/gravity.wingman.json`.
 - `main` is the only maintained branch. The 2026-12-01 cleanup branch was merged
   into it on 2026-12-06, and history was rewritten to strip committed archives
   and duplicate CAD.
-- `demo/motion-studio-web` (local only) has two unmerged commits: a browser-only
-  showcase build for RoboDrop.
 - `image-angle-correction` (remote, pvjthomas) holds the offline joint-photo
   analysis work. It was never merged.
 - Outside the repo, `~/Code/Rebot-B601-RS-archive/` holds:
   - the 11-26..29 session-archive tarballs;
   - superseded CAD (pipette-imprint reconciliation, harness v3 at 0.45 mm);
   - superseded project exports;
-  - `pre-rewrite-2026-12-06.bundle`, a full copy of the repository before the history rewrite.
+  - `pre-rewrite-2026-12-06.bundle`, a full copy of the repository before the history rewrite;
+  - `demo-motion-studio-web-2026-12-06.bundle`, the deleted browser-only showcase branch.
 - `.runtime/` (ignored) holds traces, analysis scripts and receipts referenced above.
 
 ## Where the documentation is
