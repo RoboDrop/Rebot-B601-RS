@@ -650,6 +650,13 @@ class HardwareTests(unittest.TestCase):
         measured["torque_ripple"]["joints"][0]["signed_nm"] = [0., -0.4]
         target = np.zeros(7); target[0] = np.pi / 2 / 126
         self.assertAlmostEqual(ripple_feedforward(torque_ripple_spec(measured), target, np.full(7, .3))[0], -0.6)
+        # Guide cancellation is opt-in and must be a boolean.
+        self.assertFalse(spec['guide'])
+        opted = json.loads(json.dumps(config)); opted["torque_ripple"]["cancel_in_guide"] = True
+        self.assertTrue(torque_ripple_spec(opted)['guide'])
+        opted["torque_ripple"]["cancel_in_guide"] = "yes"
+        with self.assertRaisesRegex(ValueError, "cancel_in_guide"):
+            torque_ripple_spec(opted)
 
     def test_geometry_pose_projects_only_noise_band_overruns(self):
         from rebot_planner.model import PROFILE
