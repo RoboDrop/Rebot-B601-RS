@@ -1040,6 +1040,8 @@ function App() {
               if (liveController.connected) liveController.disconnect("Controller handed to the Controller jog dialog.");
               setShowJog(true);
             }}>Controller jog</button>
+          <button title="How the arm's motors work: recorded runs replayed with torques (opens a new tab)"
+            onClick={() => window.open("/explain.html", "_blank", "noopener")}>Explain</button>
           <button title="Undo (⌘Z / Ctrl+Z)" disabled={locked || !history.current.canUndo} onClick={() => restoreHistory("undo")} aria-label="Undo">↶</button>
           <button title="Redo (⇧⌘Z / Ctrl+Shift+Z)" disabled={locked || !history.current.canRedo} onClick={() => restoreHistory("redo")} aria-label="Redo">↷</button>
           <ConnectionControls {...{ hardware, setHardware, locked, online, task, message, replacePose }} />

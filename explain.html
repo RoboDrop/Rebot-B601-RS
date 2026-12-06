@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rebot · How the arm's motors work</title>
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <div>
+          <h1>How the arm's motors work</h1>
+          <p>Real recordings from the arm, replayed. Pick a run, press play, and watch what each motor was <b class="told">told</b> to do and what it <b class="says">says</b> it did.</p>
+        </div>
+        <a href="/" class="back">← Back to Motion Studio</a>
+      </header>
+      <main>
+        <section class="stage">
+          <div id="view"></div>
+          <div id="mode" class="mode"></div>
+          <div class="legend">
+            <span><i class="sw told"></i>Told (commanded torque)</span>
+            <span><i class="sw says"></i>Says (reported torque)</span>
+            <span>Arc length = how hard the joint twists. Direction = which way.</span>
+          </div>
+        </section>
+        <aside>
+          <h2>1 · Pick a recording</h2>
+          <div id="runs" class="runs"></div>
+          <h2>2 · Each motor right now</h2>
+          <p class="hint">Bars show torque (twisting force). The top bar is what the motor was <b class="told">told</b>, built from three parts: <span class="chip grav">gravity push</span><span class="chip spring">spring</span><span class="chip damp">damper</span>. The thin bar under it is what the motor <b class="says">says</b> it produced. Click a joint to follow it in the graph.</p>
+          <div id="joints" class="joints"></div>
+        </aside>
+      </main>
+      <section class="timeline">
+        <div class="controls">
+          <button id="play">▶ Play</button>
+          <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option><option value="0.25">¼×</option></select>
+          <span id="clock"></span>
+          <span class="tl-legend"><i class="ln told"></i>told <i class="ln says"></i>says <i class="ln grav"></i>gravity push <i class="ln angle"></i>joint angle (right scale)</span>
+        </div>
+        <canvas id="chart"></canvas>
+      </section>
+      <section class="findings">
+        <h2>What's actually wrong, in plain words</h2>
+        <div id="findings" class="cards"></div>
+        <details>
+          <summary>Words used on this page</summary>
+          <dl>
+            <dt>Torque</dt><dd>Twisting force at a joint, in newton-metres (N·m). 1 N·m is about a 1 kg weight hanging 10 cm from the joint.</dd>
+            <dt>Told / commanded</dt><dd>The torque the computer asks the motor for, about 200 times a second. It is the sum of three parts below.</dd>
+            <dt>Gravity push</dt><dd>The torque the computer predicts is needed to hold the arm's weight at this pose. It comes from a weight model of each link. If the model is off, something else has to make up the difference.</dd>
+            <dt>Spring</dt><dd>Stiffness × (target angle − actual angle). In a stiff hold the stiffness is 150, so being off by a tenth of a degree already adds about 0.26 N·m. The spring is what quietly corrects a wrong gravity push.</dd>
+            <dt>Damper</dt><dd>Resists speed, like a shock absorber. Near zero when the arm is still.</dd>
+            <dt>Says / reported</dt><dd>The torque the motor reports back from its own current measurement.</dd>
+            <dt>Stiff modes</dt><dd>Moving or holding with a strong spring. The arm goes where it is told even if the gravity push is a bit wrong.</dd>
+            <dt>Gravity mode</dt><dd>Hand-guiding. The spring is weak (15) and its target follows the arm, so it holds nothing. Only the gravity push keeps the arm up, so any error in it shows up as drift.</dd>
+            <dt>Cogging (magnetic notches)</dt><dd>The motor has 126 tiny notches per turn of the joint that it naturally settles into. They resist small pushes (up to about 0.3 N·m on J3) and can hide a slightly wrong gravity push.</dd>
+          </dl>
+        </details>
+      </section>
+    </div>
+    <script type="module" src="/web/explain/main.js"></script>
+  </body>
+</html>
