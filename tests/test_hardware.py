@@ -248,6 +248,16 @@ class HardwareTests(unittest.TestCase):
         hw.stop()
         hw.worker.join(1)
 
+    def test_profile_gains_must_fit_each_drive_mit_range(self):
+        # motorbridge silently clamps RS00 (J4-J7) kd to 5; a profile above it would not run as written.
+        kd = list(self.config['kd'])
+        for joint, value in ((4, 7.1), (7, 5.01)):
+            self.config['kd'] = kd[:joint - 1] + [value] + kd[joint:]
+            with self.assertRaisesRegex(ValueError, f"J{joint} .*RS-00 MIT range"):
+                self.make()
+        self.config['kd'] = [10, 10, 10] + kd[3:]  # RS06 (J1-J3) allows kd up to 100
+        self.make()
+
     def test_soft_wrist_gains_can_only_soften_and_are_required_by_soft_plans(self):
         for bad in ({'kp': [20, 20, 200], 'kd': [2, 2, 2], 'source': 'x'},
                     {'kp': [20, 20, 20], 'kd': [2, 2, 9], 'source': 'x'},

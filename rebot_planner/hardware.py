@@ -156,6 +156,24 @@ def ripple_feedforward(spec, target, velocity, *, unsigned_at_rest=False):
     return np.clip(effort, -RIPPLE_LIMIT_NM, RIPPLE_LIMIT_NM)
 
 
+# RobStride drive per joint (J1-J3 RS06, J4-J6 and the J7 gripper RS00) and the MIT
+# kp/kd range motorbridge encodes for it. motorbridge clamps out-of-range gains silently
+# (robstride/src/motor.rs), so a profile above these limits would not run as written.
+def motor_model(joint):
+    return "rs-06" if joint <= 3 else "rs-00"
+
+
+MIT_GAIN_MAX = {"rs-06": (5000.0, 100.0), "rs-00": (500.0, 5.0)}
+
+
+def check_mit_gains(kp, kd):
+    for i, (p, d) in enumerate(zip(kp, kd), start=1):
+        kp_max, kd_max = MIT_GAIN_MAX[motor_model(i)]
+        if p > kp_max or d > kd_max:
+            raise ValueError(f"J{i} kp {p}/kd {d} exceed the {motor_model(i).upper()} MIT range "
+                             f"(kp <= {kp_max:g}, kd <= {kd_max:g}); the drive would clamp them")
+
+
 def free_space_wrist_gains(config):
     """The profile's optional softer J4-J6 gains for free-space moves, or None.
 
@@ -602,6 +620,7 @@ class Hardware:
                 bounded(x, 0, 200, "KP")
             for x in c["kd"]:
                 bounded(x, 0, 10, "KD")
+            check_mit_gains(c["kp"], c["kd"])
             bounded(c.get("gripper_m_per_rad"), 0.0001, 0.05, "Gripper meters/radian")
             bounded(self.control_hz, 20, max(CONTROL_RATES_HZ), "Control frequency")
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
@@ -1074,7 +1093,7 @@ class Hardware:
                     self.controller = Controller(self.config["channel"])
                 self.motors = [
                     self.controller.add_robstride_motor(
-                        i, self.config["host_id"], "rs-06" if i <= 3 else "rs-00"
+                        i, self.config["host_id"], motor_model(i)
                     )
                     for i in range(1, self.motor_count + 1)
                 ]
@@ -1162,7 +1181,7 @@ class Hardware:
                         values[name] = {"address": hex(address), "value": value}
                     except Exception as exc:
                         values[name] = {"address": hex(address), "unavailable": str(exc)}
-                motors.append({"joint": i + 1, "model": "rs-06" if i < 3 else "rs-00", "parameters": values})
+                motors.append({"joint": i + 1, "model": motor_model(i + 1), "parameters": values})
             self._feedback(check_limits=False)
             return {"read_only": True, "motors": motors, "status": self.status(),
                     "firmware_version": None,

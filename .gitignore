@@ -9,7 +9,6 @@ __pycache__/
 *.pyo
 .DS_Store
 .runtime/
-config/hardware.local.json
 
 # Local analysis and duplicate CAD export bundles.
 /docs/cad/triplea-wingman 2/
