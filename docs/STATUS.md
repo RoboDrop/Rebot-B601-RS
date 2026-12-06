@@ -35,31 +35,49 @@ confirmed, and the server never enables torque on startup.
 
 ## Unverified: hardware checks owed
 
-These changes are live, but no arm run has measured them yet. Do them together in
-one supervised session **before any further tuning**, so that a regression can be
-traced to one change:
+These changes are live, but no arm run has measured them yet. Do them in a
+supervised session **before further tuning**, so that a regression can be traced
+to one change. (The untouched Guide retest was done 2026-12-06 as part of the J3
+tests; see the J3 entry under Known issues.)
 
-1. **Untouched Guide retest** with the 2026-12-06 gravity profile (link3 moment,
-   J2/J3 −0.088/+0.539 N·m) and the J2–J4 travel limit. Script:
-   `.runtime/analysis/followups-2026-12-06/live_drift.py`.
-2. **Dock run at speed ~20** for the J2/J3 gravity slew change (2 → 6 N·m/s,
+1. **Dock run at speed ~20** for the J2/J3 gravity slew change (2 → 6 N·m/s,
    commit 6acfc8d). Compare J2 tracking with
    `.runtime/analysis/undock-2026-12-03/trace-undock.json`. At speed 10 the old
    limit barely binds, so the comparison must be at dock speed.
-3. **Y-straightness rerun** with today's control (200 Hz, refit ripple, kp 150 J1):
+2. **Y-straightness rerun** with today's control (200 Hz, refit ripple, kp 150 J1):
    `.runtime/analysis/followups-2026-12-06/yrun.py`. Compare with the 12-02 results above.
 
 ## Known issues
 
-- **J3 torque offset (~0.25–0.3 N·m), the main open investigation.** The same
-  offset has shown up five ways: J3 sag in the Y-stroke wobble (12-02), the J3
-  gravity constant that keeps being refit, where J3 comes to rest in Guide, the
-  2026-12-06 Guide runaway (J3 rose 14° → 109° untouched once drive cogging
-  cancellation removed the cogging valleys that were holding it), and the link3
-  gravity fit sitting at its 0.05 kg·m bound. Two-sided holds say the
-  feedforward is right within ±0.2 N·m, so torque the drive *reports* and torque
-  it *delivers* probably differ by about 0.3 N·m on J3. Investigate this
-  directly; don't refit around it again.
+- **J3 reports more torque than it is commanded; gravity is fitted in the wrong
+  units (found 2026-12-06).** Across 54 two-sided static holds on four survey days,
+  J3's reported torque exceeds its MIT command (feedforward + kp·error + kd·velocity
+  error) by **+0.226 ± 0.081 N·m**, independent of approach direction and nearly of
+  load; J2 shows no offset (−0.06 ± 0.18). Every gravity fit so far used *reported*
+  torque, but Guide and feedforward act in *commanded* torque. That mismatch
+  explains the recurring J3 symptoms: Guide over-support, the parked equilibrium, the
+  12-06 runaway, and the link3 fit forced to its bound.
+  - Fitted on commanded torque (holds + runaway), the profile is consistent:
+    link3 [0.018, −0.024], link4 [0.046, 0], J2/J3 +0.109/+0.225. link3 sits at
+    59 % of its bound, and the runaway mismatch is −0.01 N·m.
+    Candidate file: `.runtime/analysis/j3-torque-2026-12-06/gravity.wingman.cmd-candidate.json`.
+  - **Test A** (six new two-sided holds, not used in either fit): the live profile
+    over-supports J3 by +0.15 N·m mean (RMS 0.18); the candidate gives +0.05
+    (RMS 0.11). J2 is equal (RMS 0.12 for both).
+  - **Test B** (untouched Guide, live profile; also the owed Guide retest): no
+    runaway, no travel-limit stop. J3 jumped +1.8° in the first 0.5 s at J3 14°,
+    then held. At 50° and 70° it did not move. This matches the live profile's
+    predicted over-support (+0.19, +0.06, +0.02 N·m). J4 moved ≤ 0.22° and J5 sank
+    about 1° every time.
+  - **Not yet adopted.** Installing the candidate is a gravity-profile change that
+    needs operator approval. The force guard compares *reported* torque against
+    the model, so it then needs the +0.23 J3 report offset subtracted (a small
+    code change). Then repeat Test B with the candidate.
+  - Scripts and traces are in `.runtime/analysis/j3-torque-2026-12-06/` (`j3survey.py`,
+    `j3guide.py`, `extract_cmd.py`, `fit_cmd.py`, `analyse_A.py`). `j3guide.py`'s
+    final Home step timed out (its settle check never passes on the Home bumper)
+    and left the arm in a powered hold at Home. It was released by hand; fix that
+    before reuse.
 - **J5 gravity residual** ±0.3 N·m, unexplained and asymmetric (J4 −43° vs +43°,
   J5 ±46°), so no centre-of-mass term can fit it. J4/J5 drive ripple has never
   been swept (sweeps cover J1–J3 only); that is the likely next test.
