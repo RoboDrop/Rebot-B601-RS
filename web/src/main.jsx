@@ -521,6 +521,7 @@ function App() {
         speed: doc.speed,
         ramp: doc.ramp,
         blend: Boolean(doc.blend),
+        soft_wrist: Boolean(doc.soft_wrist),
         obstacles: doc.obstacles,
       });
       if (current !== revision.current) return;

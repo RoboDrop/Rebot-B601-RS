@@ -776,6 +776,25 @@ def expand_sequence(steps):
 
 
 BLEND_CHECK_SAMPLES = 256  # per blended piece: monotonicity and limit verification
+# Soft free-space wrist (plan_sequence ``soft_wrist``): J4-J6 gains blend from the
+# commissioned (stiff) values to the profile's free_space_wrist values over this time
+# after a run of Go-to-pose moves starts, and back to stiff over the same time before
+# it ends, so every other step (Cartesian, force, transfer, gripper, wait) and every
+# hold starts and stays stiff.
+SOFT_WRIST_RAMP_S = 0.3
+
+
+def soft_wrist_weight(plan, seconds):
+    """0 (stiff) .. 1 (fully soft) for J4-J6 at plan time ``seconds``."""
+    soft = plan.get("soft_wrist")
+    if not soft:
+        return 0.
+    intervals, ramp = soft["intervals"], soft["ramp_s"]
+    i = bisect_left(intervals, seconds, key=lambda interval: interval[1])
+    if i >= len(intervals):
+        return 0.
+    start, end = intervals[i]
+    return float(min(1., max(0., min(seconds - start, end - seconds) / ramp)))
 
 
 def blend_joint_moves(pieces, frames, segments, candidates, *, obstacles, offset, collision_pool,
@@ -874,6 +893,10 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     blend = payload.get("blend", False)
     if not isinstance(blend, bool):
         raise ValueError("Blend must be true or false")
+    soft_wrist = payload.get("soft_wrist", False)
+    if not isinstance(soft_wrist, bool):
+        raise ValueError("Soft wrist must be true or false")
+    free_space = []  # (start, end) of Go-to-pose arm edges: the soft-wrist candidates
     blend_candidates = {}  # piece index -> (model, limits, step index); see blend_joint_moves
     limits = motion_limits(speed, ramp)
     plan_limits = list(limits)
@@ -1101,10 +1124,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                         "Sequence exceeds the five-minute limit; split it into smaller sequences"
                     )
                 piece.update(start=clock, end=clock + duration)
-                if (blend and kind == "move" and "limiting" in piece
+                if (kind == "move" and "limiting" in piece
                         and piece["q0"][6] == piece["q1"][6] and piece["q0"] != piece["q1"]):
                     # Arm-only joint edge of a Go-to-pose step (finger moves keep their stop).
-                    blend_candidates[len(pieces)] = (model, step_limits, index)
+                    if blend:
+                        blend_candidates[len(pieces)] = (model, step_limits, index)
+                    free_space.append((piece["start"], piece["end"]))
                 pieces.append(piece)
                 if kind == "force_xyz":
                     try:
@@ -1286,6 +1311,17 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         force_moves[candidate["index"]] = move
         if "segment" in candidate:
             candidate["segment"]["press"] = "auto"
+    if soft_wrist:
+        intervals = []
+        for start, end in free_space:
+            if intervals and abs(intervals[-1][1] - start) <= 1e-9:
+                intervals[-1][1] = end
+            else:
+                intervals.append([start, end])
+        plan["soft_wrist"] = {
+            "intervals": intervals, "ramp_s": SOFT_WRIST_RAMP_S,
+            "note": "J4-J6 use the hardware profile's free_space_wrist gains inside these Go-to-pose runs, "
+                    f"blended over {SOFT_WRIST_RAMP_S:g} s at each end; every other step and every hold is stiff."}
     if blend:
         plan["blending"] = {
             "passes_through": len(blended), "times": blended,

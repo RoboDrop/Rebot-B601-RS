@@ -30,7 +30,8 @@ from .control_timing import ControlTiming
 from .command_limits import motor_position_window
 from .model import LOWER, ROOT, UPPER, PROFILE, bounded, vector, validate_limits, tool_name, TOOLS
 from .motion import MAX_VELOCITY
-from .planning import ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state
+from .planning import (ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state,
+                       soft_wrist_weight)
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
@@ -149,6 +150,28 @@ def ripple_feedforward(spec, target, velocity, *, unsigned_at_rest=False):
         direction = np.tanh(velocity[j] / MOVING_FRICTION_VELOCITY_RAD_S)
         effort[j] = (1. if unsigned_at_rest else abs(direction)) * (unsigned @ basis) + direction * (signed @ basis)
     return np.clip(effort, -RIPPLE_LIMIT_NM, RIPPLE_LIMIT_NM)
+
+
+def free_space_wrist_gains(config):
+    """The profile's optional softer J4-J6 gains for free-space moves, or None.
+
+    ``free_space_wrist``: {"kp": [3], "kd": [3], "source": str}. Each value must be
+    positive and no stiffer than the commissioned kp/kd of that joint: the option
+    can only soften the wrist, never stiffen it.
+    """
+    spec = (config or {}).get('free_space_wrist')
+    if spec is None:
+        return None
+    if not isinstance(spec, dict) or set(spec) != {'kp', 'kd', 'source'}:
+        raise ValueError('free_space_wrist needs kp, kd (three values each, J4-J6) and source')
+    kp, kd = (np.asarray(spec[key], dtype=float) for key in ('kp', 'kd'))
+    stiff_kp, stiff_kd = (np.asarray(config[key][3:6], dtype=float) for key in ('kp', 'kd'))
+    if (kp.shape != (3,) or kd.shape != (3,) or not np.isfinite([kp, kd]).all()
+            or np.any(kp <= 0) or np.any(kd <= 0) or np.any(kp > stiff_kp) or np.any(kd > stiff_kd)):
+        raise ValueError('free_space_wrist kp/kd must be positive and no stiffer than the J4-J6 profile gains')
+    if not isinstance(spec['source'], str) or not spec['source'].strip():
+        raise ValueError('free_space_wrist needs a source')
+    return kp, kd
 
 
 def geometry_pose(measured, joint_limits):
@@ -579,6 +602,7 @@ class Hardware:
             bounded(self.control_hz, 20, max(CONTROL_RATES_HZ), "Control frequency")
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
             bounded(c.get("max_temperature_c"), 20, 80, "Temperature cutoff")
+            free_space_wrist_gains(c)
 
     @property
     def motor_count(self):
@@ -1783,6 +1807,9 @@ class Hardware:
                     raise ValueError("Run deadline must be between 1 and 1800 seconds")
             if plan.get("simulation_only"):
                 raise ValueError("Simulation-only plans cannot execute on physical hardware")
+            if plan.get('soft_wrist') and free_space_wrist_gains(self.config) is None:
+                raise ValueError('This plan softens the wrist in free space, but the hardware profile has no '
+                                 'free_space_wrist gains. Replan with a stiff wrist or add them to the profile.')
             if plan.get('live') and self.control_hz > LIVE_MAX_CONTROL_HZ:
                 raise ValueError(f'Live sessions run at up to {LIVE_MAX_CONTROL_HZ} Hz (the force guard runs at its '
                                  'measured 50 Hz cadence). Choose 50, 100 or 200 Hz before starting a live session.')
@@ -1880,7 +1907,7 @@ class Hardware:
             self.trace.metadata["hardware"] = {
                 key: self.config.get(key) for key in
                 ("tool", "profile_name", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
-                 "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c")
+                 "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c", "free_space_wrist")
             }
             self.phase = "preparing"
             self.support_enabled = bool(self.gravity_status['ready'])
@@ -2288,6 +2315,11 @@ class Hardware:
             period = 1 / self.control_hz
             began = time.monotonic()
             trajectory_began = began + alignment["duration"]
+            # Prevalidated before enable: no profile parsing in the motor loop.
+            soft_gains = (free_space_wrist_gains(self.config)
+                          if plan.get('soft_wrist') and not self.teaching_session and not self.jog_session else None)
+            stiff_kp = [float(v) for v in self.config['kp']]
+            stiff_kd = [float(v) for v in self.config['kd']]
             trace_began = began
             tick = began
             self.phase = "running"
@@ -2507,6 +2539,13 @@ class Hardware:
                             target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
                         if rate != 1.:
                             velocity = np.asarray(velocity) * rate
+                        soft = soft_wrist_weight(plan, elapsed) if soft_gains is not None else 0.
+                        if soft > 0.:
+                            # Free-space Go-to-pose run: J4-J6 blend toward the softer gains.
+                            stiffness, damping = list(stiff_kp), list(stiff_kd)
+                            for k in range(3):
+                                stiffness[3 + k] += soft * (soft_gains[0][k] - stiff_kp[3 + k])
+                                damping[3 + k] += soft * (soft_gains[1][k] - stiff_kd[3 + k])
                     live_context = None
                     if live is not None:
                         tau = live.torque(self.torque_nm)

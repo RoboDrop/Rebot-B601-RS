@@ -217,6 +217,53 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(hw.control_hz, 100)
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_soft_wrist_softens_only_j4_j6_inside_free_space_runs(self):
+        self.config['free_space_wrist'] = {'kp': [20, 20, 20], 'kd': [2, 2, 2], 'source': 'test'}
+        hw = self.make()
+        hw.connect()
+        plan = {**self.plan(), 'duration': 1.2, 'interpolation': 'septic',
+                'pieces': [{'start': 0., 'end': 1.2, 'q0': list(HOME), 'q1': list(HOME)}],
+                'soft_wrist': {'intervals': [[0., 1.2]], 'ramp_s': .3}}
+        hw.execute(plan)
+        deadline = time.monotonic() + 8
+        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(.01)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        rows = [r for r in hw.motion_trace()["samples"] if r["phase"] == "motion"]
+        kp, kd = hw.config['kp'], hw.config['kd']
+        middle = [r for r in rows if .4 < r["trajectory_time"] < .8]
+        ends = [r for r in rows if r["trajectory_time"] < .02 or r["trajectory_time"] > 1.18]
+        self.assertTrue(middle and ends)
+        for r in middle:
+            self.assertEqual([c[2] for c in r["motor_commands"][:3]], kp[:3])
+            self.assertEqual([c[3] for c in r["motor_commands"][:3]], kd[:3])
+            np.testing.assert_allclose([c[2] for c in r["motor_commands"][3:6]], [20] * 3)
+            np.testing.assert_allclose([c[3] for c in r["motor_commands"][3:6]], [2] * 3)
+        for r in ends:  # blended back to (nearly) the commissioned gains at both ends
+            self.assertGreater(min(c[2] for c in r["motor_commands"][3:6]), 20 + .9 * (kp[3] - 20))
+        self.assertEqual([c[2] for c in hw.hold_commands], kp[:hw.motor_count])
+        self.assertEqual(hw.motion_trace()["hardware"]["free_space_wrist"]["kp"], [20, 20, 20])
+        hw.stop()
+        hw.worker.join(1)
+
+    def test_soft_wrist_gains_can_only_soften_and_are_required_by_soft_plans(self):
+        for bad in ({'kp': [20, 20, 200], 'kd': [2, 2, 2], 'source': 'x'},
+                    {'kp': [20, 20, 20], 'kd': [2, 2, 9], 'source': 'x'},
+                    {'kp': [0, 20, 20], 'kd': [2, 2, 2], 'source': 'x'},
+                    {'kp': [20, 20], 'kd': [2, 2, 2], 'source': 'x'},
+                    {'kp': [20, 20, 20], 'kd': [2, 2, 2]}):
+            self.config['free_space_wrist'] = bad
+            with self.assertRaises(ValueError):
+                self.make()
+        del self.config['free_space_wrist']
+        hw = self.make()
+        hw.connect()
+        with self.assertRaisesRegex(ValueError, "no free_space_wrist gains"):
+            hw.execute({**self.plan(), 'soft_wrist': {'intervals': [[0., .05]], 'ramp_s': .3}})
+        self.assertEqual(hw.phase, "ready")
+
     def test_force_guard_keeps_its_50_hz_cadence_at_any_command_rate(self):
         from rebot_planner.hardware import _LiveControl, GUARD_PERIOD_S
         for hz, jitter in ((50, .001), (100, 0.), (200, 0.), (400, 0.)):

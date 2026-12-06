@@ -102,6 +102,7 @@ export const defaultDocument = () => ({
   speed: 0.5,
   ramp: 1,
   blend: false,
+  soft_wrist: false,
   q: [...HOME],
   poses: [
     { id: uid(), name: "Ready", q: [...HOME] },
@@ -129,7 +130,8 @@ export function validateDocument(d) {
     d.speed < 0.05 ||
     d.speed > MAX_SPEED ||
     (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1)) ||
-    (d.blend !== undefined && typeof d.blend !== "boolean")
+    (d.blend !== undefined && typeof d.blend !== "boolean") ||
+    (d.soft_wrist !== undefined && typeof d.soft_wrist !== "boolean")
   )
     throw Error("Invalid B601-RS project or version");
   if (d.homes !== undefined && (!d.homes || typeof d.homes !== "object" || Array.isArray(d.homes) ||
@@ -196,6 +198,7 @@ export function validateDocument(d) {
     home_tool_contexts: Object.fromEntries(Object.keys(TOOLS).map(tool => [tool, validateToolContext(homeTools?.[tool])])),
     ramp: d.ramp ?? 1,
     blend: d.blend ?? false,
+    soft_wrist: d.soft_wrist ?? false,
     poses: d.poses.map((p) => ({ ...p, tool_context: validateToolContext(p.tool_context), id: uid() })),
     steps: d.steps.map(restoreStep),
     // Live tape: <= 60 steps, bounded settings, fresh ids, malformed baselines dropped.

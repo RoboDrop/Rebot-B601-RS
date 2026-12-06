@@ -36,6 +36,13 @@ test('blended pieces preview the same pass-through curve as the controller',()=>
  near(sample(plan,2.25),[0.88406982421875,0.216937255859375]);
  near(sample(plan,0),[0,.5]);near(sample(plan,3),[1,.2]);
 });
+test('soft wrist setting round trips, defaults off and must be boolean',()=>{
+ const d=defaultDocument();
+ assert.equal(d.soft_wrist,false);
+ assert.equal(validateDocument({...d,soft_wrist:true}).soft_wrist,true);
+ const old={...d};delete old.soft_wrist;assert.equal(validateDocument(old).soft_wrist,false);
+ for(const soft_wrist of [1,'soft',null]) assert.throws(()=>validateDocument({...d,soft_wrist}));
+});
 test('blend setting round trips, defaults off for old projects and must be boolean',()=>{
  const d=defaultDocument();
  assert.equal(d.blend,false);

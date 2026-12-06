@@ -54,6 +54,16 @@ export default function SequencePanel({
             <option value="blend">Flow through poses</option>
           </select>
         </label>
+
+        <label className="section-label">
+          WRIST IN FREE SPACE
+          <select aria-label="Wrist stiffness in free space" value={doc.soft_wrist ? "soft" : "stiff"} disabled={locked}
+            title="Soft: during runs of Go-to-pose moves J4-J6 blend to the hardware profile's softer free-space gains (0.3 s each way), absorbing drive ripple like the MakerMods arms. Delta XYZ, force, tool transfer, gripper and wait steps and every hold stay stiff."
+            onChange={(e) => edit((d) => ({ ...d, soft_wrist: e.target.value === "soft" }))}>
+            <option value="stiff">Stiff everywhere</option>
+            <option value="soft">Soft between poses</option>
+          </select>
+        </label>
       </div>
       <button
         className="primary full"

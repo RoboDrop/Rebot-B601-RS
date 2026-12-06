@@ -69,7 +69,8 @@ class MotionTrace:
             # the sampler and identify phases. Do not copy all preview frames
             # or serialize/hash anything in the continuation's motor loop.
             "plan": {key: plan[key] for key in ("id", "start", "duration", "interpolation", "pieces", "segments",
-                                               "speed", "ramp", "limits", "tool", "tool_offset", "obstacles", "tool_scene", "tool_context", "tool_identity", "tool_generation", "tool_changes", "end_tool_context") if key in plan},
+                                               "speed", "ramp", "limits", "tool", "tool_offset", "obstacles", "tool_scene", "tool_context", "tool_identity", "tool_generation", "tool_changes", "end_tool_context",
+                                               "blending", "soft_wrist") if key in plan},
         }
 
     def append(self, row, *, timing_origin=None, clock=None):
