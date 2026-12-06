@@ -128,6 +128,11 @@
         "date": "2026-12-06",
         "change": "J4-J6 kd 7.1/5.7/5.7 -> 5.0/5.0/5.0",
         "result": "No behaviour change: 5.0 is the RS00 MIT kd ceiling the drives were already running at. hardware.py now rejects gains outside each drive's range."
+      },
+      {
+        "date": "2026-12-06",
+        "change": "reported_torque_offset J3 +0.226 N m (force guard compares reported torque in commanded units)",
+        "evidence": "docs/hardware/gravity-commanded-fit-2026-12-06.json"
       }
     ]
   },
@@ -238,6 +243,17 @@
       }
     ],
     "source": "2026-12-06 refit: mean of scripts/fit_torque_ripple.py fits of two 200 Hz runs of projects/drive-ripple-sweeps-2026-12-02.json (sweep A with the 2026-12-02 coefficients, sweep B with sweep A's); unsigned term consistent between runs (J1 0.41/0.43, J2 0.41/0.47, J3 0.29/0.26 N m), the small direction-signed term was not (averaged). Evidence: .runtime/analysis/metal-inspired-2026-12-06/."
+  },
+  "reported_torque_offset": {
+    "nm": [
+      0.0,
+      0.0,
+      0.226,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "source": "2026-12-06: J3 drive-reported torque minus its MIT command (ff + kp*err + kd*verr), mean over 54 two-sided static holds (sd 0.081, independent of approach side); J2 -0.06 +/- 0.18 treated as zero. Evidence docs/hardware/gravity-commanded-fit-2026-12-06.json."
   },
   "free_space_wrist": {
     "kp": [

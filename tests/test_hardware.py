@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rebot_planner.hardware import Hardware, geometry_pose, ripple_feedforward, torque_ripple_spec, next_control_tick, MOVING_FRICTION_NM, MOVING_FRICTION_NEGATIVE_NM, moving_friction
+from rebot_planner.hardware import Hardware, _LiveControl, reported_torque_offset, geometry_pose, ripple_feedforward, torque_ripple_spec, next_control_tick, MOVING_FRICTION_NM, MOVING_FRICTION_NEGATIVE_NM, moving_friction
 from rebot_planner.collision_monitor import CollisionMonitorError
 from rebot_planner.model import HOME, ROOT, LOWER
 from rebot_planner.planning import plan_sequence
@@ -257,6 +257,22 @@ class HardwareTests(unittest.TestCase):
                 self.make()
         self.config['kd'] = [10, 10, 10] + kd[3:]  # RS06 (J1-J3) allows kd up to 100
         self.make()
+
+    def test_reported_torque_offset_is_validated_and_removed_from_live_guard_torque(self):
+        self.assertEqual(reported_torque_offset({}).tolist(), [0.] * 6)
+        for bad in ({'nm': [0, 0, .6, 0, 0, 0], 'source': 'x'}, {'nm': [0, 0, .2], 'source': 'x'},
+                    {'nm': [0, 0, .2, 0, 0, 0]}, {'nm': [0, 0, float('nan'), 0, 0, 0], 'source': 'x'}):
+            self.config['reported_torque_offset'] = bad
+            with self.assertRaises(ValueError):
+                self.make()
+        self.config['reported_torque_offset'] = {'nm': [0, 0, .226, 0, 0, 0], 'source': 'test'}
+        hw = self.make()
+        sha = hw._live_hardware_identity()
+        live = _LiveControl([1, 1, 1, 1, 1, 1, 1], None, reported_torque_offset(hw.config))
+        np.testing.assert_allclose(live.torque([1., 2., 5.226, 0., 0., 0.]), [1., 2., 5., 0., 0., 0.])
+        self.assertIsNone(live.torque([1., None, 5., 0., 0., 0.]))
+        del self.config['reported_torque_offset']
+        self.assertNotEqual(self.make()._live_hardware_identity(), sha)  # recorded passes keyed to the offset
 
     def test_soft_wrist_gains_can_only_soften_and_are_required_by_soft_plans(self):
         for bad in ({'kp': [20, 20, 200], 'kd': [2, 2, 2], 'source': 'x'},

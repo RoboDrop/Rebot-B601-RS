@@ -166,6 +166,28 @@ def motor_model(joint):
 MIT_GAIN_MAX = {"rs-06": (5000.0, 100.0), "rs-00": (500.0, 5.0)}
 
 
+REPORT_OFFSET_LIMIT_NM = 0.5
+
+
+def reported_torque_offset(config):
+    """Six model-frame N·m to subtract from drive-reported torque, or zeros if absent.
+
+    Profile ``reported_torque_offset``: {"nm": [6], "source": str}. The gravity profile is
+    fitted to the commanded (MIT) holding torque; a drive whose torque report reads high
+    by a fixed amount (J3 +0.23 N·m, 2026-12-06) needs that offset removed wherever the
+    report is compared with the model (the Live force guard).
+    """
+    spec = (config or {}).get('reported_torque_offset')
+    if spec is None:
+        return np.zeros(6)
+    if not isinstance(spec, dict) or set(spec) != {'nm', 'source'} or not isinstance(spec['source'], str) or not spec['source']:
+        raise ValueError('reported_torque_offset needs nm (six values) and source')
+    nm = np.asarray(spec['nm'], dtype=float)
+    if nm.shape != (6,) or not np.all(np.isfinite(nm)) or np.any(np.abs(nm) > REPORT_OFFSET_LIMIT_NM):
+        raise ValueError(f'reported_torque_offset needs six finite values within ±{REPORT_OFFSET_LIMIT_NM} N·m')
+    return nm
+
+
 def check_mit_gains(kp, kd):
     for i, (p, d) in enumerate(zip(kp, kd), start=1):
         kp_max, kd_max = MIT_GAIN_MAX[motor_model(i)]
@@ -324,9 +346,11 @@ class _LiveControl:
 
     REST_RATED_NOTE = 'rated torque exceeded at rest: holding the commanded pose'
 
-    def __init__(self, model_sign, ripple_spec=None):
+    def __init__(self, model_sign, ripple_spec=None, report_offset=None):
         self.guard = ForceGuard()
         self.sign = np.asarray(model_sign[:6], dtype=float)
+        # Subtracted from the drive's torque report so it compares with the model in commanded units.
+        self.report_offset = np.zeros(6) if report_offset is None else np.asarray(report_offset, dtype=float)
         self.ripple_spec = ripple_spec
         self.free = deque(PassRecorder() for _ in range(LIVE_PASS_POOL))
         self.done = deque()           # (move_id, recorder) handed to request threads
@@ -364,6 +388,7 @@ class _LiveControl:
             return None
         self.tau[:] = values
         self.tau *= self.sign
+        self.tau -= self.report_offset
         return self.tau
 
     def update(self, now, context, moving, tau, gravity, force_map, velocity, target):
@@ -621,6 +646,7 @@ class Hardware:
             for x in c["kd"]:
                 bounded(x, 0, 10, "KD")
             check_mit_gains(c["kp"], c["kd"])
+            reported_torque_offset(c)
             bounded(c.get("gripper_m_per_rad"), 0.0001, 0.05, "Gripper meters/radian")
             bounded(self.control_hz, 20, max(CONTROL_RATES_HZ), "Control frequency")
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
@@ -1648,6 +1674,7 @@ class Hardware:
         data = {'model_sign': list(cfg['model_sign'][:6]), 'model_offset': list(cfg['model_offset'][:6]),
                 'kp': list(cfg['kp'][:6]), 'kd': list(cfg['kd'][:6]), 'control_hz': self.control_hz,
                 'torque_ripple': cfg.get('torque_ripple') if self.ripple_spec is not None else None,
+                'reported_torque_offset': reported_torque_offset(cfg).tolist(),
                 'friction': {'coulomb': MOVING_FRICTION_NM[:6].tolist(),
                              'coulomb_negative': MOVING_FRICTION_NEGATIVE_NM[:6].tolist(),
                              'viscous': MOVING_VISCOUS_NM_S_RAD[:6].tolist(),
@@ -1930,7 +1957,8 @@ class Hardware:
             self.trace.metadata["hardware"] = {
                 key: self.config.get(key) for key in
                 ("tool", "profile_name", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
-                 "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c", "free_space_wrist")
+                 "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c", "free_space_wrist",
+                 "reported_torque_offset")
             }
             self.phase = "preparing"
             self.support_enabled = bool(self.gravity_status['ready'])
@@ -2283,7 +2311,8 @@ class Hardware:
                 self.jog_stream = jog_stream
                 if self.live_session:
                     # Preallocate the guard and recorded-pass buffers before enable.
-                    live = self._live = _LiveControl(self.config['model_sign'], self.ripple_spec)
+                    live = self._live = _LiveControl(self.config['model_sign'], self.ripple_spec,
+                                                     reported_torque_offset(self.config))
                     jog_stream.baseline_validator = self._live_baseline
                     self.trace.metadata['live'] = {
                         'collision_checking': False, 'gravity_model': self.support_enabled,

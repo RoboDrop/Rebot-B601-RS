@@ -69,10 +69,11 @@ tests; see the J3 entry under Known issues.)
     then held. At 50° and 70° it did not move. This matches the live profile's
     predicted over-support (+0.19, +0.06, +0.02 N·m). J4 moved ≤ 0.22° and J5 sank
     about 1° every time.
-  - **Not yet adopted.** Installing the candidate is a gravity-profile change that
-    needs operator approval. The force guard compares *reported* torque against
-    the model, so it then needs the +0.23 J3 report offset subtracted (a small
-    code change). Then repeat Test B with the candidate.
+  - **Installed 2026-12-06** (operator approval): the commanded-torque profile in
+    `config/gravity.wingman.json`, plus `reported_torque_offset` (J3 +0.226 N·m) in
+    the hardware profile. The Live force guard subtracts that offset from reported
+    torque so it compares against the model in commanded units. Evidence:
+    `docs/hardware/gravity-commanded-fit-2026-12-06.json`.
   - Scripts and traces are in `.runtime/analysis/j3-torque-2026-12-06/` (`j3survey.py`,
     `j3guide.py`, `extract_cmd.py`, `fit_cmd.py`, `analyse_A.py`). `j3guide.py`'s
     final Home step timed out (its settle check never passes on the Home bumper)
@@ -153,8 +154,9 @@ changes) and `config/gravity.wingman.json`.
   rest. Ripple FF (126 cycles/rev, 3 harmonics) is applied at the commanded
   angle while moving, clipped to ±0.6 N·m, and disables itself if `model_offset`
   changes. Refit from new slow sweeps after any re-zero (`scripts/fit_torque_ripple.py`).
-- Gravity: link4 moment 0.043/−0.003/0 kg·m, link3 0.008/−0.049/0 kg·m (at
-  the bound), J2/J3 constants −0.088/+0.539 N·m. Teaching gains kp 15 / kd 2.5.
+- Gravity (fitted on commanded torque, 2026-12-06): link4 moment 0.046/0/0 kg·m,
+  link3 0.018/−0.024/0 kg·m, J2/J3 constants +0.109/+0.225 N·m. Teaching gains kp 15 / kd 2.5.
+- J3 torque report reads +0.226 N·m high (`reported_torque_offset`); the force guard removes it.
 - RS00 drives cap kd at 5.0 and motorbridge clamps silently. The 12-01 change
   that set J4–J6 kd to 7.1/5.7/5.7 never took effect. hardware.py now rejects any
   gain outside a drive's range.
