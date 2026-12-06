@@ -74,11 +74,17 @@ tests; see the J3 entry under Known issues.)
     the hardware profile. The Live force guard subtracts that offset from reported
     torque so it compares against the model in commanded units. Evidence:
     `docs/hardware/gravity-commanded-fit-2026-12-06.json`.
+  - **Test B rerun with the installed profile:** at J3 14° the Guide hand-over
+    moved J3 0.04° (was 1.8°); 50° and 70° stayed still; J4 moved ≤ 0.02° (was
+    ≤ 0.29°). 0 overruns, 0 skipped ticks. J5 still sinks about 1° (see below).
   - Scripts and traces are in `.runtime/analysis/j3-torque-2026-12-06/` (`j3survey.py`,
-    `j3guide.py`, `extract_cmd.py`, `fit_cmd.py`, `analyse_A.py`). `j3guide.py`'s
-    final Home step timed out (its settle check never passes on the Home bumper)
-    and left the arm in a powered hold at Home. It was released by hand; fix that
-    before reuse.
+    `j3guide.py`, `extract_cmd.py`, `fit_cmd.py`, `analyse_A.py`, traces `trace-j3A/B/B2.json`).
+- **A Live "go to" folded Home never reports completion.** Seen in both J3 Guide
+  runs: the arm reaches the folded rest, but the bumper stops J3 about 1.6° short of
+  the commanded Home angle. The queue never advances, so the scripted Home step timed
+  out and left the arm in a powered hold at Home, released by hand both times.
+  `j3guide.py` now treats Home as reached by distance. A Live tape step to Home
+  presumably stalls the same way; this is not yet checked in the UI.
 - **J5 gravity residual** ±0.3 N·m, unexplained and asymmetric (J4 −43° vs +43°,
   J5 ±46°), so no centre-of-mass term can fit it. J4/J5 drive ripple has never
   been swept (sweeps cover J1–J3 only); that is the likely next test.
