@@ -44,6 +44,16 @@ export default function SequencePanel({
             {![1, 0.5, 0.25].includes(doc.ramp) && <option value={doc.ramp}>Custom ({Math.round(doc.ramp * 100)}%)</option>}
           </select>
         </label>
+
+        <label className="section-label">
+          BETWEEN POSES
+          <select aria-label="Motion between poses" value={doc.blend ? "blend" : "stop"} disabled={locked}
+            title="Flow through: consecutive Go-to-pose moves pass through their shared pose without stopping where every moving joint keeps its direction. Same durations and limits; stops remain at waits, tool transfers, gripper, Delta XYZ and force steps. Blended curves are collision-checked."
+            onChange={(e) => edit((d) => ({ ...d, blend: e.target.value === "blend" }))}>
+            <option value="stop">Stop at each pose</option>
+            <option value="blend">Flow through poses</option>
+          </select>
+        </label>
       </div>
       <button
         className="primary full"

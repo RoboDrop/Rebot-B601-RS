@@ -58,3 +58,52 @@ def edge_timing(delta, limits, minimum_duration=0.25):
              for order, peak in enumerate(PEAKS, 1)]
     return duration, ("minimum duration", "velocity", "acceleration", "jerk")[
         int(np.argmax(constraints))], peaks
+
+
+# Septic with end velocities (zero acceleration and jerk at both ends), for
+# blending consecutive joint moves (plan_sequence ``blend``). Position over the
+# normalized time u in [0, 1] is
+#     q(u) = q0 + delta * S(u) + V0 * H0(u) + V1 * H1(u),   V = velocity * duration,
+# where S is the septic above and H0/H1 carry the boundary velocities. With each
+# joint's normalized end slope V / delta in [0, 1] (blend_junction_velocity never
+# passes a joint faster than its own segment's average) the curve is monotone
+# between q0 and q1 and its velocity, acceleration and jerk peaks never exceed the
+# rest-to-rest PEAKS, so edge_timing's durations and limits stay valid unchanged.
+# Coefficients are ascending powers of u.
+SEPTIC_COEFFICIENTS = np.array([0., 0., 0., 0., 35., -84., 70., -20.])
+START_VELOCITY_COEFFICIENTS = np.array([0., 1., 0., 0., -20., 45., -36., 10.])
+END_VELOCITY_COEFFICIENTS = np.array([0., 0., 0., 0., -15., 39., -34., 10.])
+_HERMITE = np.stack([SEPTIC_COEFFICIENTS, START_VELOCITY_COEFFICIENTS, END_VELOCITY_COEFFICIENTS])
+_HERMITE_DERIVATIVES = [_HERMITE]
+for _ in range(3):
+    _HERMITE_DERIVATIVES.append(_HERMITE_DERIVATIVES[-1][:, 1:] * np.arange(1, _HERMITE_DERIVATIVES[-1].shape[1]))
+
+
+def blended_septic(q0, q1, v0, v1, duration, u):
+    """Position, velocity, acceleration and jerk at normalized time ``u`` of a
+    septic from q0 to q1 that starts at v0 and ends at v1 (rad/s)."""
+    q0 = np.asarray(q0, dtype=float)
+    weights = np.stack([np.asarray(q1, dtype=float) - q0,
+                        np.asarray(v0, dtype=float) * duration,
+                        np.asarray(v1, dtype=float) * duration])
+    values = []
+    for order, coefficients in enumerate(_HERMITE_DERIVATIVES):
+        basis = np.polynomial.polynomial.polyval(u, coefficients.T)  # (3,) at scalar u
+        values.append(basis @ weights / duration**order)
+    values[0] = q0 + values[0]
+    return tuple(values)
+
+
+def blend_junction_velocity(a, b):
+    """Joint velocity through the junction where piece ``a`` ends and ``b`` starts.
+
+    A joint passes through at the smaller of the two pieces' average speeds when
+    it keeps its direction, and stops when it reverses or either piece holds it
+    still. The finger slot (index 6) always stops.
+    """
+    average_a = (np.asarray(a["q1"], dtype=float) - a["q0"]) / (a["end"] - a["start"])
+    average_b = (np.asarray(b["q1"], dtype=float) - b["q0"]) / (b["end"] - b["start"])
+    through = (np.sign(average_a) == np.sign(average_b)) & (average_a != 0) & (average_b != 0)
+    velocity = np.where(through, np.sign(average_a) * np.minimum(np.abs(average_a), np.abs(average_b)), 0.)
+    velocity[6:] = 0.
+    return velocity

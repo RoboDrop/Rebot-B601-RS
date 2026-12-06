@@ -28,6 +28,21 @@ test('project round trip preserves poses and sequence actions',()=>{
  const loaded=validateDocument(JSON.parse(JSON.stringify(d)));
  assert.deepEqual(loaded.steps.map(s=>s.kind),['move','wait','gripper']);assert.deepEqual(loaded.q,HOME);assert.equal(new Set(loaded.poses.map(p=>p.id)).size,3);
 });
+test('blended pieces preview the same pass-through curve as the controller',()=>{
+ // Expected values from rebot_planner.motion.blended_septic.
+ const plan={interpolation:'septic',duration:3,pieces:[{start:0,end:3,q0:[0,.5],q1:[1,.2],v0:[.2,-.05],v1:[.1,0]}]};
+ const near=(a,b)=>a.forEach((v,i)=>assert.ok(Math.abs(v-b[i])<1e-12,`${v} vs ${b[i]}`));
+ near(sample(plan,.9),[0.24521310000000002,0.42869524999999997]);
+ near(sample(plan,2.25),[0.88406982421875,0.216937255859375]);
+ near(sample(plan,0),[0,.5]);near(sample(plan,3),[1,.2]);
+});
+test('blend setting round trips, defaults off for old projects and must be boolean',()=>{
+ const d=defaultDocument();
+ assert.equal(d.blend,false);
+ assert.equal(validateDocument({...d,blend:true}).blend,true);
+ const old={...d};delete old.blend;assert.equal(validateDocument(old).blend,false);
+ for(const blend of [1,'yes',null]) assert.throws(()=>validateDocument({...d,blend}));
+});
 test('expanded speed and ramp settings round trip and old projects default ramps',()=>{
  const d=defaultDocument();d.speed=20;d.ramp=.25;
  assert.equal(validateDocument(d).speed,20);assert.equal(validateDocument(d).ramp,.25);

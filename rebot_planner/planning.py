@@ -8,7 +8,8 @@ from scipy.spatial.transform import Rotation
 from .model import (
     LOWER, UPPER, RobotModel, bounded, cartesian_target, tool_offset_vector, vector, tool_name, tool_pose, active_limits,
 )
-from .motion import MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale
+from .motion import (MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale,
+                     blended_septic, blend_junction_velocity)
 from .cartesian_motion import build_cartesian_motion, sample_cartesian_path, sample_cartesian_piece
 
 UNCHECKED = object()  # Sample not collision-checked (deadline reached).
@@ -629,6 +630,11 @@ def sample_plan_derivatives(plan, seconds):
         u = float(np.clip((seconds - piece["start"]) / duration, 0, 1))
         if "cartesian_spline" in piece:
             return sample_cartesian_piece(piece, u)
+        if "v0" in piece and plan["interpolation"] != "quintic":
+            if seconds < 0 or seconds > plan.get("duration", pieces[-1]["end"]):
+                still = np.array(piece["q0" if seconds < 0 else "q1"])
+                return still, np.zeros_like(still), np.zeros_like(still), np.zeros_like(still)
+            return blended_septic(piece["q0"], piece["q1"], piece["v0"], piece["v1"], duration, u)
         a, b = np.array(piece["q0"]), np.array(piece["q1"])
         delta = b - a
         if plan["interpolation"] != "quintic":
@@ -769,6 +775,82 @@ def expand_sequence(steps):
     return expanded
 
 
+BLEND_CHECK_SAMPLES = 256  # per blended piece: monotonicity and limit verification
+
+
+def blend_joint_moves(pieces, frames, segments, candidates, *, obstacles, offset, collision_pool,
+                      deadline, check_deadline):
+    """Pass through consecutive joint-space moves instead of stopping at each one.
+
+    ``candidates`` maps a piece index to (model, limits, step index) for pieces
+    eligible to blend: arm-only joint edges of Go-to-pose steps. A junction
+    blends only where two candidates meet end to start with no dwell, transfer,
+    Cartesian, force or finger piece between them. Durations, start/end times
+    and endpoints are unchanged, so tool transfers, force schedules, segments
+    and the plan duration keep their times; only the speed profile inside each
+    blended piece changes (motion.blended_septic). Each blended piece is
+    verified to stay monotone between its endpoints and within its own timing
+    limits, then collision-checked again on its new curve at the same joint
+    resolution as an unblended edge. Returns the junction times passed through.
+    """
+    velocity = {}  # piece index -> [start velocity, end velocity]
+    junctions = []
+    for i in range(len(pieces) - 1):
+        a, b = pieces[i], pieces[i + 1]
+        if (i not in candidates or i + 1 not in candidates
+                or abs(a["end"] - b["start"]) > 1e-9 or not np.array_equal(a["q1"], b["q0"])):
+            continue
+        through = blend_junction_velocity(a, b)
+        if not np.any(through):
+            continue
+        velocity.setdefault(i, [np.zeros(7), np.zeros(7)])[1] = through
+        velocity.setdefault(i + 1, [np.zeros(7), np.zeros(7)])[0] = through
+        junctions.append(a["end"])
+    replaced = []
+    for i, (v0, v1) in sorted(velocity.items()):
+        check_deadline(f"blending piece {i + 1}")
+        piece = pieces[i]
+        model, limits, step = candidates[i]
+        duration = piece["end"] - piece["start"]
+        q0, q1 = np.array(piece["q0"]), np.array(piece["q1"])
+        dense = np.array([blended_septic(q0, q1, v0, v1, duration, u)
+                          for u in np.linspace(0, 1, BLEND_CHECK_SAMPLES + 1)])
+        low, high = np.minimum(q0, q1), np.maximum(q0, q1)
+        span = np.maximum(high - low, 1.)
+        if (np.any(dense[:, 0] < low - 1e-9 * span) or np.any(dense[:, 0] > high + 1e-9 * span)
+                or any(np.any(np.max(np.abs(dense[:, order]), axis=0) > limit * (1 + 1e-6) + 1e-12)
+                       for order, limit in enumerate(limits, 1))):
+            # motion.py proves this cannot happen for junction velocities from
+            # blend_junction_velocity; never accept a curve that was not verified.
+            raise ValueError(f"Blending step {step + 1} left its checked envelope; plan without blending")
+        piece.update(v0=v0.tolist(), v1=v1.tolist(), blended=True, peaks=dict(zip(
+            ("velocity", "acceleration", "jerk"), [np.max(np.abs(dense[:, order]), axis=0).tolist()
+                                                     for order in (1, 2, 3)])))
+        count = max(int(np.ceil(duration * 50)), int(np.ceil(np.max(np.abs(q1 - q0) / RESOLUTION) * PEAKS[0])))
+        samples = [blended_septic(q0, q1, v0, v1, duration, n / count)[0] for n in range(1, count + 1)]
+        hits = check_samples(model, obstacles, samples, deadline, collision_pool)
+        for n, hit in enumerate(hits, 1):
+            if hit is UNCHECKED:
+                check_deadline(f"blended step {step + 1}, collision sample {n}/{count}")
+                raise ValueError(f"Collision validation stopped at blended step {step + 1}, sample {n}/{count}. "
+                                 "No unchecked trajectory was accepted.")
+            if hit:
+                raise ValueError(f"Blended trajectory collision at step {step + 1}: {hit}. "
+                                 "Turn blending off or add an intermediate pose.")
+        tcp = (lambda q: model.tcp_pose(q, offset)["xyz"]) if offset.any() else model.tcp
+        replaced.append((piece["start"], piece["end"], [
+            {"t": piece["start"] + duration * n / count, "q": q.tolist(), "tcp": tcp(q), "step": step}
+            for n, q in enumerate(samples, 1)]))
+    if replaced:
+        inside = lambda t: any(start < t <= end + 1e-12 for start, end, _ in replaced)
+        kept = [f for f in frames if not inside(f["t"])]
+        frames[:] = sorted(kept + [f for _, _, new in replaced for f in new], key=lambda f: f["t"])
+    for segment in segments:
+        if any(abs(segment["end"] - t) <= 1e-9 for t in junctions):
+            segment["blend_through"] = True
+    return junctions
+
+
 def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
                   collision_pool=None, geometry=None):
     """`geometry(obstacles, tool, tool_scene)` may return a cached RobotModel."""
@@ -789,6 +871,10 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     steps = [step for step, _ in expanded]
     speed = bounded(payload.get("speed", 0.5), 0.05, MAX_SPEED, "Speed")
     ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
+    blend = payload.get("blend", False)
+    if not isinstance(blend, bool):
+        raise ValueError("Blend must be true or false")
+    blend_candidates = {}  # piece index -> (model, limits, step index); see blend_joint_moves
     limits = motion_limits(speed, ramp)
     plan_limits = list(limits)
     scene = tool_scene(payload.get('tool_scene'), tool)
@@ -1015,6 +1101,10 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                         "Sequence exceeds the five-minute limit; split it into smaller sequences"
                     )
                 piece.update(start=clock, end=clock + duration)
+                if (blend and kind == "move" and "limiting" in piece
+                        and piece["q0"][6] == piece["q1"][6] and piece["q0"] != piece["q1"]):
+                    # Arm-only joint edge of a Go-to-pose step (finger moves keep their stop).
+                    blend_candidates[len(pieces)] = (model, step_limits, index)
                 pieces.append(piece)
                 if kind == "force_xyz":
                     try:
@@ -1147,6 +1237,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             transfer(transfer_after, index)
         if clock > 300:
             raise ValueError('Sequence exceeds the five-minute limit')
+    blended = []
+    if blend:
+        blended = blend_joint_moves(pieces, frames, segments, blend_candidates,
+                                    obstacles=payload.get("obstacles", []), offset=offset,
+                                    collision_pool=collision_pool, deadline=deadline,
+                                    check_deadline=check_deadline)
     plan = {
         "tool": tool,
         "id": uuid.uuid4().hex,
@@ -1190,6 +1286,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         force_moves[candidate["index"]] = move
         if "segment" in candidate:
             candidate["segment"]["press"] = "auto"
+    if blend:
+        plan["blending"] = {
+            "passes_through": len(blended), "times": blended,
+            "note": "Consecutive Go-to-pose moves pass through their shared pose without stopping where every "
+                    "moving joint keeps its direction. Durations, limits and stops at dwells, tool transfers, "
+                    "gripper, Cartesian and force steps are unchanged; blended curves are collision-checked."}
     if force_moves:
         plan["force_moves"] = force_moves
     if cartesian_waypoints:

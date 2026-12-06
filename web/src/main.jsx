@@ -520,6 +520,7 @@ function App() {
         steps: doc.steps,
         speed: doc.speed,
         ramp: doc.ramp,
+        blend: Boolean(doc.blend),
         obstacles: doc.obstacles,
       });
       if (current !== revision.current) return;

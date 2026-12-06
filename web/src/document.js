@@ -101,6 +101,7 @@ export const defaultDocument = () => ({
   homes: defaultHomes(),
   speed: 0.5,
   ramp: 1,
+  blend: false,
   q: [...HOME],
   poses: [
     { id: uid(), name: "Ready", q: [...HOME] },
@@ -127,7 +128,8 @@ export function validateDocument(d) {
     !Number.isFinite(d.speed) ||
     d.speed < 0.05 ||
     d.speed > MAX_SPEED ||
-    (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1))
+    (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1)) ||
+    (d.blend !== undefined && typeof d.blend !== "boolean")
   )
     throw Error("Invalid B601-RS project or version");
   if (d.homes !== undefined && (!d.homes || typeof d.homes !== "object" || Array.isArray(d.homes) ||
@@ -193,6 +195,7 @@ export function validateDocument(d) {
     homes: { ...defaultHomes(), ...d.homes },
     home_tool_contexts: Object.fromEntries(Object.keys(TOOLS).map(tool => [tool, validateToolContext(homeTools?.[tool])])),
     ramp: d.ramp ?? 1,
+    blend: d.blend ?? false,
     poses: d.poses.map((p) => ({ ...p, tool_context: validateToolContext(p.tool_context), id: uid() })),
     steps: d.steps.map(restoreStep),
     // Live tape: <= 60 steps, bounded settings, fresh ids, malformed baselines dropped.
@@ -239,6 +242,14 @@ export function sample(plan, t) {
       const section = p.cartesian_spline[left];
       const x = Math.max(0, Math.min(1, (blend - section.start) / (section.end - section.start)));
       return p.q0.map((_, joint) => section.coefficients.reduce((q, c) => q * x + c[joint], 0));
+    }
+    if (p.v0 && plan.interpolation !== "quintic") {
+      // Pass-through septic (rebot_planner/motion.py blended_septic): the same
+      // septic plus end-velocity terms, ascending powers of u.
+      const T = p.end - p.start;
+      const poly = (c) => c.reduceRight((acc, k) => acc * u + k, 0);
+      const h0 = poly([0, 1, 0, 0, -20, 45, -36, 10]), h1 = poly([0, 0, 0, 0, -15, 39, -34, 10]);
+      return p.q0.map((v, i) => v + (p.q1[i] - v) * blend + p.v0[i] * T * h0 + p.v1[i] * T * h1);
     }
     return p.q0.map((v, i) => v + (p.q1[i] - v) * blend);
   }
