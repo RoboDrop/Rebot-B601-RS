@@ -504,16 +504,8 @@ class ToolTeachingTests(unittest.TestCase):
         self.assertEqual(saved['tool_scene']['loads']['adapter']['mass_kg'], .156)
         self.assertFalse(same_installed_tool(step['tool_context'], tool_context('wingman', selected)))
 
-    def test_install_api_invalidates_server_plans_without_motor_actions(self):
-        hw = self.make(); app = Application(hw)
-        self.addCleanup(app.held_planner.close)
-        app.plans['old'] = {'id': 'old'}
-        result = app.post('/api/tool-scene/install', {'tool': 'wingman', 'tool_scene': estimated_scene('pipette'),
-            'confirm': 'CONFIRM INSTALLED ASSEMBLY'})
-        self.assertFalse(app.plans)
-        self.assertIsNone(hw.controller)
-        self.assertEqual(result['tool_context']['tool_scene']['configuration'], 'pipette')
-        self.assertFalse(result['gravity']['active'])
+    def test_tool_scene_rejects_unknown_loads(self):
+        hw = self.make()
         with self.assertRaisesRegex(ValueError, 'unknown'):
             hw.set_tool_scene({**estimated_scene('pipette'), 'loads': {}})
 

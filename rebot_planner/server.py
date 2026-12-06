@@ -140,21 +140,6 @@ class Application:
             return self.hardware.live_recording(data['lease'], data['id'])
         if path == '/api/jog/home/plan':
             return self.jog_home_plan(data)
-        if path == '/api/tool-scene/install':
-            if set(data) != {'tool', 'tool_scene', 'confirm'} or data['confirm'] != 'CONFIRM INSTALLED ASSEMBLY':
-                raise ValueError('Confirm the assembly physically installed on the wrist')
-            if data['tool'] != self.hardware.tool:
-                raise ValueError('Select Wingman in Settings first')
-            if not self.planning_lock.acquire(blocking=False):
-                raise ValueError('Wait for planning before changing the installed assembly')
-            try:
-                state = self.hardware.set_tool_scene(data['tool_scene'])
-                self.plans.clear()
-                self.model.cache_clear()
-                self.held_planner.close()
-                return state
-            finally:
-                self.planning_lock.release()
         if path == "/api/tool":
             if set(data) != {"tool"}:
                 raise ValueError("Specify only the installed tool")
@@ -257,8 +242,6 @@ class Application:
                 self.planning_lock.release()
         if path == "/api/recording/stop":
             return self.hardware.stop_recording()
-        if path == "/api/recording/mark":
-            return self.hardware.mark_recording(data.get("joint"), data.get("endpoint"))
         if path in ("/api/execute", "/api/continue"):
             if data.get("confirm") != "EXECUTE ON REBOT":
                 raise ValueError("Confirm the physical run in the app")

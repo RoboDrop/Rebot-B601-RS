@@ -101,7 +101,3 @@ export function validateToolScene(scene, tool) {
   return structuredClone(scene);
 }
 
-export function selectAssembly(scene, configuration) {
-  if (scene.attachment !== 'docked') throw Error('Return the attached tool before choosing another assembly');
-  return { ...scene, configuration, tcp_m: [...catalogue.configurations[configuration].tcp_m] };
-}

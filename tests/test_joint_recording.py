@@ -57,16 +57,14 @@ class PassiveRecordingTests(unittest.TestCase):
         self.hw.motors[3].pos=2.8
         self.hw.last_heartbeat=0
         self.wait(5)
-        self.hw.mark_recording(2,'minimum')
         self.hw.motors[1].pos=4.2
         self.wait(8)
-        self.hw.mark_recording(2,'maximum')
         self.assertEqual(self.hw.phase,'recording')
         self.hw.stop_recording()
         summary=self.hw.survey_snapshot()
         self.assertEqual(summary['raw_min_rad'][1],-.5)
         self.assertEqual(summary['raw_max_rad'][1],4.2)
-        self.assertEqual(len(summary['markers']),2)
+        self.assertEqual(summary['markers'],[])
         rows=[json.loads(line) for line in self.hw.survey.path.read_text().splitlines()]
         self.assertEqual(len([r for r in rows if r['type']=='sample']),summary['samples'])
         self.assertTrue(summary['finished'])
@@ -118,15 +116,13 @@ class PassiveRecordingTests(unittest.TestCase):
         app.post('/api/recording/stop',{})
         self.assert_read_only()
 
-    def test_sample_stream_does_not_truncate_and_freshness_gates_marks_only(self):
+    def test_sample_stream_does_not_truncate(self):
         record=JointRecording(self.config,self.hw.survey_directory)
         try:
             for i in range(30005):
                 record.append({'raw_rad':[float(i)]*7,'measured':[float(i)]*7,'fresh':[True]*7})
-            record.mark(1,'maximum')
             self.assertEqual(record.count,30005)
             record.append({'raw_rad':[None]*7,'measured':[None]*7,'fresh':[False]*7})
-            with self.assertRaisesRegex(ValueError,'No fresh'): record.mark(1,'minimum')
         finally: record.finish('test')
         with record.path.open() as stream:
             count=sum(json.loads(line)['type']=='sample' for line in stream)

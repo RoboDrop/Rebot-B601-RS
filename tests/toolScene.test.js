@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { URDFRobot, URDFJoint } from 'urdf-loader/src/URDFClasses.js';
 import { applyPose } from '../web/src/poseInteraction.js';
 import { applyJointProfile } from '../web/src/jointProfile.js';
-import { initialToolScene, validateToolScene, selectAssembly, toolContext, sameToolContext, installedTool, sameInstalledTool, toolContextLabel, poseToolChoice, poseToolContext, visualSceneKey } from '../web/src/toolScene.js';
+import { catalogue, initialToolScene, validateToolScene, toolContext, sameToolContext, installedTool, sameInstalledTool, toolContextLabel, poseToolChoice, poseToolContext, visualSceneKey } from '../web/src/toolScene.js';
 import { validateDocument, defaultDocument } from '../web/src/document.js';
 
 const dock = JSON.parse(readFileSync(new URL('../docs/hardware/wingman-dock-reference-2026-11-30.json', import.meta.url)));
@@ -102,15 +102,13 @@ test('pose and sequence snapshots retain their tool and load through edits and e
   assert.match(toolContextLabel(legacy.poses[0].tool_context),/unassigned/);
   assert.throws(() => validateDocument({...imported,poses:[{...pose,tool_context:{tool:'bogus',tool_scene:null}}]}),/saved pose tool/);
 });
-test('saved dock is frozen and selection cannot replace an attached tool', () => {
+test('saved dock is frozen', () => {
   const poses = [{name:'docked',q:[...dock.q]}];
   const scene = initialToolScene(poses);
   poses[0].q[0] += .1;
   assert.deepEqual(scene.dock.q, dock.q);
   assert.equal(initialToolScene([]), null);
   assert.equal(initialToolScene([...poses,...poses]), null);
-  assert.equal(selectAssembly(scene,'pipette').configuration,'pipette');
-  assert.throws(() => selectAssembly({...scene,attachment:'attached'},'pipette'), /Return/);
   assert.throws(() => validateToolScene(scene,'gripper'));
 });
 test('import and history retain tool state without asserting physical coupling', () => {
@@ -121,7 +119,7 @@ test('import and history retain tool state without asserting physical coupling',
   const roundtrip=validateDocument(JSON.parse(JSON.stringify(imported)));
   assert.deepEqual(roundtrip.tool_scene,imported.tool_scene);
   assert.equal(roundtrip.tool_scene.confirmed,undefined);
-  const pipette=selectAssembly({...imported.tool_scene,attachment:'docked'},'pipette');
+  const pipette={...imported.tool_scene,attachment:'docked',configuration:'pipette',tcp_m:[...catalogue.configurations.pipette.tcp_m]};
   assert.ok(pipette.tcp_m[0]<-.1, 'Default TCP reaches the added bare nozzle');
   // An existing calibrated/custom TCP is never silently replaced by new CAD.
   pipette.tcp_m=[-.15,.003,.06];

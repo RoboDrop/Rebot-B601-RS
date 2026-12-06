@@ -23,22 +23,22 @@ background services without a new explicit request.
   records; do not rewrite them, and never put the repo back under iCloud.
 - Never run heavy CPU work on this host while any motor may be powered: the
   test suite, builds, CAD/physics scripts, large trace analysis or trace export.
-  The 50 Hz control loop is a Python thread; GIL contention or CPU saturation can
+  The control loop (200 Hz by default) is a Python thread; GIL contention or CPU saturation can
   exceed the 150 ms overrun limit or the 300 ms drive watchdog. Check fresh
   telemetry (`/api/status`: phase and motor states) first, or wait for Release.
 - Keep the trace guard: `GET /api/trace` returns 409 while any motor may be
   powered. Do not move trace building or serialization into the control loop.
-- Current tuning (see README "Control and tuning state"): moving-only friction
-  feedforward on J1–J3 in `hardware.py` (J3 direction-dependent), kp 150 on J1 and
-  kp 100 on J4–J6 in the local profile, in `config/gravity.wingman.json` a link4
-  first-moment correction (`link_moment_corrections`, 0.043/−0.004/0 kg·m) with
-  J2/J3 `measured_bias_nm` constants (−0.194/+0.673 N·m) and no local bias points,
-  fitted 2026-12-06 to the J2–J6 residuals of the two-sided static holds (evidence
-  `docs/hardware/gravity-distal-fit-2026-12-06.json`; it fixed Guide-mode J4 drift,
-  and folded Home is still a contact rest, not a fit target), and the J1–J3 drive `torque_ripple` feedforward
-  in the local profile (evidence: `docs/hardware/drive-torque-ripple-2026-12-02.json`;
-  2026-12-06 refit `docs/hardware/drive-torque-ripple-2026-12-06.json`, fit with
-  `scripts/fit_torque_ripple.py`).
+- Current tuning is listed in `docs/STATUS.md` ("Current control tuning"):
+  moving-only friction feedforward on J1–J3 in `hardware.py` (J3 direction-dependent),
+  the J1–J3 drive `torque_ripple` feedforward and gains (kp 150 J1–J3, 100 J4–J6)
+  in `config/hardware.local.json`, and in `config/gravity.wingman.json` link3/link4
+  `link_moment_corrections` with J2/J3 `measured_bias_nm` constants (fitted
+  2026-12-06 to two-sided static holds; evidence `docs/hardware/gravity-link3-fit-2026-12-06.json`,
+  `gravity-distal-fit-2026-12-06.json`; folded Home is a contact rest, not a fit target).
+  `config/hardware.local.json` is tracked: commit every tuning change with its
+  measured source in the message. Gains must stay inside each drive's MIT range
+  (RS06 kd ≤ 100, RS00 kd ≤ 5); `hardware.check_mit_gains` enforces it because
+  motorbridge clamps silently.
   The ripple phase is tied to motor zero; it disables itself if `model_offset`
   changes, so refit from new slow sweeps after any re-zero. Change these only
   from new measured traces, and record the source next to the value.
@@ -52,8 +52,8 @@ background services without a new explicit request.
   tracking, holds and traces keep the raw measurement, except the live-session
   unload hold (force trip, guide end), which commands that projected pose because
   a reading past the stop cannot be commanded; the trip keeps the raw reading.
-- Live sessions (Live tab, operator decisions 2026-12-03; see README "Live
-  sequencing"): no collision checking (no scene, self-collision or RRT planner);
+- Live sessions (Live tab, operator decisions 2026-12-03; see
+  `docs/operator-guide.md` "Live sequencing"): no collision checking (no scene, self-collision or RRT planner);
   Wingman with gravity support required, because the force guard
   (`force_guard.py`, model baseline on a step's first pass, then its recorded
   pass, with the model guard always kept as a ceiling) is the only contact
@@ -76,14 +76,14 @@ background services without a new explicit request.
   velocities to Go-to-pose edges inside the bounds proven in `motion.py`, and
   each blended curve is re-checked. Keep stops at waits, transfers, gripper,
   Cartesian and force steps.
-- Gravity physical corrections (`base_up_tilt_rad`, `link_moment_corrections`)
-  are code-supported but not installed; adopt only from a new fit and holds.
-- Known open issues: holder slot friction during dock/undock, J2 static/moving
-  disagreement (the static J2 difference at the docking approach was the J4-dependent
-  link4 centre-of-mass error, corrected 2026-12-06; slowly moving J2 reading about
-  −0.45 N·m against the static constant is still untested), J5 gravity residual
-  (±0.3 N·m, unexplained), and residual GIL/scheduling stalls.
-  Do not paper over them by widening limits, tolerances or timeouts.
+- Gravity physical corrections: the installed profile uses link3/link4
+  `link_moment_corrections`; `base_up_tilt_rad` is supported but was rejected by
+  the fit. Change either only from a new fit and new holds. Do not re-enable
+  drive-cogging cancellation in Guide/teaching (J3 runaway, 2026-12-06) until the
+  J3 torque offset in `docs/STATUS.md` is explained.
+- Known open issues and owed hardware checks are in `docs/STATUS.md` (J3 torque
+  offset, J5 residual, holder slot friction, host timing stalls, server thread
+  exhaustion). Do not paper over them by widening limits, tolerances or timeouts.
 
 # Where code belongs
 
@@ -157,7 +157,8 @@ background services without a new explicit request.
 
 # Working on this project
 
-- Read README.md for setup, operation, module responsibilities, and units.
+- Read README.md for setup and module responsibilities, `docs/STATUS.md` for
+  what works and what is open, and `docs/operator-guide.md` for operation and units.
 - Prefer removing obsolete paths and sharing existing helpers over adding another
   abstraction, service, dependency, launcher, or copy of the same implementation.
 - Put disposable calculations under `.runtime/analysis/`; do not retain generated
@@ -208,5 +209,6 @@ background services without a new explicit request.
   `./scripts/physics.sh -m unittest tests.test_physics -v`.
 - For UI checks: build, then run `./scripts/python.sh -m rebot_planner.server --port 8877`
   without hardware/execution flags. Stop only the test server you started.
-- Keep README.md accurate when behavior, commands, paths, or scope changes.
+- Keep README.md, `docs/STATUS.md` and `docs/operator-guide.md` accurate when
+  behavior, commands, paths, tuning or scope changes.
   Retain the host-network safety requirements above without weakening them.

@@ -89,8 +89,8 @@ removed. Recorded failures showed those gates restored full position stiffness
 before guidance began. Joint travel, collision, feedback, watchdog, temperature,
 CAN/drive and playback tracking protections remain unchanged.
 
-The local implementation retains the commissioned 50 Hz command timing instead
-of copying the upstream 500 Hz setting, and uses the Wingman load/model instead
+The local implementation runs at the session command rate (200 Hz by default,
+at most 400 Hz) instead of copying the upstream 500 Hz setting, and uses the Wingman load/model instead
 of upstream gripper inertials. Gravity remains bounded and rate-limited in the
 existing isolated-worker path. The example's automatic homing is not used:
 Pause holds, and explicit Release turns all installed motors off. These are

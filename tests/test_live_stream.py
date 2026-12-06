@@ -620,20 +620,6 @@ class LiveStreamTests(StreamHelpers, unittest.TestCase):
         self.run_stream(stream, lambda: self.idle(stream) and stream.live_status()['queue']['index'] == 1)
         np.testing.assert_allclose(stream.sample(time.monotonic())[0][0], target(.1), atol=1e-9)
 
-    def test_reanchor_requires_rest_and_clears_history(self):
-        stream, _ = self.make()
-        stream.live_run([self.goto('a', target(.1))], 1., self.next())
-        self.run_stream(stream, lambda: not stream.status()['stopped'])
-        with self.assertRaises(ValueError):
-            stream.reanchor(target(.2))
-        self.run_stream(stream, lambda: self.idle(stream) and stream.live_status()['queue']['index'] == 1)
-        self.assertEqual(len(stream.history), 1)
-        stream.reanchor(target(.3))
-        self.assertEqual(stream.history, [])
-        state, stopped = stream.sample(time.monotonic())
-        self.assertTrue(stopped)
-        np.testing.assert_allclose(state[0], target(.3), atol=0)
-
 
 class LiveStreamFixTests(StreamHelpers, unittest.TestCase):
     def test_interrupted_live_move_keeps_its_guard_context_while_stopping(self):

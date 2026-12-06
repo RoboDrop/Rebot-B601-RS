@@ -153,18 +153,6 @@ class JointRecording:
             if not all(row['fresh']):
                 self.gap_count += 1
 
-    def mark(self, joint, endpoint):
-        if type(joint) is not int or not 1 <= joint <= self.motor_count or endpoint not in ('minimum', 'maximum'):
-            raise ValueError('Choose an installed joint and minimum or maximum')
-        with self.lock:
-            if self.finished or self.last is None or not self.last['fresh'][joint - 1] or time.monotonic() - self.started - self.last['t'] > .3:
-                raise ValueError('No fresh reading for this joint; recording continues')
-            marker = {**self.last, 'type': 'endpoint', 'joint': joint, 'endpoint': endpoint}
-            self._write(marker)
-            self.markers = [m for m in self.markers if (m['joint'], m['endpoint']) != (joint, endpoint)]
-            self.markers.append(marker)
-            self.checkpoint()
-
     def summary(self):
         with self.lock:
             return {**self.metadata, 'samples': self.count, 'raw_min_rad': list(self.minimum),

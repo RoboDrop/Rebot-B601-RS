@@ -1993,12 +1993,6 @@ class Hardware:
                 raise ValueError("Recording is still finishing its disk write")
         return self.status()
 
-    def mark_recording(self, joint, endpoint):
-        if not self.recording_active or not self.survey:
-            raise ValueError("Start recording before marking endpoints")
-        self.survey.mark(joint, endpoint)
-        return self.status()
-
     def survey_snapshot(self):
         if not self.survey:
             raise ValueError("No joint recording available in this session")

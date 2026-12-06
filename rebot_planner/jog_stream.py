@@ -415,23 +415,6 @@ class JogStream:
             raise ValueError('Freeze needs seven finite joint values')
         self.frozen = (next(self._freeze_serial), now, q, trip, kind)
 
-    def reanchor(self, q):
-        """Restart the timeline at rest at q (e.g. after hand guiding); clears history."""
-        q = np.array(q, dtype=float)
-        if q.shape != (7,) or not np.isfinite(q).all():
-            raise ValueError('Re-anchor needs seven finite joint values')
-        if self.tool == 'wingman':
-            q[6] = 0.
-        with self.lock:
-            now = time.monotonic()
-            if (self._pending_freeze() or self.replay or self.history_request or self._live_busy()
-                    or self.direction or not self._sample(now)[1]):
-                raise ValueError('Stop the arm before re-anchoring jogging')
-            self.generation += 1
-            self.recording, self.wait_for_hold = None, False
-            self.history, self.history_cursor = [], 0
-            self.timeline = [(now, {'duration': 0., 'end': q.tolist(), 'pieces': []})]
-
     def live_context(self, now):
         """LOCK-FREE (CAN thread): metadata of the live move being executed, or None."""
         if self._pending_freeze() is not None:

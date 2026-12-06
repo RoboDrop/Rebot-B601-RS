@@ -3,7 +3,7 @@
 **FAILED PHYSICAL FIT — do not reprint this revision.** The user reported
 ejector-barrel interference, loose grip, and upward slipping during tip pickup.
 The original geometric checks did not validate those behaviors. See the
-[v3 redesign and fit gauges](../wingman-pipette-harness-v3/README.md). The content
+[v3 redesign and fit gauges](../wingman-pipette-harness-v3-1mm/README.md). The content
 below records the original v2 design, not a recommendation to use it.
 
 This revision fits `fidelity_pipet_export.stl` at its original scale, replacing the
