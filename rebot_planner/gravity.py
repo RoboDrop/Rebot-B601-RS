@@ -177,6 +177,21 @@ def validate_profile(data):
         value = data.get(name)
         if type(value) not in (float, int) or not np.isfinite(value) or not low <= value <= high:
             raise ValueError(f'Invalid {name}.')
+    if 'guide_excursion_rad' in data:
+        value = data['guide_excursion_rad']
+        if type(value) not in (float, int) or not np.isfinite(value) or not .05 <= value <= GUIDE_EXCURSION_MAX_RAD:
+            raise ValueError(f'guide_excursion_rad must be within 0.05-{GUIDE_EXCURSION_MAX_RAD:g} rad.')
+
+
+# Guide/teaching travel limit (2026-12-06). Hand guiding follows the measured pose,
+# so a feedforward error has nothing but damping and friction to stop it: with a
+# ~0.3-0.5 N·m J3 over-support (exposed when drive ripple was cancelled) the
+# untouched forearm rose 14 -> 109 deg at ~7 deg/s until the support envelope
+# tripped. No joint may move further than this from where guiding (re)started;
+# past it the session holds stiffly at the measured pose. Re-arming Guide or
+# resuming gravity mode re-anchors it. A backstop, not a substitute for the model.
+GUIDE_EXCURSION_RAD = float(np.radians(30.))
+GUIDE_EXCURSION_MAX_RAD = float(np.radians(90.))
 
 
 class TeachingTransition:
@@ -191,6 +206,13 @@ class TeachingTransition:
         self.hold_kp, self.hold_kd = (np.asarray(config[key][:6]) for key in ('kp', 'kd'))
         self.kp, self.kd = (np.asarray(profile[key]) for key in ('teaching_kp', 'teaching_kd'))
         self.duration = profile['teaching_transition_s']
+        self.excursion_limit = float(profile.get('guide_excursion_rad', GUIDE_EXCURSION_RAD))
+
+    def excursion(self, measured):
+        """(joint number, degrees moved) for the joint furthest past the travel limit, else None."""
+        moved = np.abs(np.asarray(measured, dtype=float)[:6] - self.start[:6])
+        joint = int(np.argmax(moved))
+        return (joint + 1, float(np.degrees(moved[joint]))) if moved[joint] > self.excursion_limit else None
 
     def update(self, elapsed, measured):
         u = np.clip(elapsed / self.duration, 0., 1.)

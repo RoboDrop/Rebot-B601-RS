@@ -1,0 +1,79 @@
+{
+ "date": "2026-12-06",
+ "scope": "Bare arm (removable adapter not in the holder), Wingman robot side, gravity profile config/gravity.wingman.json.",
+ "trigger": "Guide test with drive-ripple cancellation (reverted, f7aab6f): untouched J3 rose 14 -> 109 deg at ~7 deg/s, damping-limited, until the support envelope tripped. At steady speed the true J3 load is the gravity feedforward minus kd*v (kd 2.5) minus ~0.05 N m Coulomb, so the over-support was +0.19 N m at J3 23 deg rising to ~+0.5 N m at 80-100 deg (still ~0.5 where the feedforward crosses zero): a forearm centre-of-mass direction error, which the link4-6 terms cannot express. Earlier untouched Guide runs parked J3 ~2 deg up in a drive-ripple valley consistent with the same excess.",
+ "data": "48 two-sided static holds (37 from 2026-12-03, 11 from 2026-12-06 fold/wrist surveys) for J2-J6, plus 19 half-second bins of the runaway as J3-only quasi-static points.",
+ "fit": {
+  "terms": "link3 (x,y) and link4 (x,y) first mass moments + J2/J3 constants",
+  "link3_kg_m": [
+   0.0084,
+   -0.0492,
+   0.0
+  ],
+  "link4_kg_m": [
+   0.0433,
+   -0.0025,
+   0.0
+  ],
+  "measured_bias_nm": [
+   0.0,
+   -0.088,
+   0.539,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "note": "Unbounded fit gave |link3| 0.052 kg m; scaled to the 0.05 kg m profile bound and the other terms refit around it."
+ },
+ "results": {
+  "previous_profile": {
+   "holds_rms_j2_j6_nm": [
+    0.141,
+    0.105,
+    0.146,
+    0.115,
+    0.047
+   ],
+   "runaway_j3_mean_error_nm": 0.426
+  },
+  "new_profile_in_sample": {
+   "holds_rms_j2_j6_nm": [
+    0.13,
+    0.092,
+    0.142,
+    0.115,
+    0.047
+   ],
+   "runaway_j3_mean_error_nm": 0.053
+  },
+  "leave_one_pose_out_unbounded": {
+   "holds_rms_j2_j6_nm": [
+    0.137,
+    0.097,
+    0.145,
+    0.115,
+    0.047
+   ],
+   "runaway_j3_mean_error_nm": 0.048
+  },
+  "alternatives_rejected": "link4-6 moments and per-joint constants without link3 left the runaway error at +0.22 or worse; J4 (-43 deg) and J5 (+46 deg) single-pose errors are asymmetric and not fitted by any centre-of-mass term (suspected J4/J5 drive ripple, never swept)."
+ },
+ "previous_values": {
+  "link_moment_corrections": {
+   "link4": [
+    0.043,
+    -0.0041,
+    0.0
+   ]
+  },
+  "measured_bias_nm": [
+   0.0,
+   -0.194,
+   0.673,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "scripts": ".runtime/analysis/followups-2026-12-06/fit_link3.py, foldsurvey.py, live_drift.py; traces trace-fold.json, trace-wrist.json, trace_guide_runaway.json there."
+}

@@ -60,19 +60,24 @@
   "teaching_transition_s": 0.5,
   "measured_bias_nm": [
     0.0,
-    -0.194,
-    0.673,
+    -0.088,
+    0.539,
     0.0,
     0.0,
     0.0
   ],
   "measured_bias_source": "2026-12-06 refit (docs/hardware/gravity-distal-fit-2026-12-06.json): link4 first-moment correction and J2/J3 constants fitted jointly to the J2-J6 residuals of the 37 two-sided static holds of the 2026-12-02/03 surveys (bare robot-side adapter), unsigned ripple removed with the 2026-12-06 coefficients; leave-one-pose-group-out rms J2/J3/J4 0.141/0.106/0.161 N m against 0.177/0.148/0.41 before. Fixes J4 under-support near level wrist (Guide-mode drift) and replaces the local J2/J3 bias points.",
   "link_moment_corrections": {
+    "link3": [
+      0.0084,
+      -0.0492,
+      0.0
+    ],
     "link4": [
-      0.043,
-      -0.0041,
+      0.0433,
+      -0.0025,
       0.0
     ]
   },
-  "gravity_fit_source": "2026-12-06 refit (docs/hardware/gravity-distal-fit-2026-12-06.json): link4 first-moment correction and J2/J3 constants fitted jointly to the J2-J6 residuals of the 37 two-sided static holds of the 2026-12-02/03 surveys (bare robot-side adapter), unsigned ripple removed with the 2026-12-06 coefficients; leave-one-pose-group-out rms J2/J3/J4 0.141/0.106/0.161 N m against 0.177/0.148/0.41 before. Fixes J4 under-support near level wrist (Guide-mode drift) and replaces the local J2/J3 bias points."
+  "gravity_fit_source": "2026-12-06 refit (docs/hardware/gravity-link3-fit-2026-12-06.json): link3 + link4 first moments and J2/J3 constants fitted jointly to 48 two-sided holds (3-Dec + 6-Dec, bare arm) and the 6-Dec Guide runaway as J3 quasi-static points; link3 capped at the 0.05 kg m bound. Previous: link4 [0.043,-0.0041,0], J2/J3 -0.194/+0.673."
 }

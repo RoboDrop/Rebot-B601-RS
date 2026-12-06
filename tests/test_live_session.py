@@ -461,6 +461,26 @@ class LiveSessionTests(unittest.TestCase):
         np.testing.assert_allclose(hw.hold_target, self.goto('b', [-.05])['q'], atol=1e-9)
         self.release(hw)
 
+    def test_guide_runaway_past_the_travel_limit_ends_in_a_stiff_hold(self):
+        hw, app = self.make()
+        lease = self.start(hw, app)
+        app.post('/api/live/guide', {'lease': lease, 'sequence': next(self.sequence), 'on': True})
+        self.pump(hw, lease, lambda s: s['phase'] == 'teaching' and s['live']['mode'] == 'guide')
+        start = np.array(hw.actual)
+        def creep(state):
+            if state['live']['mode'] == 'guide':
+                hw.motors[0].pos += .02        # Untouched drift, ~1 rad/s at the 50 ms pump.
+        state = self.pump(hw, lease, lambda s: s['live']['mode'] == 'hold' and self.idle(s), on_tick=creep)
+        self.assertEqual(state['phase'], 'holding')
+        self.assertIn('Guide stopped: J1 moved', state['live']['guide_error'] if 'guide_error' in state['live']
+                      else hw.live_guide_error)
+        moved = abs(np.array(hw.actual)[0] - start[0])
+        self.assertGreater(moved, np.radians(30)); self.assertLess(moved, np.radians(30) + .1)
+        last = [c for c in hw.controller.calls if c[0] == 'command' and c[1] == 0][-1]
+        self.assertEqual(last[4], hw.config['kp'][0])  # Commissioned stiffness.
+        self.assertTrue(all(m.enabled for m in hw.motors))
+        self.release(hw)
+
     def test_guide_time_limit_returns_to_stiff_hold(self):
         hw, app = self.make(teaching_seconds=1)
         lease = self.start(hw, app)

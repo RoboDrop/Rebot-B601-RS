@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rebot_planner.gravity import GravityModel, EndpointAccuracy, TeachingTransition, load_profile, gravity_bias
+from rebot_planner.gravity import GravityModel, EndpointAccuracy, TeachingTransition, load_profile, gravity_bias, validate_profile
 from rebot_planner.collision_monitor import CollisionMonitor, GravityPoseLag
 from rebot_planner.model import ROOT, HOME, RobotModel
 
@@ -216,6 +216,23 @@ class GravityTests(unittest.TestCase):
             np.testing.assert_allclose(kp, 150 + blend * (15-150))
             np.testing.assert_allclose(kd, 10 + blend * (2.5-10))
             self.assertEqual(ready, elapsed >= .5)
+
+    def test_travel_limit_reports_the_joint_past_it_and_is_bounded(self):
+        config = {'kp': [150]*7, 'kd': [10]*7}
+        transition = TeachingTransition(np.zeros(7), config, profile())
+        self.assertAlmostEqual(transition.excursion_limit, np.radians(30))
+        q = np.zeros(7); q[2] = np.radians(29)
+        self.assertIsNone(transition.excursion(q))
+        q[2] = np.radians(31); q[4] = -np.radians(10)
+        joint, deg = transition.excursion(q)
+        self.assertEqual(joint, 3); self.assertAlmostEqual(deg, 31, places=6)
+        q[:] = 0; q[0] = -np.radians(40)
+        self.assertEqual(transition.excursion(q)[0], 1)
+        narrow = {**profile(), 'guide_excursion_rad': .2}
+        self.assertEqual(TeachingTransition(np.zeros(7), config, narrow).excursion_limit, .2)
+        for bad in (0.01, 2.0, 'x'):
+            with self.assertRaisesRegex(ValueError, 'guide_excursion_rad'):
+                validate_profile({**profile(), 'guide_excursion_rad': bad})
 
     def test_seeed_teaching_target_follows_motion_instead_of_latching_home(self):
         config = {'kp': [150]*7, 'kd': [10]*7}

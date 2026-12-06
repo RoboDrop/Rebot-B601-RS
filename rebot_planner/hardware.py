@@ -2487,6 +2487,12 @@ class Hardware:
                     elif self.teaching_session:
                         if elapsed >= plan['duration']:
                             raise SupportPause('Teaching time ended; powered hold requested')
+                        moved = teaching_transition.excursion(measured)
+                        if moved is not None:
+                            raise SupportPause(
+                                f'Gravity mode stopped: J{moved[0]} moved {moved[1]:.0f}° from where guiding started '
+                                f'(limit {np.degrees(teaching_transition.excursion_limit):.0f}°). Holding; '
+                                'resume gravity mode to continue from here.')
                         target, stiffness, damping, guidance_ready = teaching_transition.update(elapsed, measured)
                         velocity = np.zeros(7)
                         self.phase = 'teaching' if guidance_ready else 'teaching_transition'
@@ -2495,6 +2501,10 @@ class Hardware:
                             guide_end = 'timeout'
                         elif guide_end is None and now - jog_stream.input_at > INPUT_TIMEOUT:
                             guide_end = 'input'
+                        elif guide_end is None:
+                            guide['moved'] = guide['transition'].excursion(measured)
+                            if guide['moved'] is not None:
+                                guide_end = 'excursion'
                         if guide_end is None:
                             # Readings within the noise band past a recorded stop (e.g. the
                             # folded-Home bumper) are the arm on that stop: command the stop.
@@ -2513,10 +2523,15 @@ class Hardware:
                             target[6] = last_target[6]
                             velocity = np.zeros(7)
                             jog_stream.freeze(now, target, None, kind='halt' if guide_end == 'halt' else 'guide')
+                            moved_by, limit = guide.get('moved'), guide['transition'].excursion_limit
                             guide = None
                             self.live_guide = self.live_guide_until = None
                             if guide_end == 'timeout':
                                 self.live_guide_error = 'Guide time ended; holding at the measured pose.'
+                            elif guide_end == 'excursion':
+                                self.live_guide_error = (
+                                    f'Guide stopped: J{moved_by[0]} moved {moved_by[1]:.0f}° from where guiding started '
+                                    f'(limit {np.degrees(limit):.0f}°). Holding; turn Guide on again to continue.')
                             elif guide_end == 'input':
                                 self.live_guide_error = 'Controller input stopped arriving; guide ended in a hold.'
                             hold_window = _HoldPositionWindow(self.motor_count)

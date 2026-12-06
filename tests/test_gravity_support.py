@@ -77,6 +77,8 @@ class GravitySupportTests(unittest.TestCase):
             nonlocal injected
             clock.now = max(clock.now, deadline)
             if scenario != 'heartbeat': hw.last_heartbeat = clock.now
+            if scenario == 'runaway' and hw.phase == 'teaching':
+                hw.motors[2].pos += .01  # Untouched creep, ~0.5 rad/s at 50 Hz.
             if scenario == 'guide' and hw.phase == 'teaching' and 102. < clock.now < 102.5:
                 hw.motors[1].pos += .005  # .25 rad/s, previously latched a stiff hold.
             inject_at = 100.2 if scenario == 'release_transition' else 106.5 if scenario in ('guide', 'release_teaching') else 101.6
@@ -155,6 +157,20 @@ class GravitySupportTests(unittest.TestCase):
                 self.assertNotIn('fault', hw.trace.metadata)
                 self.assertEqual(hw.phase, 'ready')
                 self.assertEqual(hw.error, '')
+
+    def test_teaching_runaway_past_the_travel_limit_holds_stiffly(self):
+        hw, observations = self.run_scenario('runaway')
+        self.assertEqual(len(observations), 1, hw.error)
+        reason, enabled, disabled = observations[0]
+        self.assertIn('Gravity mode stopped: J3 moved', reason)
+        self.assertIn('limit 30°', reason)
+        self.assertEqual((enabled, disabled), ([True] * 6, []))
+        guided = [r for r in hw.motion_trace()['samples'] if r['phase'] == 'teaching']
+        moved = abs(guided[-1]['actual_position'][2] - guided[0]['actual_position'][2])
+        self.assertLess(moved, np.radians(30) + .05)       # Stopped at the limit, not the envelope.
+        commands = [c for c in hw.controller.calls if c[0] == 'command']
+        self.assertGreater(commands[-1][4], 15.)             # Stiff hold, not hand guiding.
+        self.assertEqual(hw.phase, 'ready')
 
     def test_guidance_follows_hand_with_seeed_basic_gains_without_latching(self):
         hw, observations = self.run_scenario('guide')
