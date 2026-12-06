@@ -240,6 +240,16 @@ def wait_control_deadline(abort, deadline, clock=None, sleep=None):
         sleep(min(.001, remaining))
 
 
+# Command update rates. Everything the powered loop times is in seconds (trajectory
+# sampling, overrun, gravity slew, holds), except the live force guard, which
+# smooths and debounces per tick (EWMA alpha 0.3, three consecutive ticks) and was
+# measured at 50 Hz. At 200 Hz those would act 4x faster, so live sessions stay at
+# <=100 Hz until the guard is re-measured. 200 Hz is an evaluation rate: one tick
+# is 5 ms, against ~1.6 ms of CAN traffic for seven MIT frames and their replies at
+# 1 Mbit/s. Loop timing is recorded in every trace (control_stages, deadline_lateness).
+CONTROL_RATES_HZ = (50, 100, 200)
+LIVE_MAX_CONTROL_HZ = 100
+
 # Live sessions (operator decisions 2026-12-03): force guard and recorded passes.
 LIVE_PASS_POOL = 8          # preallocated PassRecorders (about 1.3 MB), reused
 LIVE_RECORDINGS = 16        # finalized recorded passes kept per session (by item id)
@@ -543,7 +553,7 @@ class Hardware:
             for x in c["kd"]:
                 bounded(x, 0, 10, "KD")
             bounded(c.get("gripper_m_per_rad"), 0.0001, 0.05, "Gripper meters/radian")
-            bounded(self.control_hz, 20, 100, "Control frequency")
+            bounded(self.control_hz, 20, max(CONTROL_RATES_HZ), "Control frequency")
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
             bounded(c.get("max_temperature_c"), 20, 80, "Temperature cutoff")
 
@@ -971,8 +981,8 @@ class Hardware:
 
     def set_control_rate(self, hz):
         """Apply to the next worker only; never write motor or profile settings."""
-        if type(hz) not in (int, float) or hz not in (50, 100):
-            raise ValueError("Command update rate must be 50 or 100 Hz")
+        if type(hz) not in (int, float) or hz not in CONTROL_RATES_HZ:
+            raise ValueError("Command update rate must be 50, 100 or 200 Hz")
         with self.lock:
             if (self.phase != "ready" or not self.controller or self.recording_active
                     or (self.worker and self.worker.is_alive())):
@@ -1750,6 +1760,9 @@ class Hardware:
                     raise ValueError("Run deadline must be between 1 and 1800 seconds")
             if plan.get("simulation_only"):
                 raise ValueError("Simulation-only plans cannot execute on physical hardware")
+            if plan.get('live') and self.control_hz > LIVE_MAX_CONTROL_HZ:
+                raise ValueError(f'Live sessions run at up to {LIVE_MAX_CONTROL_HZ} Hz: the force guard counts '
+                                 'control ticks. Choose 50 or 100 Hz before starting a live session.')
             if not self.allow_execution:
                 raise ValueError(
                     "Physical execution is disabled; restart with --allow-physical-execution"

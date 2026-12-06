@@ -17,7 +17,8 @@ Units and sign conventions (all model coordinates, J1-J6 only):
 - ``v_cmd``: commanded joint velocity, rad/s (only its sign is used).
 - ``s``: path progress of the active move, 0 at its start and 1 at its end.
 
-The CAN thread calls ``ForceGuard.update`` once per 50 Hz tick; it uses only small
+The CAN thread calls ``ForceGuard.update`` once per control tick (measured at 50 Hz; live sessions
+are refused above hardware.LIVE_MAX_CONTROL_HZ because the smoothing and debounce count ticks); it uses only small
 fixed-size arrays and allocates nothing except the trip dict when it trips.
 Recorded-pass binning (``PassRecorder.finalize``) belongs off the CAN thread.
 """

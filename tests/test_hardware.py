@@ -197,7 +197,7 @@ class HardwareTests(unittest.TestCase):
         with self.assertRaises(ValueError): hw.set_control_rate(100)
         hw.connect()
         calls = list(hw.controller.calls)
-        for bad in (True, None, "100", 49, 75, 101, float("nan")):
+        for bad in (True, None, "100", 49, 75, 101, 150, 201, 400, float("nan")):
             with self.assertRaises(ValueError): hw.set_control_rate(bad)
         with self.assertRaisesRegex(ValueError, "only control_hz"):
             app.post("/api/control-rate", {"control_hz": 100, "kp": [1]*7})
@@ -217,8 +217,19 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(hw.control_hz, 100)
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_live_sessions_are_refused_above_the_force_guard_rate(self):
+        hw = self.make()
+        hw.connect()
+        hw.set_control_rate(200)
+        self.assertEqual(hw.control_hz, 200)
+        with self.assertRaisesRegex(ValueError, "Live sessions run at up to 100 Hz"):
+            hw.execute({**self.plan(), "live": True, "jog": True})
+        self.assertEqual(hw.phase, "ready")
+        self.assertIsNone(hw.worker)
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
     def test_both_rates_skip_delayed_sends_and_stop_every_motor(self):
-        for hz in (50, 100):
+        for hz in (50, 100, 200):
             hw = self.make()
             hw.connect()
             hw.set_control_rate(hz)
