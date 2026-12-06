@@ -642,9 +642,14 @@ class HardwareTests(unittest.TestCase):
         stale = {**config, "model_offset": [0.1, 0.25, 0.3, 0, 0, 0, 0]}
         self.assertIsNone(torque_ripple_spec(stale))
         self.assertIsNone(torque_ripple_spec({"model_offset": [0] * 7}))
-        bad = json.loads(json.dumps(config)); bad["torque_ripple"]["joints"][0]["unsigned_nm"] = [0., 0.5]
+        bad = json.loads(json.dumps(config)); bad["torque_ripple"]["joints"][0]["unsigned_nm"] = [0., 0.55]
         with self.assertRaisesRegex(ValueError, "within"):
             torque_ripple_spec(bad)
+        # The 2026-12-06 measured amplitude (~0.43 N·m) is admitted, and the sum stays clipped.
+        measured = json.loads(json.dumps(config)); measured["torque_ripple"]["joints"][0]["unsigned_nm"] = [0., -0.45]
+        measured["torque_ripple"]["joints"][0]["signed_nm"] = [0., -0.4]
+        target = np.zeros(7); target[0] = np.pi / 2 / 126
+        self.assertAlmostEqual(ripple_feedforward(torque_ripple_spec(measured), target, np.full(7, .3))[0], -0.6)
 
     def test_geometry_pose_projects_only_noise_band_overruns(self):
         from rebot_planner.model import PROFILE

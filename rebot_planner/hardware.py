@@ -105,8 +105,12 @@ def moving_friction(velocity):
 # coefficients fitted from slow powered sweeps. It is feedforward on the
 # commanded angle only, faded with commanded velocity like friction, so holds,
 # stops and teaching carry none of it. It is disabled if model_offset changed.
-RIPPLE_LIMIT_NM = 0.4
-RIPPLE_COEFFICIENT_LIMIT_NM = 0.3
+# Bounds against a bad fit. Raised from 0.4/0.3 on 2026-12-06: 200 Hz sweeps fitted
+# with scripts/fit_torque_ripple.py (planned-acceleration inertia, filtered
+# regressors) put the first-harmonic ripple at ~0.41 N·m on J1/J2 (0.29 on J3),
+# about twice the 2026-12-02 values, whose method under-estimates (see the script).
+RIPPLE_LIMIT_NM = 0.6
+RIPPLE_COEFFICIENT_LIMIT_NM = 0.5
 
 
 def torque_ripple_spec(config):
@@ -123,7 +127,7 @@ def torque_ripple_spec(config):
         row = [np.asarray(joint.get(key), dtype=float) for key in ('unsigned_nm', 'signed_nm')]
         if any(r.shape != (2 * harmonics,) or not np.all(np.isfinite(r))
                or np.any(np.abs(r) > RIPPLE_COEFFICIENT_LIMIT_NM) for r in row):
-            raise ValueError('torque_ripple coefficients must be finite and within ±0.3 N·m')
+            raise ValueError(f'torque_ripple coefficients must be finite and within ±{RIPPLE_COEFFICIENT_LIMIT_NM} N·m')
         rows.append(row)
     offsets = spec.get('model_offset')
     if (not isinstance(offsets, list) or len(offsets) != len(rows)

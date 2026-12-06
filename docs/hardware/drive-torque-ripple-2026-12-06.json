@@ -1,0 +1,263 @@
+{
+ "date": "2026-12-06",
+ "scope": "Bare arm (removable adapter not in the holder; plans model it docked), J1-J3 RobStride drives in host MIT mode at 200 Hz, branch control/metal-inspired.",
+ "finding": "The J1-J3 drive torque ripple (126 cycles per output revolution) is about twice the 2026-12-02 estimate: first-harmonic 0.41-0.47 N m on J1/J2 and 0.26-0.29 N m on J3. The 2026-12-02 coefficients cancelled about half of it. The old method under-estimates: its inertia regressor came from the tracking error, which itself carries the ripple, and its regressors were not filtered like the torque (on synthetic sweeps it recovered ~80%).",
+ "method": "scripts/fit_torque_ripple.py on runs of projects/drive-ripple-sweeps-2026-12-02.json (J1 -63..-28 deg, J2 62..95 deg, J3 40..70 deg, step speed 5) at 200 Hz: servo correction kp*e+kd*de plus the ripple feedforward sent in that run, band-passed 0.8-10 Hz with the regressors filtered alike; inertia from the planned acceleration; samples with ripple frequency 1.2-8 Hz; 3 harmonics unsigned and direction-signed. Hold-out: first half of each joint's sweeps fitted, second half scored.",
+ "runs": {
+  "A": {
+   "coefficients": "2026-12-02",
+   "fit": [
+    {
+     "joint": 1,
+     "samples": 2602,
+     "fit_r2": 0.975,
+     "holdout_r2_second_half": 0.966,
+     "first_harmonic_nm": {
+      "unsigned": 0.412,
+      "signed": 0.059
+     },
+     "ripple_needed_rms_nm": 0.2933,
+     "servo_band_rms_nm": 0.136,
+     "installed_explains_r2": 0.79
+    },
+    {
+     "joint": 2,
+     "samples": 2507,
+     "fit_r2": 0.913,
+     "holdout_r2_second_half": 0.903,
+     "first_harmonic_nm": {
+      "unsigned": 0.413,
+      "signed": 0.143
+     },
+     "ripple_needed_rms_nm": 0.3024,
+     "servo_band_rms_nm": 0.2332,
+     "installed_explains_r2": 0.456
+    },
+    {
+     "joint": 3,
+     "samples": 2338,
+     "fit_r2": 0.845,
+     "holdout_r2_second_half": 0.836,
+     "first_harmonic_nm": {
+      "unsigned": 0.294,
+      "signed": 0.032
+     },
+     "ripple_needed_rms_nm": 0.2113,
+     "servo_band_rms_nm": 0.1192,
+     "installed_explains_r2": 0.73
+    }
+   ]
+  },
+  "B": {
+   "coefficients": "fit of A",
+   "fit": [
+    {
+     "joint": 1,
+     "samples": 2604,
+     "fit_r2": 0.981,
+     "holdout_r2_second_half": 0.976,
+     "first_harmonic_nm": {
+      "unsigned": 0.425,
+      "signed": 0.016
+     },
+     "ripple_needed_rms_nm": 0.2994,
+     "servo_band_rms_nm": 0.0691,
+     "installed_explains_r2": 0.947
+    },
+    {
+     "joint": 2,
+     "samples": 2508,
+     "fit_r2": 0.925,
+     "holdout_r2_second_half": 0.918,
+     "first_harmonic_nm": {
+      "unsigned": 0.474,
+      "signed": 0.015
+     },
+     "ripple_needed_rms_nm": 0.3344,
+     "servo_band_rms_nm": 0.1508,
+     "installed_explains_r2": 0.811
+    },
+    {
+     "joint": 3,
+     "samples": 2334,
+     "fit_r2": 0.795,
+     "holdout_r2_second_half": 0.792,
+     "first_harmonic_nm": {
+      "unsigned": 0.261,
+      "signed": 0.008
+     },
+     "ripple_needed_rms_nm": 0.1871,
+     "servo_band_rms_nm": 0.1071,
+     "installed_explains_r2": 0.74
+    }
+   ]
+  },
+  "C": {
+   "coefficients": "mean of the A and B fits (installed on the branch profile)"
+  }
+ },
+ "consistency": "Unsigned first harmonic A vs B: J1 0.412/0.425 N m at -99/-100 deg, J2 0.413/0.474 at -101/-97 deg, J3 0.294/0.261 at -121/-128 deg. The direction-signed term changed phase between runs (noise), so the two fits were averaged.",
+ "results_servo_ripple_left_rms_nm": {
+  "A (2026-12-02)": [
+   0.136,
+   0.233,
+   0.119
+  ],
+  "B": [
+   0.069,
+   0.151,
+   0.107
+  ],
+  "C (final)": [
+   0.047,
+   0.108,
+   0.094
+  ]
+ },
+ "results_wobble_0p8_10hz_rms_deg": {
+  "A (2026-12-02)": [
+   0.0312,
+   0.0504,
+   0.0267
+  ],
+  "B": [
+   0.0202,
+   0.0347,
+   0.0262
+  ],
+  "C (final)": [
+   0.0161,
+   0.0257,
+   0.0238
+  ]
+ },
+ "bounds_change": "hardware.py RIPPLE_COEFFICIENT_LIMIT_NM 0.3 -> 0.5 and RIPPLE_LIMIT_NM 0.4 -> 0.6 to admit the measured amplitude.",
+ "torque_ripple_profile": {
+  "cycles_per_rev": 126,
+  "harmonics": 3,
+  "model_offset": [
+   0.04175836453214288,
+   -0.016745958069805056,
+   -0.010865688309422694
+  ],
+  "joints": [
+   {
+    "joint": 1,
+    "unsigned_nm": [
+     -0.06884,
+     -0.41305,
+     0.02593,
+     0.01791,
+     0.00573,
+     0.01686
+    ],
+    "signed_nm": [
+     0.02174,
+     -0.00321,
+     0.03199,
+     -0.00032,
+     -0.01971,
+     0.00952
+    ],
+    "holdout_r2": [
+     0.966,
+     0.976
+    ]
+   },
+   {
+    "joint": 2,
+    "unsigned_nm": [
+     -0.06782,
+     -0.43749,
+     0.0111,
+     -0.00316,
+     0.00335,
+     -0.00494
+    ],
+    "signed_nm": [
+     0.05888,
+     0.03422,
+     0.00129,
+     -0.00105,
+     -0.00197,
+     0.00142
+    ],
+    "holdout_r2": [
+     0.903,
+     0.918
+    ]
+   },
+   {
+    "joint": 3,
+    "unsigned_nm": [
+     -0.15646,
+     -0.22848,
+     -0.04903,
+     -0.01693,
+     -0.00834,
+     0.00821
+    ],
+    "signed_nm": [
+     0.01034,
+     -0.00655,
+     0.00762,
+     -0.01944,
+     -0.00297,
+     0.01875
+    ],
+    "holdout_r2": [
+     0.836,
+     0.792
+    ]
+   }
+  ],
+  "source": "2026-12-06 refit: mean of scripts/fit_torque_ripple.py fits of two 200 Hz runs of projects/drive-ripple-sweeps-2026-12-02.json (sweep A with the 2026-12-02 coefficients, sweep B with sweep A's); unsigned term consistent between runs (J1 0.41/0.43, J2 0.41/0.47, J3 0.29/0.26 N m), the small direction-signed term was not (averaged). Evidence: .runtime/analysis/metal-inspired-2026-12-06/."
+ },
+ "soft_wrist_evaluation": {
+  "setup": "Same 200 Hz flow-through Home-P1..P4-Home sequence with the final ripple, stiff (J4-J6 kp 100, kd 7.1/5.7/5.7) vs soft (kp 30, kd 3.9/3.1/3.1).",
+  "tracking_rms_deg_j4_j5": {
+   "stiff": [
+    0.314,
+    0.009
+   ],
+   "soft": [
+    0.764,
+    0.133
+   ]
+  },
+  "fast_jitter_deg_j4_j6": {
+   "stiff": [
+    0.0083,
+    0.0044,
+    0.0037
+   ],
+   "soft": [
+    0.0103,
+    0.0077,
+    0.007
+   ]
+  },
+  "torque_jitter_nm_j4_j6": {
+   "stiff": [
+    0.036,
+    0.028,
+    0.025
+   ],
+   "soft": [
+    0.025,
+    0.021,
+    0.018
+   ]
+  },
+  "tool_point_error_rms_mm": {
+   "stiff": 1.23,
+   "soft": 2.06
+  },
+  "tool_point_fast_wobble_rms_mm": {
+   "stiff": 0.158,
+   "soft": 0.161
+  },
+  "conclusion": "Softer wrist gains quiet the wrist motors but let J4 (carrying the wrist and adapter) sag and lag and do not reduce wobble once ripple is cancelled. Keep the option off."
+ },
+ "notes": "Encoder measurements through the model, not an external tool measurement. The fitted phase is tied to motor zero; refit after any re-zero. Traces, plans and fit reports: .runtime/analysis/metal-inspired-2026-12-06/."
+}

@@ -125,8 +125,17 @@ Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
   Cartesian strokes wobble at 2–4 Hz. It is not felt by hand with motors off. Three
   Fourier harmonics fitted from slow powered sweeps are added at the commanded
   angle, faded with commanded velocity like friction (none at rest, in holds or
-  teaching), clipped to ±0.4 N·m, and disabled automatically if `model_offset`
+  teaching), clipped to ±0.6 N·m, and disabled automatically if `model_offset`
   changes. Refit from new slow sweeps after any motor re-zero.
+  **Refit 2026-12-06** (branch profile; evidence `docs/hardware/drive-torque-ripple-2026-12-06.json`):
+  the ripple is about twice the first estimate (first harmonic J1 0.41, J2 0.41–0.47,
+  J3 0.26–0.29 N·m). `scripts/fit_torque_ripple.py` fits it from runs of
+  `projects/drive-ripple-sweeps-2026-12-02.json` (servo correction plus the sent
+  feedforward, planned-acceleration inertia, filtered regressors, hold-out R² 0.97 /
+  0.90 / 0.84). Against the 2026-12-02 coefficients at 200 Hz the ripple left for the
+  servo fell 65 / 54 / 21 % and the 0.8–10 Hz wobble 48 / 49 / 11 % (J1/J2/J3).
+  Coefficient bounds were raised to ±0.5 N·m (total ±0.6) to admit the measured
+  amplitude.
 - **Measured gravity bias** (`config/gravity.wingman.json`, refit 2026-12-04 from
   existing traces; evidence `docs/hardware/gravity-refit-2026-12-03.json`):
   constants J2 −0.698 / J3 +0.944 N·m apply everywhere (medians of 18
@@ -1133,11 +1142,15 @@ server, and launch again. Startup never enables torque. `/api/status` reports
 loaded source/profile hashes, gains, mapping, adapter identity, and command rate;
 compare these with the intended files before physical execution.
 
-**Settings → Command updates** selects 50, 100, 200 or 400 Hz for this server session.
-200 and 400 Hz are for evaluation and are refused for Live sessions: the live force guard
-smooths and debounces per tick (alpha 0.3, three ticks) and was measured at
-50 Hz, so a faster loop would make it trip about four times sooner. Every other
-part of the powered loop is timed in seconds.
+**Settings → Command updates** selects 50, 100, 200 or 400 Hz for this server session;
+the profile's `control_hz` is the startup rate (the branch profile uses 200). The
+live force guard smooths and debounces per tick (alpha 0.3, three ticks) as
+measured at 50 Hz, so it runs on its own 20 ms cadence at any command rate; Live
+sessions are allowed up to 200 Hz. 400 Hz is evaluation-only: one tick takes about
+2.3 ms, 1.9 ms of it six blocking USB sends, so ~9 % of 400 Hz ticks are skipped
+(368 Hz delivered on the arm) with no tracking gain over 200 Hz. Every other part of
+the powered loop is timed in seconds. On the arm, 200 Hz cut J2 tracking error
+~15 % (max ~25 %) against 50 Hz with no skipped ticks or overruns.
 It changes command spacing, independently of motion timing and preview speed.
 The displayed applied rate comes from the server. Changing it requires a
 connected, idle controller and fresh feedback showing all installed motors off;
@@ -1251,6 +1264,15 @@ collision-checked again on its new curve at the normal joint resolution; a hit
 fails planning with the blended step named. The arm no longer settles at a
 passed-through pose, so its endpoint report there is a pass-by reading. Plans
 carry `blending.passes_through` and segments `blend_through`.
+
+**Wrist in free space** (saved with the project, off by default): **Soft between
+poses** blends J4–J6 to the hardware profile's `free_space_wrist` gains (kp/kd per
+joint, validated as no stiffer than the commissioned gains) over 0.3 s after a run
+of Go-to-pose moves starts and back before it ends; every other step, every hold,
+teaching, jog and Live stay stiff. A soft plan is refused when the profile has no
+such gains. Measured 2026-12-06 (kp 30, kd 3.9/3.1/3.1): wrist torque jitter fell
+~30 % but J4 tracking RMS rose 0.31° → 0.76° and tool-point error 1.2 → 2.1 mm with
+unchanged wobble, so stiff remains the recommendation.
 
 **Motion ramps** offers Standard, Gentle, and Extra gentle. Speed is displayed
 as 0.08–100%; 100% runs moving segments three times faster than the previous

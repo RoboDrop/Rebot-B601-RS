@@ -36,7 +36,7 @@ import numpy as np
 from scipy.signal import butter, filtfilt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rebot_planner.hardware import ripple_feedforward, torque_ripple_spec  # noqa: E402
+from rebot_planner.hardware import RIPPLE_COEFFICIENT_LIMIT_NM, ripple_feedforward, torque_ripple_spec  # noqa: E402
 from rebot_planner.model import ROOT  # noqa: E402
 
 CYCLES = 126
@@ -44,7 +44,7 @@ HARMONICS = 3
 BAND_HZ = (0.8, 10.)
 TRIM_S = 0.3
 FIT_RIPPLE_HZ = (1.2, 8.)  # ripple frequency (speed x 126/rev) kept clear of the band edges
-COEFFICIENT_LIMIT_NM = 0.3  # hardware.RIPPLE_COEFFICIENT_LIMIT_NM
+COEFFICIENT_LIMIT_NM = RIPPLE_COEFFICIENT_LIMIT_NM
 
 
 def joint_samples(trace, spec, joint):

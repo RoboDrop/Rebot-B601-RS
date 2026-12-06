@@ -35,7 +35,9 @@ background services without a new explicit request.
   near the fold; no folded-Home point, it is a contact rest) in
   `config/gravity.wingman.json`, refit 2026-12-04 from ripple-corrected two-sided
   static holds (evidence `docs/hardware/gravity-refit-2026-12-03.json`), and the J1–J3 drive `torque_ripple` feedforward
-  in the local profile (evidence: `docs/hardware/drive-torque-ripple-2026-12-02.json`).
+  in the local profile (evidence: `docs/hardware/drive-torque-ripple-2026-12-02.json`;
+  2026-12-06 refit `docs/hardware/drive-torque-ripple-2026-12-06.json`, fit with
+  `scripts/fit_torque_ripple.py`).
   The ripple phase is tied to motor zero; it disables itself if `model_offset`
   changes, so refit from new slow sweeps after any re-zero. Change these only
   from new measured traces, and record the source next to the value.
@@ -62,9 +64,12 @@ background services without a new explicit request.
   not widen guard thresholds, grace or the back-off without new measured traces
   and operator direction. Keep guard work in the CAN thread to small numpy;
   finalize recordings off it.
-- Command rate: 50/100/200/400 Hz per server session; Live sessions are refused
-  above `LIVE_MAX_CONTROL_HZ` (100) because the force guard counts ticks. Do not
-  raise that without re-measuring the guard. `ControlTiming` owns the session's
+- Command rate: 50/100/200/400 Hz per server session. The live force guard runs on
+  its measured 50 Hz cadence (`GUARD_PERIOD_S`) at any rate; Live sessions are
+  refused above `LIVE_MAX_CONTROL_HZ` (200). Keep guard filter/debounce changes
+  tied to new measured live traces.
+- Soft free-space wrist (`soft_wrist`, profile `free_space_wrist`) is opt-in and
+  measured worse for tracking; never let it apply outside Go-to-pose runs. `ControlTiming` owns the session's
   GIL switch interval; restore it on every exit path.
 - Sequence blending (`blend`, off by default) never retimes: it only adds end
   velocities to Go-to-pose edges inside the bounds proven in `motion.py`, and
