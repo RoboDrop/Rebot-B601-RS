@@ -243,14 +243,17 @@ def wait_control_deadline(abort, deadline, clock=None, sleep=None):
 # Command update rates. Everything the powered loop times is in seconds (trajectory
 # sampling, overrun, gravity slew, holds), except the live force guard, which
 # smooths and debounces per tick (EWMA alpha 0.3, three consecutive ticks) and was
-# measured at 50 Hz. At 200 Hz those would act 4x faster, so live sessions stay at
-# <=100 Hz until the guard is re-measured. 200 and 400 Hz are evaluation rates.
+# measured at 50 Hz. It therefore runs on its own GUARD_PERIOD_S cadence whatever
+# the command rate (_LiveControl), so its behaviour per second is the measured one.
+# Live sessions are refused above LIVE_MAX_CONTROL_HZ. 400 Hz is an evaluation rate.
 # Measured 2026-12-06 on the arm: one tick takes ~2.3-2.5 ms (p99 2.8 ms), ~1.9 ms of
 # it six blocking MIT sends through the USB adapter, so 400 Hz (2.5 ms) skips late
 # ticks rather than bursting. Loop timing is in every trace (control_stages,
 # deadline_lateness, skipped_ticks).
 CONTROL_RATES_HZ = (50, 100, 200, 400)
-LIVE_MAX_CONTROL_HZ = 100
+LIVE_MAX_CONTROL_HZ = 200
+GUARD_PERIOD_S = 0.02        # the 50 Hz tick the force guard's filter and debounce were measured at
+GUARD_PERIOD_SLACK_S = 0.0025  # ticks of a 50 Hz loop that arrive this early still count
 
 # Live sessions (operator decisions 2026-12-03): force guard and recorded passes.
 LIVE_PASS_POOL = 8          # preallocated PassRecorders (about 1.3 MB), reused
@@ -299,6 +302,15 @@ class _LiveControl:
         self.idle = {'force_n': None, 'threshold_n': None, 'baseline': None, 'ratio': None,
                      'note': None, 'baseline_note': None}
         self.readout = self.idle
+        self.guard_at = -np.inf   # last guard evaluation (GUARD_PERIOD_S cadence)
+
+    def _guard_due(self, now):
+        """True on the guard's own 50 Hz cadence: the EWMA and the consecutive-tick
+        debounce keep their measured time constants at any command rate."""
+        if now - self.guard_at < GUARD_PERIOD_S - GUARD_PERIOD_SLACK_S:
+            return False
+        self.guard_at = now
+        return True
 
     def torque(self, torque_nm):
         """Model-frame J1-J6 torque (N·m), or None when any report is missing."""
@@ -334,6 +346,8 @@ class _LiveControl:
         self.progress = context['progress'] if context is not None else None
         if self.guard.active:
             self.rest_rated = False
+            # The baseline follows every tick (trace and readout stay current); only the
+            # guard's filter/debounce step and the pass recording keep the 50 Hz cadence.
             np.add(gravity, moving_friction(velocity)[:6], out=self.model)
             if self.ripple_spec is not None:
                 self.model += ripple_feedforward(self.ripple_spec, target, velocity, unsigned_at_rest=True)[:6]
@@ -341,6 +355,8 @@ class _LiveControl:
                 np.add(self.model, lookup(self.recorded, self.progress, out=self.residual), out=self.baseline)
             else:
                 self.baseline[:] = self.model
+            if not self._guard_due(now):
+                return None
             # update() also enforces the rated ceiling while armed.
             trip = self.guard.update(now, tau, self.baseline, force_map, velocity, self.settings,
                                      ceiling=self.ceiling)
@@ -352,6 +368,8 @@ class _LiveControl:
             readout['baseline_note'] = self.note
             self.readout = readout
             return trip
+        if not self._guard_due(now):
+            return None
         return self._rest_rated(tau)
 
     def _rest_rated(self, tau):
@@ -372,11 +390,13 @@ class _LiveControl:
         self.rest_rated = True
         return {**rated, 'no_backoff': 'rated torque exceeded at rest', 'hold': 'commanded'}
 
-    def rated(self, tau, reason):
+    def rated(self, tau, reason, now):
         """Rated-ceiling check only (hand guiding); never backs off."""
         if self.key is not None:
             self._finish()
             self.key = None
+        if not self._guard_due(now):
+            return None
         trip = self.guard.rated_trip(tau)
         if trip is not None:
             trip['no_backoff'] = reason
@@ -390,6 +410,7 @@ class _LiveControl:
         # commanded pose (held arrow keys): no start-of-move grace, or a whole nudge
         # would run at doubled thresholds. Velocity-reversal grace is unchanged.
         self.guard.start(now, self.key, grace=kind != 'nudge')
+        self.guard_at = -np.inf   # a new move is evaluated on its first tick
         forward = context is not None and kind in ('goto', 'move', 'nudge') and context['direction'] == 1
         residual = context.get('baseline') if context is not None else None
         recorded = forward and isinstance(residual, np.ndarray)
@@ -1763,8 +1784,8 @@ class Hardware:
             if plan.get("simulation_only"):
                 raise ValueError("Simulation-only plans cannot execute on physical hardware")
             if plan.get('live') and self.control_hz > LIVE_MAX_CONTROL_HZ:
-                raise ValueError(f'Live sessions run at up to {LIVE_MAX_CONTROL_HZ} Hz: the force guard counts '
-                                 'control ticks. Choose 50 or 100 Hz before starting a live session.')
+                raise ValueError(f'Live sessions run at up to {LIVE_MAX_CONTROL_HZ} Hz (the force guard runs at its '
+                                 'measured 50 Hz cadence). Choose 50, 100 or 200 Hz before starting a live session.')
             if not self.allow_execution:
                 raise ValueError(
                     "Physical execution is disabled; restart with --allow-physical-execution"
@@ -2490,7 +2511,7 @@ class Hardware:
                     if live is not None:
                         tau = live.torque(self.torque_nm)
                         if guide is not None:
-                            trip = live.rated(tau, 'rated torque exceeded while hand guiding')
+                            trip = live.rated(tau, 'rated torque exceeded while hand guiding', now)
                         else:
                             live_context = jog_stream.live_context(now)
                             trip = live.update(now, live_context, not jog_stopped, tau,

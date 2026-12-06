@@ -217,12 +217,31 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(hw.control_hz, 100)
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_force_guard_keeps_its_50_hz_cadence_at_any_command_rate(self):
+        from rebot_planner.hardware import _LiveControl, GUARD_PERIOD_S
+        for hz, jitter in ((50, .001), (100, 0.), (200, 0.), (400, 0.)):
+            live = _LiveControl([1] * 7)
+            calls = []
+            live.guard.update = lambda now, *a, **k: calls.append(now)
+            live.guard.readout = lambda: dict(live.idle)
+            rng = np.random.default_rng(hz)
+            now, end = 10., 12.
+            context = {'move_id': 'm', 'kind': 'goto', 'direction': 1, 'progress': 0., 'force_n': 20.}
+            while now < end:
+                live.update(now, context, True, np.zeros(6), np.zeros(6), None, np.zeros(7), np.zeros(7))
+                now += 1 / hz + rng.uniform(-jitter, jitter)
+            spacing = np.diff(calls)
+            # 50 Hz: every tick, as measured; faster loops: every 20 ms, never faster.
+            self.assertGreaterEqual(spacing.min(), GUARD_PERIOD_S - .0025 - 1e-9, hz)
+            self.assertAlmostEqual(len(calls) / (end - 10.), 50., delta=2., msg=hz)
+            self.assertEqual(calls[0], 10.)  # a new move is evaluated on its first tick
+
     def test_live_sessions_are_refused_above_the_force_guard_rate(self):
         hw = self.make()
         hw.connect()
-        hw.set_control_rate(200)
-        self.assertEqual(hw.control_hz, 200)
-        with self.assertRaisesRegex(ValueError, "Live sessions run at up to 100 Hz"):
+        hw.set_control_rate(400)
+        self.assertEqual(hw.control_hz, 400)
+        with self.assertRaisesRegex(ValueError, "Live sessions run at up to 200 Hz"):
             hw.execute({**self.plan(), "live": True, "jog": True})
         self.assertEqual(hw.phase, "ready")
         self.assertIsNone(hw.worker)
