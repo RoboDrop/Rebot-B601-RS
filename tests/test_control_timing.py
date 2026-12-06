@@ -27,6 +27,58 @@ class ControlTimingTests(unittest.TestCase):
             self.assertNotIn(timing._gc_event, gc.callbacks)
             self.assertFalse(timing.active)
 
+    def test_switch_interval_is_lowered_for_the_session_and_restored(self):
+        before = sys.getswitchinterval()
+        try:
+            sys.setswitchinterval(0.005)
+            timing = ControlTiming()
+            with patch('rebot_planner.control_timing.sys.platform', 'linux'):
+                timing.start()
+            try:
+                self.assertLessEqual(sys.getswitchinterval(), 0.0006)
+                self.assertAlmostEqual(timing.metadata['previous_gil_switch_interval_s'], 0.005)
+            finally:
+                timing.close()
+            self.assertAlmostEqual(sys.getswitchinterval(), 0.005)
+            timing.close()
+            self.assertAlmostEqual(sys.getswitchinterval(), 0.005)
+        finally:
+            sys.setswitchinterval(before)
+
+    def test_switch_interval_is_never_raised_and_a_later_change_is_kept(self):
+        before = sys.getswitchinterval()
+        try:
+            sys.setswitchinterval(0.0002)
+            timing = ControlTiming()
+            with patch('rebot_planner.control_timing.sys.platform', 'linux'):
+                timing.start()
+            self.assertAlmostEqual(sys.getswitchinterval(), 0.0002)
+            timing.close()
+            self.assertAlmostEqual(sys.getswitchinterval(), 0.0002)
+            sys.setswitchinterval(0.005)
+            timing = ControlTiming()
+            with patch('rebot_planner.control_timing.sys.platform', 'linux'):
+                timing.start()
+            sys.setswitchinterval(0.001)  # someone else changed it meanwhile
+            timing.close()
+            self.assertAlmostEqual(sys.getswitchinterval(), 0.001)
+        finally:
+            sys.setswitchinterval(before)
+
+    def test_failed_start_restores_the_switch_interval(self):
+        before = sys.getswitchinterval()
+        native = Mock()
+        native.start.side_effect = RuntimeError('activity unavailable')
+        try:
+            sys.setswitchinterval(0.005)
+            with patch('rebot_planner.control_timing._DarwinActivity', return_value=native), \
+                    patch('rebot_planner.control_timing.sys.platform', 'darwin'):
+                with self.assertRaises(RuntimeError):
+                    ControlTiming().start()
+            self.assertAlmostEqual(sys.getswitchinterval(), 0.005)
+        finally:
+            sys.setswitchinterval(before)
+
     def test_gc_evidence_is_bounded_and_cleanup_keeps_existing_callbacks(self):
         observer = lambda phase, info: None
         gc.callbacks.append(observer)

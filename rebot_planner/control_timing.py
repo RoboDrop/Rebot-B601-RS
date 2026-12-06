@@ -2,6 +2,16 @@
 
 Apple's NSProcessInfo activity and pthread QoS APIs are hints, not hard real-time
 guarantees. No native libraries, assertions or GC callbacks are opened on import.
+
+The CAN loop is a Python thread. Each time it waits on CAN or the clock it gives
+up the interpreter lock, and it gets it back only when the thread holding it
+reaches the switch interval (5 ms by default). A request handler or planner
+thread computing in Python can therefore hold every tick back by up to 5 ms,
+repeatedly. While a powered session runs, the interval is lowered to
+FAST_SWITCH_S and the previous value is restored afterwards. The same change
+took the MakerMods arm SDK (makermods-robotics/maker-arm-sdk, realtime.py) from
+20 Hz back to ~199 Hz with IK running in the same process. It only makes other
+Python threads hand the lock over sooner; it never changes motor commands.
 """
 from collections import deque
 import ctypes
@@ -9,6 +19,8 @@ import gc
 import sys
 import threading
 from time import monotonic, process_time, thread_time, time as wall_time, sleep
+
+FAST_SWITCH_S = 0.0005  # GIL switch interval while a powered session runs (CPython default 0.005)
 
 
 class _MachTimebase(ctypes.Structure):
@@ -118,6 +130,7 @@ class ControlTiming:
         self.gc_pauses = deque(maxlen=16)
         self.metadata = {'platform': sys.platform, 'active': False, 'wait_backend': 'relative_sleep'}
         self.last_wait = None
+        self.saved_switch = self.applied_switch = None
 
     def start(self):
         if self.active:
@@ -127,12 +140,29 @@ class ControlTiming:
                 self.native = _DarwinActivity()
                 self.metadata.update(self.native.start())
             gc.callbacks.append(self._gc_event)
+            self._lower_switch_interval()
             self.active = True
             self.metadata['active'] = True
             return self.metadata
         except BaseException:
             self.close()
             raise
+
+    def _lower_switch_interval(self):
+        # Never raise it: someone may already have chosen a shorter interval.
+        current = sys.getswitchinterval()
+        if current > FAST_SWITCH_S:
+            sys.setswitchinterval(FAST_SWITCH_S)
+            self.saved_switch, self.applied_switch = current, sys.getswitchinterval()
+        self.metadata['gil_switch_interval_s'] = sys.getswitchinterval()
+        self.metadata['previous_gil_switch_interval_s'] = current
+
+    def _restore_switch_interval(self):
+        saved, applied = self.saved_switch, self.applied_switch
+        self.saved_switch = self.applied_switch = None
+        # Leave a value another caller set meanwhile alone.
+        if saved is not None and sys.getswitchinterval() == applied:
+            sys.setswitchinterval(saved)
 
     def _gc_event(self, phase, info):
         # Never collect, disable GC, format stacks, write files or serialize here.
@@ -189,6 +219,7 @@ class ControlTiming:
     def close(self):
         if self._gc_event in gc.callbacks:
             gc.callbacks.remove(self._gc_event)
+        self._restore_switch_interval()
         try:
             if self.native is not None:
                 self.native.close()
