@@ -105,13 +105,6 @@ def moving_friction(velocity):
 # coefficients fitted from slow powered sweeps. It is feedforward on the
 # commanded angle only, faded with commanded velocity like friction, so holds,
 # stops and teaching carry none of it. It is disabled if model_offset changed.
-# Optional `cancel_in_guide` (2026-12-06, default false): Guide and gravity teaching
-# follow the measured pose with kp 15, so nothing resists the at-rest ripple and J3
-# slid up to half a period (1.4°) into the nearest ripple valley the moment the
-# stiffness dropped (Guide retest 2026-12-06: +2.2°, then dead still). With the flag,
-# those commands also carry the unsigned (at-rest) ripple cancellation at the
-# MEASURED angle, so the hand feels a flat joint. Moving, hold and force commands
-# are unchanged.
 # Bounds against a bad fit. Raised from 0.4/0.3 on 2026-12-06: 200 Hz sweeps fitted
 # with scripts/fit_torque_ripple.py (planned-acceleration inertia, filtered
 # regressors) put the first-harmonic ripple at ~0.41 N·m on J1/J2 (0.29 on J3),
@@ -136,14 +129,11 @@ def torque_ripple_spec(config):
                or np.any(np.abs(r) > RIPPLE_COEFFICIENT_LIMIT_NM) for r in row):
             raise ValueError(f'torque_ripple coefficients must be finite and within ±{RIPPLE_COEFFICIENT_LIMIT_NM} N·m')
         rows.append(row)
-    guide = spec.get('cancel_in_guide', False)
-    if not isinstance(guide, bool):
-        raise ValueError('torque_ripple cancel_in_guide must be true or false')
     offsets = spec.get('model_offset')
     if (not isinstance(offsets, list) or len(offsets) != len(rows)
             or any(abs(a - b) > 1e-9 for a, b in zip(offsets, config['model_offset']))):
         return None  # Encoder zero changed: the fitted phase no longer applies.
-    return {'cycles': cycles, 'harmonics': harmonics, 'rows': rows, 'guide': guide}
+    return {'cycles': cycles, 'harmonics': harmonics, 'rows': rows}
 
 
 def ripple_feedforward(spec, target, velocity, *, unsigned_at_rest=False):
@@ -915,15 +905,6 @@ class Hardware:
         if target is not None:
             friction = friction + ripple_feedforward(self.ripple_spec, target, velocity)
         return [(*command[:4], command[4] + float(friction[i] * self.config['model_sign'][i]))
-                for i, command in enumerate(commands)]
-
-    def with_guide_ripple(self, commands, measured):
-        """Guide/teaching only, when the profile opts in: cancel the drive's at-rest ripple at the measured angle."""
-        if self.ripple_spec is None or not self.ripple_spec.get('guide'):
-            return commands
-        ripple = ripple_feedforward(self.ripple_spec, np.asarray(measured, dtype=float), np.zeros(7),
-                                    unsigned_at_rest=True)
-        return [(*command[:4], command[4] + float(ripple[i] * self.config['model_sign'][i]))
                 for i, command in enumerate(commands)]
 
     def _force_moves(self, plan):
@@ -2629,8 +2610,7 @@ class Hardware:
                         gravity=self.gravity_effort if self.support_enabled else None,
                         damping=damping, stiffness=stiffness)
                     # Teaching releases stiffness and is guided by hand: no friction push.
-                    commands = (self.with_guide_ripple(base_commands, measured)
-                                if self.teaching_session or guide is not None
+                    commands = (base_commands if self.teaching_session or guide is not None
                                 else self.with_moving_friction(base_commands, velocity, target))
                     # Planned force-move effort: sent commands only, never the
                     # cached hold, so any stop or hold drops it immediately.

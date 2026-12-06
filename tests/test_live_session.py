@@ -99,12 +99,10 @@ class LiveSessionTests(unittest.TestCase):
     def setUpClass(cls):
         Model.get()
 
-    def make(self, wingman=True, teaching_seconds=120, torque_ripple=None):
+    def make(self, wingman=True, teaching_seconds=120):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         config = json.loads((ROOT / 'config/hardware.example.json').read_text())
         config.update(calibration_verified=True, profile_verified=True, tool='wingman' if wingman else 'gripper')
-        if torque_ripple is not None:
-            config['torque_ripple'] = {**torque_ripple, 'model_offset': config['model_offset'][:3]}
         path = folder / 'hardware.json'
         path.write_text(json.dumps(config))
         data = profile(config)
@@ -462,30 +460,6 @@ class LiveSessionTests(unittest.TestCase):
         self.pump(hw, lease, lambda s: self.idle(s, 1))
         np.testing.assert_allclose(hw.hold_target, self.goto('b', [-.05])['q'], atol=1e-9)
         self.release(hw)
-
-    def test_guide_cancels_the_at_rest_drive_ripple_only_when_the_profile_opts_in(self):
-        ripple = {'cycles_per_rev': 126, 'harmonics': 1,
-                  'joints': [{'unsigned_nm': [.2, -.1], 'signed_nm': [.03, 0.]}] * 3}
-        for opt_in in (False, True):
-            with self.subTest(cancel_in_guide=opt_in):
-                hw, app = self.make(torque_ripple={**ripple, 'cancel_in_guide': opt_in})
-                lease = self.start(hw, app)
-                self.assertEqual(hw.ripple_spec['guide'], opt_in)
-                app.post('/api/live/guide', {'lease': lease, 'sequence': next(self.sequence), 'on': True})
-                calls = len(hw.controller.calls)
-                state = self.pump(hw, lease, lambda s: s['phase'] == 'teaching' and s['live']['mode'] == 'guide')
-                guiding = [c for c in hw.controller.calls[calls:] if c[0] == 'command' and c[1] == 2]
-                self.assertAlmostEqual(guiding[-1][4], 15.)
-                cancel = ripple_feedforward(hw.ripple_spec, np.asarray(state['actual']), np.zeros(7),
-                                            unsigned_at_rest=True)[2] * hw.config['model_sign'][2]
-                self.assertGreater(abs(cancel), .01)
-                gravity_only = hw.gravity_effort[2] * hw.config['model_sign'][2]
-                self.assertAlmostEqual(guiding[-1][6], gravity_only + (cancel if opt_in else 0.), places=6)
-                app.post('/api/live/guide', {'lease': lease, 'sequence': next(self.sequence), 'on': False})
-                self.pump(hw, lease, lambda s: s['live']['mode'] == 'hold' and self.idle(s))
-                last = [c for c in hw.controller.calls if c[0] == 'command' and c[1] == 2][-1]
-                self.assertAlmostEqual(last[6], hw.gravity_effort[2] * hw.config['model_sign'][2], places=6)
-                self.release(hw)
 
     def test_guide_time_limit_returns_to_stiff_hold(self):
         hw, app = self.make(teaching_seconds=1)
