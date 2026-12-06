@@ -64,6 +64,29 @@ MAX_BIAS_NM = 1.5
 
 MAX_BIAS_POINTS = 64
 
+# Physical corrections fitted from static holds (scripts/fit_gravity_physics.py),
+# both optional and absent from the installed profile until an operator adopts a
+# fit. base_up_tilt_rad [rx, ry] rotates the support direction (base-frame "up")
+# by that rotation vector, for a base that is not level: unlike a bias table it
+# changes the load on J2-J6 consistently with J1. link_moment_corrections adds a
+# first mass moment (kg m, in that link's frame) to a link of the chain, the
+# same effect as moving its centre of mass without changing its weight (the
+# MakerMods Maker Arm refit moved link_003's COM this way). Bounds keep a bad
+# fit from becoming a large push; max_effort_nm still caps the total.
+MAX_BASE_TILT_RAD = .05
+MAX_LINK_MOMENT_KG_M = .05
+
+
+def up_vector(profile):
+    """Unit support direction in the base frame (0, 0, 1 when level)."""
+    tilt = np.asarray((profile or {}).get('base_up_tilt_rad', (0., 0.)), dtype=float)
+    angle = float(np.hypot(*tilt))
+    if angle == 0.:
+        return np.array([0., 0., 1.])
+    axis = np.array([tilt[0], tilt[1], 0.]) / angle
+    z = np.array([0., 0., 1.])
+    return z * np.cos(angle) + np.cross(axis, z) * np.sin(angle)
+
 
 def gravity_bias(profile, q=None):
     """Per-joint support added to model gravity (zero when not measured).
@@ -132,6 +155,23 @@ def validate_profile(data):
                 raise ValueError(f'Invalid {name}.')
         if not isinstance(data.get('measured_bias_points_source'), str) or not data['measured_bias_points_source'].strip():
             raise ValueError('measured_bias_points requires a measured_bias_points_source.')
+    if 'base_up_tilt_rad' in data or 'link_moment_corrections' in data:
+        if not isinstance(data.get('gravity_fit_source'), str) or not data['gravity_fit_source'].strip():
+            raise ValueError('Physical gravity corrections require a gravity_fit_source.')
+    if 'base_up_tilt_rad' in data:
+        tilt = np.asarray(data['base_up_tilt_rad'], dtype=float)
+        if tilt.shape != (2,) or not np.isfinite(tilt).all() or np.any(np.abs(tilt) > MAX_BASE_TILT_RAD):
+            raise ValueError(f'base_up_tilt_rad requires two values within ±{MAX_BASE_TILT_RAD} rad.')
+    if 'link_moment_corrections' in data:
+        corrections = data['link_moment_corrections']
+        if not isinstance(corrections, dict) or not corrections:
+            raise ValueError('link_moment_corrections requires a mapping of link names.')
+        for name, value in corrections.items():
+            moment = np.asarray(value, dtype=float)
+            if (name not in ('link1', 'link2', 'link3', 'link4', 'link5', 'link6') or moment.shape != (3,)
+                    or not np.isfinite(moment).all() or np.linalg.norm(moment) > MAX_LINK_MOMENT_KG_M):
+                raise ValueError(f'link_moment_corrections: {name!r} needs a link1-link6 name and three '
+                                 f'values (kg m) with norm <= {MAX_LINK_MOMENT_KG_M}.')
     for name, low, high in [('teaching_transition_s', .1, 3), ('arrival_tolerance_rad', .001, .015),
                             ('teaching_seconds', 1, 300)]:
         value = data.get(name)
@@ -205,6 +245,12 @@ class GravityModel:
                     upstream.append(NAMES.index(joint.get('name')))
                 current = joint.find('parent').get('link')
             self.loads.append((name, mass, np.asarray(com), upstream))
+        self.up = up_vector(profile)
+        corrections = profile.get('link_moment_corrections', {})
+        self.moments = [(name, np.asarray(corrections[name], dtype=float), upstream)
+                        for name, _, _, upstream in self.loads if name in corrections]
+        if len(self.moments) != len(corrections):
+            raise ValueError('link_moment_corrections names a link outside this gravity chain.')
 
     def _evaluate(self, q, jacobian):
         frames = self.model.state(q).link_transforms
@@ -216,13 +262,21 @@ class GravityModel:
             origins.append(frame.translation())
         effort = np.zeros(6)
         energy = 0.
+        up = self.up
         for name, mass, com, upstream in self.loads:
             frame = frames[name]
             point = frame.translation() + frame.rotation() @ com
-            support = np.array([0., 0., 9.81 * mass])
-            energy += mass * 9.81 * point[2]
+            support = 9.81 * mass * up
+            energy += mass * 9.81 * np.dot(point, up)
             for i in upstream:
                 effort[i] += np.dot(axes[i], np.cross(point - origins[i], support))
+        for name, moment, upstream in self.moments:
+            # A first mass moment m*c: its weight acts at no single point, so the
+            # torque about every upstream axis is the same moment x support.
+            arm = frames[name].rotation() @ moment
+            energy += 9.81 * np.dot(arm, up)
+            for i in upstream:
+                effort[i] += np.dot(axes[i], np.cross(arm, 9.81 * up))
         if not np.isfinite(effort).all():
             raise ValueError('Non-finite gravity result.')
         if not jacobian:

@@ -37,6 +37,45 @@ class GravityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'gripper'):
             GravityModel(RobotModel(), data)
 
+    def test_tilt_and_link_moments_stay_energy_gradients_and_default_is_unchanged(self):
+        model = RobotModel(tool='wingman')
+        base = profile()
+        plain = GravityModel(model, base)
+        level = GravityModel(model, {**base, 'base_up_tilt_rad': [0., 0.], 'gravity_fit_source': 'test'})
+        corrected = GravityModel(model, {**base, 'base_up_tilt_rad': [.02, -.03], 'gravity_fit_source': 'test',
+                                         'link_moment_corrections': {'link4': [.03, -.01, .005],
+                                                                     'link3': [-.01, .02, 0.]}})
+        rng = np.random.default_rng(7)
+        for _ in range(6):
+            q = np.r_[rng.uniform(-.4, .4, 6), 0.]
+            np.testing.assert_array_equal(level.evaluate(q)[0], plain.evaluate(q)[0])
+            effort, _ = corrected.evaluate(q)
+            gradient = []
+            for j in range(6):
+                delta = np.zeros(7); delta[j] = 1e-6
+                gradient.append((corrected.evaluate(q + delta)[1] - corrected.evaluate(q - delta)[1]) / 2e-6)
+            np.testing.assert_allclose(effort, gradient, atol=1e-7)
+            self.assertGreater(np.max(np.abs(np.subtract(effort, plain.evaluate(q)[0]))), 1e-3)
+        # A level base never loads J1; a tilted one does, depending on J1.
+        q = np.r_[0., .8, .9, 0., 0., 0., 0.]
+        self.assertAlmostEqual(plain.evaluate(q)[0][0], 0., places=9)
+        tilted = GravityModel(model, {**base, 'base_up_tilt_rad': [.02, 0.], 'gravity_fit_source': 'test'})
+        self.assertGreater(abs(tilted.evaluate(q)[0][0]), 1e-3)
+
+    def test_physical_corrections_are_bounded_and_sourced(self):
+        from rebot_planner.gravity import validate_profile
+        data = profile()
+        validate_profile({**data, 'base_up_tilt_rad': [.01, 0.], 'gravity_fit_source': 'fit report'})
+        validate_profile({**data, 'link_moment_corrections': {'link4': [.04, 0., 0.]}, 'gravity_fit_source': 'fit'})
+        for bad in ({'base_up_tilt_rad': [.01, 0.]},
+                    {'base_up_tilt_rad': [.06, 0.], 'gravity_fit_source': 'x'},
+                    {'base_up_tilt_rad': [.01], 'gravity_fit_source': 'x'},
+                    {'link_moment_corrections': {'link4': [.06, 0., 0.]}, 'gravity_fit_source': 'x'},
+                    {'link_moment_corrections': {'base_link': [.01, 0., 0.]}, 'gravity_fit_source': 'x'},
+                    {'link_moment_corrections': {}, 'gravity_fit_source': 'x'}):
+            with self.assertRaises(ValueError):
+                validate_profile({**data, **bad})
+
     def test_missing_loads_wrong_assembly_and_payloads_are_blocked_without_a_paper_certificate(self):
         config = json.loads((ROOT / 'config/hardware.example.json').read_text())
         config['tool'] = 'wingman'
