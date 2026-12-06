@@ -32,12 +32,13 @@
   ],
   "effort_slew_nm_s": [
     2,
-    2,
-    2,
+    6,
+    6,
     1,
     1,
     1
   ],
+  "effort_slew_source": "2026-12-06: J2/J3 raised 2 -> 6 N m/s (operator approved). Replaying the slew on model gravity at the measured poses of the speed 19.8-24 dock traces (undock-2026-12-03 trace-undock/trace-press, tool-change-demo trace-run4) showed 2 N m/s left J2 0.81-1.40 N m short of model gravity for ~1.7-1.9 s per run (up to 0.5 deg of sag at kp 150); at 6 N m/s the worst shortfall is 0.20 J2 / 0.24 J3 N m (tool-transfer steps). J1 and J4-J6 never reached their limits and are unchanged. Script: .runtime/analysis/gravity-slew-2026-12-06/slewdeficit.py.",
   "teaching_kd": [
     2.5,
     2.5,

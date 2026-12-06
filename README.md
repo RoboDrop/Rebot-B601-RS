@@ -149,6 +149,12 @@ Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
   J2/J3/J4 0.141/0.106/0.161 N·m (was 0.177/0.148/0.41). Folded Home is a
   contact rest (Park readings are servo preload against the stop), so it is not
   fitted. J5 keeps an unexplained ±0.3 N·m. Not surveyed with a tool carried.
+- **Gravity feedforward slew** (`effort_slew_nm_s`, 2026-12-06): J2/J3 raised
+  from 2 to 6 N·m/s. At dock speeds (19.8–24) the old limit left J2 up to
+  0.8–1.4 N·m short of model gravity for ~1.8 s per run (≈0.5° sag at kp 150);
+  at 6 N·m/s the shortfall is ≤0.24 N·m, mostly the tool-transfer load step,
+  which still ramps. J1 and J4–J6 never reached their limits and keep 2/1/1/1.
+  Replay script: `.runtime/analysis/gravity-slew-2026-12-06/slewdeficit.py`.
 - **Trace guard.** Trace export is blocked while powered (see above).
 - **Dock transfers.** Playback waits at the checked dock pose for up to 5 s for
   the latch to seat, keeping stiffness, gravity support and every check active;
