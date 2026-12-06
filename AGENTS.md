@@ -62,6 +62,16 @@ background services without a new explicit request.
   not widen guard thresholds, grace or the back-off without new measured traces
   and operator direction. Keep guard work in the CAN thread to small numpy;
   finalize recordings off it.
+- Command rate: 50/100/200 Hz per server session; Live sessions are refused
+  above `LIVE_MAX_CONTROL_HZ` (100) because the force guard counts ticks. Do not
+  raise that without re-measuring the guard. `ControlTiming` owns the session's
+  GIL switch interval; restore it on every exit path.
+- Sequence blending (`blend`, off by default) never retimes: it only adds end
+  velocities to Go-to-pose edges inside the bounds proven in `motion.py`, and
+  each blended curve is re-checked. Keep stops at waits, transfers, gripper,
+  Cartesian and force steps.
+- Gravity physical corrections (`base_up_tilt_rad`, `link_moment_corrections`)
+  are code-supported but not installed; adopt only from a new fit and holds.
 - Known open issues: holder slot friction during dock/undock, J2 static/moving
   disagreement (static J2 residual about −0.1 to −0.3 N·m at the docking approach
   versus −0.70 elsewhere; slowly moving J2 reads about −0.45 everywhere; cause

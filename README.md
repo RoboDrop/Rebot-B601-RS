@@ -91,6 +91,11 @@ The suite uses fake motors and sends no CAN traffic. A single module runs with
   The control loop is a 50 Hz Python thread; GIL contention or OS scheduling
   delays can push a cycle past the 150 ms overrun limit (which cancels motion
   into a powered hold) or the 300 ms drive watchdog. Run analysis after Release.
+  While a powered session runs, `ControlTiming` lowers Python's GIL switch
+  interval from 5 ms to 0.5 ms (restored afterwards; recorded as
+  `control_timing.gil_switch_interval_s` in the trace), so another thread that
+  computes in Python hands the lock back to the CAN loop sooner. It reduces
+  the delay per handover; it does not make heavy host work safe.
 - Trace export (`GET /api/trace`) is refused while any motor may be powered for
   the same reason: building and serializing a large trace holds the GIL longer
   than the watchdog. Release motors, then export.
@@ -300,7 +305,7 @@ hardware profile and the execution flag.
    Reordering supports undo/redo; reduced-motion preferences disable animation.
 3. Add measured workcell boxes in **Scene**. The visual grid is not a floor
    obstacle. Collision checks cover the modeled arm and enabled boxes.
-4. Choose **Motion speed** and **Motion ramps**, then **Plan sequence**. When
+4. Choose **Motion speed**, **Motion ramps** and **Between poses**, then **Plan sequence**. When
    connected, the server reads a fresh robot start pose. Otherwise it uses the
    editor pose. Changing the editor does not move the physical robot.
    For a joint, Delta XYZ or Force move, check **Step speed** to override only that
@@ -1032,6 +1037,22 @@ N·m) and the four local `measured_bias_points` come from the 2026-12-04 refit o
 the 12-02 and 12-03 two-direction static surveys with the bare adapter carried
 (see Control and tuning state). It has not been surveyed with a picked-up tool;
 repeat the survey for that load.
+
+Optional physical corrections, both absent from the installed profile:
+`base_up_tilt_rad` ([rx, ry], within ±0.05 rad) rotates the support direction for
+a base that is not level, and `link_moment_corrections` (per link1–link6, kg·m,
+norm ≤ 0.05) adds a first mass moment, the same as moving that link's centre of
+mass without changing its weight. Either requires `gravity_fit_source`.
+`scripts/fit_gravity_physics.py` fits them to an evidence file's per-pose residual
+table (default the 2026-12-03 refit) with the same leave-one-pose-group-out
+scoring and writes a report and a proposed fragment to
+`.runtime/analysis/gravity-physics-fit/`; it never edits the profile. On the
+2026-12-03 holds (2026-12-06 run): base tilt does not help (held-out J2 rms 0.23
+→ 0.27 N·m); constants plus a link4 moment (+0.040, −0.007, 0 kg·m) give J2/J3
+0.188/0.096 N·m against 0.177/0.148 for the installed interpolated bias (J3 −35%,
+J2 +6%, aboveDock J2 worse). The J2/J3 residual changes with J4 (J3 +0.94 to
++0.46 N·m across the J4 sweep), which no J1–J3 bias table can represent. Not
+adopted: that is an operator decision after new holds, ideally with a tool carried.
 After release, the retained measurement is labeled **Previous run**; it is not
 an accuracy result for a newly edited or failed plan. Relative Delta XYZ moves
 start at the previous planned endpoint. A saved joint pose, including Home,
@@ -1112,7 +1133,11 @@ server, and launch again. Startup never enables torque. `/api/status` reports
 loaded source/profile hashes, gains, mapping, adapter identity, and command rate;
 compare these with the intended files before physical execution.
 
-**Settings → Command updates** selects 50 or 100 Hz for this server session.
+**Settings → Command updates** selects 50, 100 or 200 Hz for this server session.
+200 Hz is for evaluation and is refused for Live sessions: the live force guard
+smooths and debounces per tick (alpha 0.3, three ticks) and was measured at
+50 Hz, so a faster loop would make it trip about four times sooner. Every other
+part of the powered loop is timed in seconds.
 It changes command spacing, independently of motion timing and preview speed.
 The displayed applied rate comes from the server. Changing it requires a
 connected, idle controller and fresh feedback showing all installed motors off;
@@ -1211,6 +1236,21 @@ The preview and hardware driver evaluate the same trajectory; the driver sends
 the matching velocity and skips missed deadlines instead of sending catch-up
 bursts. Cartesian paths use continuous joint splines. Ordinary arm moves keep
 finger travel fixed, then apply any requested finger change separately.
+
+**Between poses** (saved with the project, off by default) chooses **Stop at
+each pose** or **Flow through poses**. With flow-through, where two Go-to-pose
+moves (or two edges of one move's detour) meet with no wait, tool transfer,
+gripper/finger change, Delta XYZ or Force step between them, every joint that
+keeps its direction passes the shared pose at the smaller of the two segments'
+average speeds; a joint that reverses or is still stops as before. Durations,
+start and end times, limits and every other stop are unchanged: the septic gains
+end-velocity terms (`motion.blended_septic`), which with those speeds stays
+monotone between the poses and never exceeds the rest-to-rest velocity,
+acceleration or jerk peaks. Each blended piece is verified numerically and
+collision-checked again on its new curve at the normal joint resolution; a hit
+fails planning with the blended step named. The arm no longer settles at a
+passed-through pose, so its endpoint report there is a pass-by reading. Plans
+carry `blending.passes_through` and segments `blend_through`.
 
 **Motion ramps** offers Standard, Gentle, and Extra gentle. Speed is displayed
 as 0.08–100%; 100% runs moving segments three times faster than the previous
