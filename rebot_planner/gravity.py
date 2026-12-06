@@ -187,10 +187,18 @@ def validate_profile(data):
 # so a feedforward error has nothing but damping and friction to stop it: with a
 # ~0.3-0.5 N·m J3 over-support (exposed when drive ripple was cancelled) the
 # untouched forearm rose 14 -> 109 deg at ~7 deg/s until the support envelope
-# tripped. No joint may move further than this from where guiding (re)started;
-# past it the session holds stiffly at the measured pose. Re-arming Guide or
-# resuming gravity mode re-anchors it. A backstop, not a substitute for the model.
-GUIDE_EXCURSION_RAD = float(np.radians(30.))
+# tripped. J2-J4 (the joints gravity can drive; J1's axis is vertical, J5/J6 carry
+# almost no load) may not move further than this from the anchor; past it the
+# session holds stiffly at the measured pose. The anchor is where guiding (re)started
+# and moves to wherever the arm has been still (within GUIDE_REST_RAD for
+# GUIDE_REST_S): a hand pauses between moves, a feedforward runaway does not.
+# Re-arming Guide or resuming gravity mode also re-anchors it. A backstop, not a
+# substitute for the model. Loosened 2026-12-06 from 30 deg on all joints, which
+# stopped normal hand teaching 9 times in 80 s (5 of them J1/J5).
+GUIDE_EXCURSION_RAD = float(np.radians(45.))
+GUIDE_EXCURSION_JOINTS = (1, 2, 3)
+GUIDE_REST_RAD = float(np.radians(.25))
+GUIDE_REST_S = 1.
 GUIDE_EXCURSION_MAX_RAD = float(np.radians(90.))
 
 
@@ -207,12 +215,22 @@ class TeachingTransition:
         self.kp, self.kd = (np.asarray(profile[key]) for key in ('teaching_kp', 'teaching_kd'))
         self.duration = profile['teaching_transition_s']
         self.excursion_limit = float(profile.get('guide_excursion_rad', GUIDE_EXCURSION_RAD))
+        self.anchor = self.start[:6].copy()
+        self._still_q, self._still_since = None, None
 
-    def excursion(self, measured):
-        """(joint number, degrees moved) for the joint furthest past the travel limit, else None."""
-        moved = np.abs(np.asarray(measured, dtype=float)[:6] - self.start[:6])
-        joint = int(np.argmax(moved))
-        return (joint + 1, float(np.degrees(moved[joint]))) if moved[joint] > self.excursion_limit else None
+    def excursion(self, measured, now):
+        """(joint number, degrees moved) for the J2-J4 joint furthest past the travel limit, else None.
+
+        ``now`` is any monotonic time in seconds; the anchor follows the arm whenever it has rested."""
+        q = np.asarray(measured, dtype=float)[:6]
+        if self._still_q is None or np.max(np.abs(q - self._still_q)) > GUIDE_REST_RAD:
+            self._still_q, self._still_since = q.copy(), now
+        elif now - self._still_since >= GUIDE_REST_S:
+            self.anchor = q.copy()
+        joints = list(GUIDE_EXCURSION_JOINTS)
+        moved = np.abs(q[joints] - self.anchor[joints])
+        k = int(np.argmax(moved))
+        return (joints[k] + 1, float(np.degrees(moved[k]))) if moved[k] > self.excursion_limit else None
 
     def update(self, elapsed, measured):
         u = np.clip(elapsed / self.duration, 0., 1.)

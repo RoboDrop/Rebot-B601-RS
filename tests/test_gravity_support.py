@@ -163,11 +163,11 @@ class GravitySupportTests(unittest.TestCase):
         self.assertEqual(len(observations), 1, hw.error)
         reason, enabled, disabled = observations[0]
         self.assertIn('Gravity mode stopped: J3 moved', reason)
-        self.assertIn('limit 30°', reason)
+        self.assertIn('limit 45°', reason)
         self.assertEqual((enabled, disabled), ([True] * 6, []))
         guided = [r for r in hw.motion_trace()['samples'] if r['phase'] == 'teaching']
         moved = abs(guided[-1]['actual_position'][2] - guided[0]['actual_position'][2])
-        self.assertLess(moved, np.radians(30) + .05)       # Stopped at the limit, not the envelope.
+        self.assertLess(moved, np.radians(45) + .05)       # Stopped at the limit, not the envelope.
         commands = [c for c in hw.controller.calls if c[0] == 'command']
         self.assertGreater(commands[-1][4], 15.)             # Stiff hold, not hand guiding.
         self.assertEqual(hw.phase, 'ready')

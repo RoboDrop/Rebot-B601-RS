@@ -217,17 +217,31 @@ class GravityTests(unittest.TestCase):
             np.testing.assert_allclose(kd, 10 + blend * (2.5-10))
             self.assertEqual(ready, elapsed >= .5)
 
-    def test_travel_limit_reports_the_joint_past_it_and_is_bounded(self):
+    def test_travel_limit_covers_j2_to_j4_reanchors_at_rest_and_is_bounded(self):
         config = {'kp': [150]*7, 'kd': [10]*7}
         transition = TeachingTransition(np.zeros(7), config, profile())
-        self.assertAlmostEqual(transition.excursion_limit, np.radians(30))
-        q = np.zeros(7); q[2] = np.radians(29)
-        self.assertIsNone(transition.excursion(q))
-        q[2] = np.radians(31); q[4] = -np.radians(10)
-        joint, deg = transition.excursion(q)
-        self.assertEqual(joint, 3); self.assertAlmostEqual(deg, 31, places=6)
-        q[:] = 0; q[0] = -np.radians(40)
-        self.assertEqual(transition.excursion(q)[0], 1)
+        self.assertAlmostEqual(transition.excursion_limit, np.radians(45))
+        q = np.zeros(7); q[2] = np.radians(44)
+        self.assertIsNone(transition.excursion(q, 0.))
+        q[2] = np.radians(46); q[4] = -np.radians(10)
+        joint, deg = transition.excursion(q, .02)
+        self.assertEqual(joint, 3); self.assertAlmostEqual(deg, 46, places=6)
+        # J1, J5 and J6 carry no gravity runaway risk: never limited.
+        free = TeachingTransition(np.zeros(7), config, profile())
+        self.assertIsNone(free.excursion(np.r_[np.radians([170, 0, 0, 0, 120, 300]), 0.], 0.))
+        # A continuous creep (never resting) is stopped once it passes the limit...
+        creep = TeachingTransition(np.zeros(7), config, profile())
+        stops = [creep.excursion(np.r_[0, 0, np.radians(7 * t), 0, 0, 0, 0], t) for t in np.arange(0, 10, .02)]
+        first = next(i for i, s in enumerate(stops) if s is not None) * .02
+        self.assertAlmostEqual(first * 7, 45, delta=.5)
+        # ...but a hand that pauses for a second re-anchors, so 40 + 40 deg is allowed.
+        hand = TeachingTransition(np.zeros(7), config, profile())
+        t, results = 0., []
+        for target in (40, 80):
+            for _ in range(100):
+                t += .02
+                results.append(hand.excursion(np.r_[0, np.radians(target), 0, 0, 0, 0, 0], t))
+        self.assertTrue(all(r is None for r in results))
         narrow = {**profile(), 'guide_excursion_rad': .2}
         self.assertEqual(TeachingTransition(np.zeros(7), config, narrow).excursion_limit, .2)
         for bad in (0.01, 2.0, 'x'):

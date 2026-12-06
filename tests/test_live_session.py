@@ -469,15 +469,14 @@ class LiveSessionTests(unittest.TestCase):
         start = np.array(hw.actual)
         def creep(state):
             if state['live']['mode'] == 'guide':
-                hw.motors[0].pos += .02        # Untouched drift, ~1 rad/s at the 50 ms pump.
+                hw.motors[1].pos += .02        # Untouched J2 drift, ~1 rad/s at the 50 ms pump.
         state = self.pump(hw, lease, lambda s: s['live']['mode'] == 'hold' and self.idle(s), on_tick=creep)
         self.assertEqual(state['phase'], 'holding')
-        self.assertIn('Guide stopped: J1 moved', state['live']['guide_error'] if 'guide_error' in state['live']
-                      else hw.live_guide_error)
-        moved = abs(np.array(hw.actual)[0] - start[0])
-        self.assertGreater(moved, np.radians(30)); self.assertLess(moved, np.radians(30) + .1)
-        last = [c for c in hw.controller.calls if c[0] == 'command' and c[1] == 0][-1]
-        self.assertEqual(last[4], hw.config['kp'][0])  # Commissioned stiffness.
+        self.assertIn('Guide stopped: J2 moved', hw.live_guide_error)
+        moved = abs(np.array(hw.actual)[1] - start[1])
+        self.assertGreater(moved, np.radians(45)); self.assertLess(moved, np.radians(45) + .1)
+        last = [c for c in hw.controller.calls if c[0] == 'command' and c[1] == 1][-1]
+        self.assertEqual(last[4], hw.config['kp'][1])  # Commissioned stiffness.
         self.assertTrue(all(m.enabled for m in hw.motors))
         self.release(hw)
 
