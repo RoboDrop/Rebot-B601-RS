@@ -136,19 +136,19 @@ Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
   servo fell 65 / 54 / 21 % and the 0.8–10 Hz wobble 48 / 49 / 11 % (J1/J2/J3).
   Coefficient bounds were raised to ±0.5 N·m (total ±0.6) to admit the measured
   amplitude.
-- **Measured gravity bias** (`config/gravity.wingman.json`, refit 2026-12-04 from
-  existing traces; evidence `docs/hardware/gravity-refit-2026-12-03.json`):
-  constants J2 −0.698 / J3 +0.944 N·m apply everywhere (medians of 18
-  mid-workspace two-sided static holds from the 12-02 and 12-03 surveys, with the
-  drive ripple removed). Four `measured_bias_points` add local J2/J3 deviations at
-  the docking approach (aboveDock, dock hover) and near the fold (nearHome,
-  nearHome2), Gaussian-interpolated in J1–J3 (kernel 0.075 rad, prior 0.01) and
-  fading back to the constants, so unsurveyed poses no longer fall to zero J2
-  bias. Folded Home is a contact rest (the Park readings are servo preload
-  against the stop), so it is not a fitted point. Each value and the per-joint
-  total are bounded to ±1.5 N·m, and every point needs a source. Slowly moving
-  J2 reads about −0.45 N·m everywhere, against the static −0.6 to −1.05; the
-  cause is untested. Not surveyed with a tool carried.
+- **Gravity model correction** (`config/gravity.wingman.json`, refit 2026-12-06;
+  evidence `docs/hardware/gravity-distal-fit-2026-12-06.json`): the wrist housing
+  (link4) carries a first-moment correction of 0.043 / −0.004 / 0 kg·m, about
+  twice its URDF value, plus J2/J3 constants −0.194 / +0.673 N·m, fitted jointly to
+  the J2–J6 residuals of the 37 two-sided static holds of the 12-02/03 surveys.
+  The old model under-supported J4 by 0.44–0.61 N·m with the wrist near level
+  (a cos J4 pattern), which let Live Guide and gravity teaching (target follows
+  the arm, kp 15) sink J4 16° in 10 s untouched; after the refit the same test
+  moved J4 0.04°. The same error made J2 depend on J4, which the 2026-12-04 local
+  J2/J3 `measured_bias_points` were patching; they are removed. Held-out error
+  J2/J3/J4 0.141/0.106/0.161 N·m (was 0.177/0.148/0.41). Folded Home is a
+  contact rest (Park readings are servo preload against the stop), so it is not
+  fitted. J5 keeps an unexplained ±0.3 N·m. Not surveyed with a tool carried.
 - **Trace guard.** Trace export is blocked while powered (see above).
 - **Dock transfers.** Playback waits at the checked dock pose for up to 5 s for
   the latch to seat, keeping stiffness, gravity support and every check active;
@@ -1041,13 +1041,14 @@ J1 at kp 150 / kd 8.3 and J4–J6 at kp 100 (kd scaled by √2) since 2026-12-02
 The gravity profile may also carry `measured_bias_nm` (six values within ±1.5 N·m)
 with a required `measured_bias_source`. It is added to model gravity everywhere
 support is computed, including holds and teaching, and is still subject to
-`max_effort_nm` and the slew limit. The installed values (J2 −0.698, J3 +0.944
-N·m) and the four local `measured_bias_points` come from the 2026-12-04 refit of
-the 12-02 and 12-03 two-direction static surveys with the bare adapter carried
-(see Control and tuning state). It has not been surveyed with a picked-up tool;
-repeat the survey for that load.
+`max_effort_nm` and the slew limit. The installed constants (J2 −0.194, J3
++0.673 N·m) were fitted together with the link4 correction below from the 12-02
+and 12-03 two-direction static surveys with the bare adapter (see Control and
+tuning state). It has not been surveyed with a picked-up tool; repeat the
+survey for that load.
 
-Optional physical corrections, both absent from the installed profile:
+Optional physical corrections (the installed profile uses a link4
+`link_moment_corrections` since 2026-12-06; no base tilt):
 `base_up_tilt_rad` ([rx, ry], within ±0.05 rad) rotates the support direction for
 a base that is not level, and `link_moment_corrections` (per link1–link6, kg·m,
 norm ≤ 0.05) adds a first mass moment, the same as moving that link's centre of

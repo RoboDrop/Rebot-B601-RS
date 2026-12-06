@@ -30,11 +30,12 @@ background services without a new explicit request.
   powered. Do not move trace building or serialization into the control loop.
 - Current tuning (see README "Control and tuning state"): moving-only friction
   feedforward on J1–J3 in `hardware.py` (J3 direction-dependent), kp 150 on J1 and
-  kp 100 on J4–J6 in the local profile, the J2/J3 `measured_bias_nm` constants
-  (−0.698/+0.944 N·m) and four local J2/J3 `measured_bias_points` (dock approach,
-  near the fold; no folded-Home point, it is a contact rest) in
-  `config/gravity.wingman.json`, refit 2026-12-04 from ripple-corrected two-sided
-  static holds (evidence `docs/hardware/gravity-refit-2026-12-03.json`), and the J1–J3 drive `torque_ripple` feedforward
+  kp 100 on J4–J6 in the local profile, in `config/gravity.wingman.json` a link4
+  first-moment correction (`link_moment_corrections`, 0.043/−0.004/0 kg·m) with
+  J2/J3 `measured_bias_nm` constants (−0.194/+0.673 N·m) and no local bias points,
+  fitted 2026-12-06 to the J2–J6 residuals of the two-sided static holds (evidence
+  `docs/hardware/gravity-distal-fit-2026-12-06.json`; it fixed Guide-mode J4 drift,
+  and folded Home is still a contact rest, not a fit target), and the J1–J3 drive `torque_ripple` feedforward
   in the local profile (evidence: `docs/hardware/drive-torque-ripple-2026-12-02.json`;
   2026-12-06 refit `docs/hardware/drive-torque-ripple-2026-12-06.json`, fit with
   `scripts/fit_torque_ripple.py`).
@@ -78,9 +79,10 @@ background services without a new explicit request.
 - Gravity physical corrections (`base_up_tilt_rad`, `link_moment_corrections`)
   are code-supported but not installed; adopt only from a new fit and holds.
 - Known open issues: holder slot friction during dock/undock, J2 static/moving
-  disagreement (static J2 residual about −0.1 to −0.3 N·m at the docking approach
-  versus −0.70 elsewhere; slowly moving J2 reads about −0.45 everywhere; cause
-  untested), and residual GIL/scheduling stalls.
+  disagreement (the static J2 difference at the docking approach was the J4-dependent
+  link4 centre-of-mass error, corrected 2026-12-06; slowly moving J2 reading about
+  −0.45 N·m against the static constant is still untested), J5 gravity residual
+  (±0.3 N·m, unexplained), and residual GIL/scheduling stalls.
   Do not paper over them by widening limits, tolerances or timeouts.
 
 # Where code belongs

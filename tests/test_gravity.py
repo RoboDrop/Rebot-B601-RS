@@ -76,6 +76,30 @@ class GravityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_profile({**data, **bad})
 
+    def test_installed_profile_supports_j4_where_guide_mode_drifted(self):
+        """2026-12-06: Guide mode (target follows the measured pose) let J4 sink 16 deg near the fold because
+        the model under-supported it by ~0.5 N m. The installed link4 correction must match the measured
+        two-sided J4 holding torque at the fold and across the J4 sweep; the uncorrected model must not."""
+        evidence = json.loads((ROOT / 'docs/hardware/gravity-distal-fit-2026-12-06.json').read_text())
+        installed = json.loads((ROOT / 'config/gravity.wingman.json').read_text())
+        plain = {k: v for k, v in installed.items()
+                 if k not in ('link_moment_corrections', 'base_up_tilt_rad', 'gravity_fit_source')}
+        model = RobotModel(tool='wingman')
+        corrected, uncorrected = GravityModel(model, installed), GravityModel(model, plain)
+        checked = [h for h in evidence['holds'] if h['name'].startswith(('nearHome', 'J4'))]
+        self.assertGreaterEqual(len(checked), 8)
+        new_error, old_error = [], []
+        for hold in checked:
+            q = hold['q_act'] + [0.]
+            base = uncorrected.evaluate(q)[0][3]
+            measured = base + hold['residual_nm_j1_j6'][3]
+            new_error.append(corrected.evaluate(q)[0][3] + gravity_bias(installed, q)[3] - measured)
+            old_error.append(base - measured)
+        self.assertLess(max(map(abs, new_error)), .3, new_error)
+        self.assertLess(np.sqrt(np.mean(np.square(new_error))), .2)
+        near_level = [e for e, h in zip(old_error, checked) if abs(h['q_act'][3]) < .1]
+        self.assertGreater(min(abs(e) for e in near_level), .4)  # the drift the old model allowed
+
     def test_missing_loads_wrong_assembly_and_payloads_are_blocked_without_a_paper_certificate(self):
         config = json.loads((ROOT / 'config/hardware.example.json').read_text())
         config['tool'] = 'wingman'
@@ -159,7 +183,8 @@ class GravityTests(unittest.TestCase):
         data = json.loads((ROOT / 'config/gravity.wingman.json').read_text())
         validate_profile(data)
         home = np.asarray(json.loads((ROOT / 'public/robot/joint_profile.json').read_text())['home_reference']['q'][:6], float)
-        for point in data['measured_bias_points']:
+        points = data.get('measured_bias_points', [])  # none since the 2026-12-06 link4 refit
+        for point in points:
             self.assertGreater(np.linalg.norm(np.asarray(point['q'][:3]) - home[:3]), .05, point['pose'])
             self.assertNotIn('contact rest', (point['pose'] + point['source']).lower())
         # J2 support at Home comes from the neighbouring measured holds: it rises monotonically towards
@@ -169,14 +194,17 @@ class GravityTests(unittest.TestCase):
         for t in np.linspace(0, 1, 9):
             q = home.copy(); q[:3] = home[:3] + t * (near2 - home[:3])
             path.append(gravity_bias(data, q)[1])
-        self.assertTrue(np.all(np.diff(path) > 0), np.round(path, 3))
+        if points:
+            self.assertTrue(np.all(np.diff(path) > 0), np.round(path, 3))
+        else:  # a constant bias: nothing at the fold can bump the support
+            np.testing.assert_allclose(path, path[0])
         self.assertLess(path[-1] - path[0], .4)
         j1 = []
         for d in np.linspace(-.3, .3, 25):
             q = home.copy(); q[0] += d
             j1.append(gravity_bias(data, q)[1])
         self.assertLess(np.max(np.abs(np.diff(j1))) / (.6 / 24), 3., np.round(j1, 3))   # N m/rad
-        self.assertLess(max(abs(v) for p in data['measured_bias_points'] for v in p['bias_nm']), 1.)
+        self.assertLess(max([abs(v) for p in points for v in p['bias_nm']] + list(map(abs, data['measured_bias_nm']))), 1.)
 
     def test_seeed_transition_blends_target_and_gains_over_half_second(self):
         config = {'kp': [150]*7, 'kd': [10]*7}
@@ -298,7 +326,8 @@ class GravityBiasCapTests(unittest.TestCase):
     def test_installed_profile_is_unchanged_inside_the_recorded_box(self):
         from rebot_planner.gravity import MAX_BIAS_NM
         data = json.loads((ROOT / 'config/gravity.wingman.json').read_text())
-        for point in data['measured_bias_points']:
+        np.testing.assert_array_less(np.abs(data['measured_bias_nm']), MAX_BIAS_NM)
+        for point in data.get('measured_bias_points', []):
             q = np.r_[point['q'], 0, 0, 0, 0]
             total = gravity_bias(data, q)
             self.assertTrue(np.all(np.abs(total) <= MAX_BIAS_NM))

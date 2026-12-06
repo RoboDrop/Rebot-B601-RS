@@ -1,0 +1,893 @@
+{
+ "date": "2026-12-06",
+ "title": "Distal (link4) centre-of-mass correction: Guide-mode J4 drift",
+ "symptom": "Live Guide and gravity teaching (target follows the measured pose, kp 15): left untouched near the fold, J4 sank 16.5 deg in 10 s (stick-slip) until friction caught it; J3 followed 2.2 deg.",
+ "root_cause": "The gravity model under-supported J4 by 0.44-0.61 N m whenever the wrist is near level (residual follows cos J4 across the J4 sweep: -0.17/+0.34/~+0.5/+0.27/-0.15 N m at J4 -1.5/-0.75/0/+0.75/+1.5 rad) and the profile applied no J4 correction. With stiff gains it is a 0.3 deg sag; with Guide gains nothing restores position. The same distal error made J2 depend on J4 (aboveDock J2 +0.10 at J4 -1.26 vs -0.24 at J4 0), which the local J2 bias points were patching.",
+ "method": "Residual = two-sided mean holding torque - GravityModel(bare Wingman) - unsigned drive ripple (2026-12-06 coefficients) at the measured pose, J2-J6. Regressors from GravityModel link_moment_corrections (unit first moments) and per-joint constants; ridge 1e-4 on scaled columns; leave-one-pose-group-out (all six angles rounded to 0.1 rad). Script: .runtime/analysis/guide-drift-2026-12-06/fit_distal.py.",
+ "comparison_lopo_rms_nm_j2_j6": {
+  "no correction": [
+   0.536,
+   1.003,
+   0.413,
+   0.106,
+   0.05
+  ],
+  "installed before (J2/J3 constants + 4 local points; nothing on J4)": "in-sample [0.235, 0.149, 0.413, 0.106, 0.05]; LOPO J2/J3 0.177/0.148 (2026-12-03 report)",
+  "constants J2-J6": [
+   0.159,
+   0.146,
+   0.268,
+   0.102,
+   0.047
+  ],
+  "link4 + constants J2-J6": [
+   0.141,
+   0.114,
+   0.166,
+   0.102,
+   0.047
+  ],
+  "link4,5,6 + constants J2-J6": [
+   0.14,
+   0.115,
+   0.168,
+   0.097,
+   0.057
+  ],
+  "CHOSEN link4 (x,y) + J2/J3 constants": [
+   0.141,
+   0.106,
+   0.161,
+   0.106,
+   0.05
+  ]
+ },
+ "chosen": {
+  "link_moment_corrections": {
+   "link4": [
+    0.043,
+    -0.0041,
+    0.0
+   ]
+  },
+  "measured_bias_nm": [
+   0.0,
+   -0.194,
+   0.673,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "consistency": "The 2026-12-06 J2/J3-only physical fit (scripts/fit_gravity_physics.py) found a link4 x moment of +0.040 kg m from different joints; this fit gives +0.043.",
+ "previous_profile_terms": {
+  "measured_bias_nm": [
+   0.0,
+   -0.698,
+   0.944,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "measured_bias_source": "2026-12-03 refit (docs/hardware/gravity-refit-2026-12-03.json; scripts in .runtime/analysis/gravity-refit-2026-12-03/) from existing two-sided static holds re-extracted from the raw traces .runtime/analysis/probe-2026-12-03/trace-{gs1,gs2,gs3,gv,gv2}.json (2026-12-03) and .runtime/analysis/y-corkscrew-2026-12-01/trace_survey.json (2026-12-02), bare Wingman robot side, no tool carried: torque minus the rigid model at the held measured pose, minus the fitted 126/rev drive ripple (config/hardware.local.json torque_ripple, unsigned part) at the held angle, averaged over both approach directions. J2 -0.698 and J3 +0.944 N m are the medians of 18 mid-workspace pose means (J1 -0.6..+0.8, J2 0.3..1.4 rad; aboveDock and near-fold poses excluded) and apply everywhere, so unsurveyed poses get the measured mean instead of fading to zero. Mid-workspace spread sd 0.15 N m (J2 and J3); run-to-run repeatability 0.1-0.35 N m; the J4 wrist angle shifts J2/J3 by up to 0.3/0.5 N m and is not represented. Moving (up/down-averaged) J2 residuals are about -0.45 N m at every pose, so J2 static and moving values differ by about 0.25 N m. J1 and J4-J6 left at zero. Previous value [0, 0, 0.74, 0, 0, 0] (2026-12-02 survey, raw, not ripple-corrected).",
+  "measured_bias_points": [
+   {
+    "q": [
+     -0.06,
+     0.12,
+     0.12
+    ],
+    "bias_nm": [
+     0.0,
+     0.625,
+     0.184,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "nearHome (n=1)",
+    "source": "J2 0.12 near the fold: one two-sided hold (gs2 2026-12-03). Measured total target J2 -0.441, J3 +1.080 N m."
+   },
+   {
+    "q": [
+     0.8107,
+     1.381,
+     1.1368
+    ],
+    "bias_nm": [
+     0.0,
+     0.605,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "aboveDock (n=3)",
+    "source": "Taught 60 mm above Docked (wrist as taught): three two-sided 3 s holds (gs2, gv, gv2 2026-12-03). J2-only: J3 there is within 0.1 N m of measured_bias_nm. Measured total target J2 -0.117, J3 n/a N m."
+   },
+   {
+    "q": [
+     -0.06,
+     0.06,
+     0.07
+    ],
+    "bias_nm": [
+     0.0,
+     -0.378,
+     0.055,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "nearHome2 (n=3)",
+    "source": "J2 0.06 near the fold: three two-sided holds (gs3, gv, gv2 2026-12-03). Measured total target J2 -0.709, J3 +1.045 N m."
+   },
+   {
+    "q": [
+     0.8099,
+     1.3681,
+     0.9752
+    ],
+    "bias_nm": [
+     0.0,
+     0.381,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "dock hover",
+    "source": "Demo hover above the dock, 2026-12-02 .runtime/analysis/y-corkscrew-2026-12-01/trace_v3.json \"Settle at hover\": one-sided 1.15 s static hold (J2 arrived moving up) plus the aboveDock two-sided friction half-band (-0.10 N m). J2-only; lower quality than two-sided holds. Measured total target J2 -0.300, J3 n/a N m."
+   }
+  ],
+  "measured_bias_kernel_rad": 0.075,
+  "measured_bias_prior_weight": 0.01,
+  "measured_bias_points_source": "2026-12-03 refit (docs/hardware/gravity-refit-2026-12-03.json): local J2/J3 deviations from measured_bias_nm where repeated or independent data show them: the docking approach (aboveDock two-sided x3 and the 2026-12-02 dock hover; J2 about -0.1 to -0.3 instead of -0.70, J2-only) and near the fold (nearHome, nearHome2, two-sided). Values are solved so the Gaussian interpolation (kernel 0.075 rad in J1-J3, prior 0.01) reproduces each measured target at its pose. There is no folded-Home point: the one-sided Park readings there obey tau = ff + kp (q_des - q), so they measure the applied bias plus the servo push into the stop (no-bias gs1-gs3 -1.42, old-bias gv/gv2 -1.81 N m), not gravity; they are kept in the refit document as contact-rest evidence only. The total at folded Home (J2 -0.949) is interpolated from nearHome2 and the constant. Leave-one-pose-out cross-validation over 35 static holds: J2 0.177 / J3 0.148 N m rms, vs 0.364 / 0.191 for the previous 25-point profile; kernel/prior are within 0.002 of the best LOPO score for this point set. Pure LOPO would keep only the dock points (J2 0.156): the two near-fold poses do not predict each other (LOPO near-fold J2 0.27; leave-one-repeat-out 0.05), and they are kept because they are measured two-sided holds on the Home lift-off path. A point's influence falls to half at about 0.23 rad and below 5% beyond 0.3 rad (J1-J3 distance), so elsewhere measured_bias_nm applies. Per-point sources are in each entry. Not surveyed with a tool carried."
+ },
+ "holds": [
+  {
+   "name": "J1-0.6 J20.30",
+   "q_act": [
+    -0.5981,
+    0.3062,
+    0.3998,
+    -0.0038,
+    -0.0129,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.3786,
+    -0.88,
+    1.0075,
+    0.4372,
+    -0.0293,
+    -0.0298
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1-0.6 J20.80",
+   "q_act": [
+    -0.5981,
+    0.8053,
+    0.9013,
+    -0.0041,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.3855,
+    -0.8991,
+    0.802,
+    0.4661,
+    -0.0203,
+    -0.0307
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1-0.6 J21.30",
+   "q_act": [
+    -0.5981,
+    1.3055,
+    1.1002,
+    -0.0041,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.3829,
+    -1.149,
+    0.9457,
+    0.4771,
+    -0.0179,
+    -0.0283
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1+0.0 J20.30",
+   "q_act": [
+    -0.0027,
+    0.3067,
+    0.4001,
+    -0.0042,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.3879,
+    -0.9893,
+    0.9544,
+    0.4895,
+    -0.0223,
+    -0.0295
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1+0.0 J20.80",
+   "q_act": [
+    -0.0027,
+    0.8057,
+    0.9015,
+    -0.0043,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.3849,
+    -0.9832,
+    0.7705,
+    0.4994,
+    -0.0198,
+    -0.0307
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1+0.0 J21.30",
+   "q_act": [
+    -0.0027,
+    1.3059,
+    1.1006,
+    -0.0045,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.3799,
+    -1.2257,
+    0.8875,
+    0.5019,
+    -0.0186,
+    -0.0333
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1+0.4 J20.30",
+   "q_act": [
+    0.3969,
+    0.3069,
+    0.4001,
+    -0.0045,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.4529,
+    -1.019,
+    0.9356,
+    0.511,
+    -0.0188,
+    -0.0335
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1+0.4 J20.80",
+   "q_act": [
+    0.3972,
+    0.8062,
+    0.9016,
+    -0.0045,
+    -0.013,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    0.4185,
+    -1.0566,
+    0.7622,
+    0.5163,
+    -0.0131,
+    -0.0354
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "J1+0.4 J21.30",
+   "q_act": [
+    0.3973,
+    1.3058,
+    1.1007,
+    -0.0045,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.4098,
+    -1.18,
+    0.8717,
+    0.5254,
+    -0.0165,
+    -0.0327
+   ],
+   "source": "gs1-1203"
+  },
+  {
+   "name": "nearHome",
+   "q_act": [
+    -0.06,
+    0.1228,
+    0.1197,
+    -0.004,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.0721,
+    -0.3237,
+    1.0309,
+    0.4662,
+    -0.0209,
+    -0.0325
+   ],
+   "source": "gs2-1203"
+  },
+  {
+   "name": "aboveDock",
+   "q_act": [
+    0.8109,
+    1.3784,
+    1.1358,
+    -1.2587,
+    0.0095,
+    -1.8336
+   ],
+   "residual_nm_j1_j6": [
+    -0.0648,
+    0.097,
+    1.0952,
+    0.0709,
+    -0.0054,
+    -0.0818
+   ],
+   "source": "gs2-1203"
+  },
+  {
+   "name": "dockSide high",
+   "q_act": [
+    0.8036,
+    0.4574,
+    0.5513,
+    -0.0054,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.6352,
+    -1.0751,
+    0.7813,
+    0.6073,
+    -0.0092,
+    -0.0308
+   ],
+   "source": "gs2-1203"
+  },
+  {
+   "name": "J4-1.50",
+   "q_act": [
+    -0.0038,
+    0.805,
+    0.903,
+    -1.4987,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.5748,
+    -0.8169,
+    0.5325,
+    -0.1691,
+    -0.0149,
+    -0.0387
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "J4-0.75",
+   "q_act": [
+    -0.0037,
+    0.8055,
+    0.9017,
+    -0.7537,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.5644,
+    -0.9508,
+    0.7449,
+    0.339,
+    -0.0104,
+    -0.0328
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "J4+0.75",
+   "q_act": [
+    -0.0037,
+    0.8053,
+    0.9032,
+    0.7469,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    0.5582,
+    -0.8695,
+    0.4821,
+    0.2735,
+    -0.0073,
+    -0.0347
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "J4+1.50",
+   "q_act": [
+    -0.0036,
+    0.8045,
+    0.9045,
+    1.5013,
+    -0.013,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    0.5566,
+    -0.6946,
+    0.2593,
+    -0.1491,
+    -0.0099,
+    -0.0369
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "J5-0.8",
+   "q_act": [
+    -0.0036,
+    0.8058,
+    0.9017,
+    -0.0051,
+    -0.7984,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    0.5528,
+    -0.9881,
+    0.7352,
+    0.4577,
+    -0.2067,
+    -0.0374
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "J5+0.8",
+   "q_act": [
+    -0.0036,
+    0.8058,
+    0.9017,
+    -0.0051,
+    0.7947,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    0.5629,
+    -0.9887,
+    0.7164,
+    0.4637,
+    0.4772,
+    -0.0372
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "aboveDock J4-0.6",
+   "q_act": [
+    0.8112,
+    1.3798,
+    1.1344,
+    -0.6013,
+    0.0104,
+    -1.8334
+   ],
+   "residual_nm_j1_j6": [
+    -0.129,
+    -0.1611,
+    1.3353,
+    0.0879,
+    -0.1,
+    -0.0959
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "aboveDock J4+0.0",
+   "q_act": [
+    0.8114,
+    1.3802,
+    1.1337,
+    -0.0064,
+    0.0104,
+    -1.8334
+   ],
+   "residual_nm_j1_j6": [
+    -0.1441,
+    -0.2364,
+    1.4548,
+    0.5878,
+    -0.1026,
+    -0.0933
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "nearHome2",
+   "q_act": [
+    -0.0603,
+    0.0656,
+    0.0697,
+    -0.0053,
+    -0.0128,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    -0.0415,
+    -0.7274,
+    0.9924,
+    0.5964,
+    -0.0397,
+    -0.0378
+   ],
+   "source": "gs3-1203"
+  },
+  {
+   "name": "aboveDock",
+   "q_act": [
+    0.8107,
+    1.3768,
+    1.1402,
+    -1.2586,
+    0.0098,
+    -1.8338
+   ],
+   "residual_nm_j1_j6": [
+    -0.0301,
+    0.1049,
+    0.9399,
+    0.0536,
+    -0.041,
+    -0.0678
+   ],
+   "source": "gv-1203"
+  },
+  {
+   "name": "J1+0.0 J20.80",
+   "q_act": [
+    0.0029,
+    0.7982,
+    0.9006,
+    -0.0053,
+    -0.013,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    -0.5211,
+    -0.7581,
+    0.7689,
+    0.5947,
+    -0.0228,
+    -0.037
+   ],
+   "source": "gv-1203"
+  },
+  {
+   "name": "J1+0.4 J21.30",
+   "q_act": [
+    0.3977,
+    1.3004,
+    1.1032,
+    -0.0053,
+    -0.013,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    0.3313,
+    -1.1401,
+    0.7034,
+    0.6017,
+    -0.014,
+    -0.0357
+   ],
+   "source": "gv-1203"
+  },
+  {
+   "name": "dockSide high",
+   "q_act": [
+    0.7966,
+    0.4486,
+    0.5523,
+    -0.0053,
+    -0.013,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    0.5112,
+    -0.7317,
+    0.6918,
+    0.5886,
+    -0.0138,
+    -0.0379
+   ],
+   "source": "gv-1203"
+  },
+  {
+   "name": "nearHome2",
+   "q_act": [
+    -0.0602,
+    0.061,
+    0.0706,
+    -0.0053,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.0606,
+    -0.8798,
+    1.0005,
+    0.5847,
+    -0.0184,
+    -0.0342
+   ],
+   "source": "gv-1203"
+  },
+  {
+   "name": "aboveDock",
+   "q_act": [
+    0.8107,
+    1.3787,
+    1.1379,
+    -1.2586,
+    0.0097,
+    -1.8338
+   ],
+   "residual_nm_j1_j6": [
+    -0.0321,
+    0.0021,
+    1.06,
+    0.0555,
+    -0.0354,
+    -0.0755
+   ],
+   "source": "gv2-1203"
+  },
+  {
+   "name": "J1+0.0 J20.80",
+   "q_act": [
+    0.003,
+    0.7986,
+    0.9005,
+    -0.0055,
+    -0.0129,
+    -2.6705
+   ],
+   "residual_nm_j1_j6": [
+    -0.5467,
+    -0.7796,
+    0.8147,
+    0.6112,
+    -0.0311,
+    -0.0376
+   ],
+   "source": "gv2-1203"
+  },
+  {
+   "name": "nearHome2",
+   "q_act": [
+    -0.0599,
+    0.0611,
+    0.0707,
+    -0.0053,
+    -0.013,
+    -2.6706
+   ],
+   "residual_nm_j1_j6": [
+    -0.0862,
+    -0.9059,
+    1.0269,
+    0.5967,
+    -0.0204,
+    -0.0381
+   ],
+   "source": "gv2-1203"
+  },
+  {
+   "name": "1202 J2 0.5 J3 0.7",
+   "q_act": [
+    -0.5953,
+    0.5056,
+    0.6965,
+    -1.0005,
+    0.0005,
+    -1.8412
+   ],
+   "residual_nm_j1_j6": [
+    -0.5572,
+    -0.7811,
+    0.7275,
+    0.0144,
+    -0.0982,
+    0.0706
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 0.5 J3 1.0",
+   "q_act": [
+    -0.5953,
+    0.5054,
+    0.9966,
+    -1.0009,
+    0.0005,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5565,
+    -0.7009,
+    0.7072,
+    0.0552,
+    -0.1097,
+    0.0656
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 0.9 J3 0.7",
+   "q_act": [
+    -0.5953,
+    0.9041,
+    0.6969,
+    -1.0005,
+    0.0005,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5602,
+    -0.752,
+    0.6968,
+    0.0125,
+    -0.1126,
+    0.0615
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 0.9 J3 1.0",
+   "q_act": [
+    -0.5953,
+    0.9047,
+    0.9955,
+    -1.0008,
+    0.0006,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5592,
+    -0.8413,
+    0.8977,
+    0.0381,
+    -0.1164,
+    0.0555
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 0.9 J3 1.3",
+   "q_act": [
+    -0.5954,
+    0.9048,
+    1.2966,
+    -1.0009,
+    0.0005,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5587,
+    -0.7961,
+    0.7158,
+    0.0647,
+    -0.1166,
+    0.0528
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 1.2 J3 1.3",
+   "q_act": [
+    -0.5953,
+    1.204,
+    1.2963,
+    -1.0009,
+    0.0008,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5595,
+    -0.8958,
+    0.7752,
+    0.0439,
+    -0.1279,
+    0.0596
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 1.2 J3 1.0",
+   "q_act": [
+    -0.5953,
+    1.2036,
+    0.9964,
+    -1.0005,
+    0.0008,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5638,
+    -0.8243,
+    0.7345,
+    0.0156,
+    -0.1353,
+    0.0573
+   ],
+   "source": "gs-1202"
+  },
+  {
+   "name": "1202 J2 1.4 J3 1.0",
+   "q_act": [
+    -0.5953,
+    1.4035,
+    0.997,
+    -1.0001,
+    0.0008,
+    -1.8411
+   ],
+   "residual_nm_j1_j6": [
+    -0.5613,
+    -0.8363,
+    0.6498,
+    -0.0193,
+    -0.139,
+    0.0582
+   ],
+   "source": "gs-1202"
+  }
+ ],
+ "limitations": [
+  "Bare robot-side adapter only; a carried tool adds its own scene load.",
+  "J5 residual (-0.21/+0.48 N m at J5 -/+0.8) is not explained by link4-6 moments and is left as is."
+ ]
+}
