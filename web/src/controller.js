@@ -7,14 +7,16 @@ export const BUTTONS = { A: "A", B: "B", X: "X", Y: "Y", L: "L1 · L", R: "R1 ·
   capture: "Capture", home: "Home" };
 export const ACTIONS = { none: "Unassigned", save: "Save point", rename: "Rename selected point",
   pause: "Pause jogging", rewind: "Rewind motion", redo: "Redo motion", slower: "Speed −10%", faster: "Speed +10%", reset_speed: "Speed 30%",
-  release: "Release motors · double press", ...Object.fromEntries(Object.entries(AXES).filter(([k]) => k !== "none")
+  release: "Release motors · double press",
+  // Live tab only; the controller jog dialog ignores them.
+  guide: "Live · gravity mode on/off", next: "Live · next step", ...Object.fromEntries(Object.entries(AXES).filter(([k]) => k !== "none")
     .flatMap(([key, title]) => [[`${key}-`, `${title} −`], [`${key}+`, `${title} +`]])) };
 export const DEFAULT_MAPPING = {
   axes: { lx: { command: "none", invert: false }, ly: { command: "z", invert: true },
     rx: { command: "j5", invert: true }, ry: { command: "j4", invert: true } },
   buttons: { A: "save", X: "rename", B: "pause", Y: "reset_speed", L: "j6-", R: "j6+",
     ZL: "j1-", ZR: "j1+", GL: "slower", GR: "faster", minus: "rewind", plus: "redo",
-    up: "x+", down: "x-", left: "y+", right: "y-", LS: "none", RS: "none",
+    up: "x+", down: "x-", left: "y+", right: "y-", LS: "guide", RS: "next",
     capture: "save", home: "pause" }, deadzone: .15,
 };
 export function sanitizeMapping(value) {

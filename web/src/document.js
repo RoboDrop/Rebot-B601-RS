@@ -1,6 +1,7 @@
 import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
 import { validateToolScene, initialToolScene, validateToolContext } from './toolScene.js';
-import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT } from './sequence.js';
+import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT, FORCE_MOVE_MAX_FORCE_N, FORCE_MOVE_MAX_STROKE_M } from './sequence.js';
+import { defaultLiveTape, validateLiveTape } from './live.js';
 export const TOOLS = { gripper: "Parallel gripper · 7 motors", wingman: "Wingman v2 + robot side · 6 motors" };
 export const poseForTool = (q, tool) => tool === "wingman" ? [...q.slice(0, 6), 0] : [...q];
 export const MAX_SPEED = 60;
@@ -51,7 +52,12 @@ export function capturedRobotPose(hardware, tool) {
   const teachingPhase = ["teaching", "support_hold"].includes(hardware.phase) && hardware.teaching === true;
   const teaching = teachingPhase &&
     hardware.gravity?.active === true && hardware.teaching_capture_ready === true;
-  const jogging = hardware.jog === true && hardware.phase === "holding" && hardware.hold_settled === true &&
+  // A live session is a jog session; only the server's live_capture_ready
+  // (settled hold, or a guide-mode capture-ready pause) admits its pose.
+  const liveSession = hardware.live != null;
+  const live = liveSession && hardware.live_capture_ready === true &&
+    !["disconnected", "ready", "fault", "recording"].includes(hardware.phase);
+  const jogging = !liveSession && hardware.jog === true && hardware.phase === "holding" && hardware.hold_settled === true &&
     hardware.continuation_pending === false;
   // A click reads /api/read first. Never substitute the editor pose or the
   // bounded planning representation for measured encoder coordinates.
@@ -59,7 +65,10 @@ export function capturedRobotPose(hardware, tool) {
     throw Error("Connect the robot before saving a robot pose.");
   if (teachingPhase && !teaching)
     throw Error("Pause your hand and wait for stable encoder readings before saving.");
-  if ((!teaching && !jogging && hardware.phase !== "ready") || hardware.error)
+  if (liveSession && !live && hardware.phase !== "ready")
+    throw Error("Wait for the live session to settle in a hold (or pause your hand while guiding) before capturing.");
+  const powered = teaching || jogging || live;
+  if ((!powered && hardware.phase !== "ready") || hardware.error)
     throw Error("Finish the active run or recording and resolve any robot fault before saving a robot pose.");
   if (!hardware.calibrated)
     throw Error("Apply the robot’s joint setup before saving a robot pose.");
@@ -68,10 +77,10 @@ export function capturedRobotPose(hardware, tool) {
   const count = tool === "wingman" ? 6 : 7;
   if (hardware.motor_count !== count || hardware.feedback_valid !== true ||
       !Array.isArray(hardware.feedback_ages_ms) || hardware.feedback_ages_ms.length !== count ||
-      hardware.feedback_ages_ms.some(age => !Number.isFinite(age) || age < 0 || age > (teaching || jogging ? 100 : 300)))
+      hardware.feedback_ages_ms.some(age => !Number.isFinite(age) || age < 0 || age > (powered ? 100 : 300)))
     throw Error("Fresh feedback from every installed motor is required to save a robot pose.");
   if (!Array.isArray(hardware.motor_states) || hardware.motor_states.length !== count ||
-      hardware.motor_states.some(state => state !== (teaching || jogging ? 2 : 0)))
+      hardware.motor_states.some(state => state !== (powered ? 2 : 0)))
     throw Error("Support the arm and stop the motors before positioning it by hand and saving.");
   const q = hardware.measured;
   if (!Array.isArray(q) || q.length !== 7 || q.some(value => !Number.isFinite(value)) ||
@@ -100,6 +109,7 @@ export const defaultDocument = () => ({
   ],
   steps: [],
   obstacles: [],
+  live: defaultLiveTape(),
 });
 export function validateDocument(d) {
   const qOk = (q) =>
@@ -140,11 +150,17 @@ export function validateDocument(d) {
     if (s.kind === 'loop') return !inLoop && s.speed === undefined &&
       Number.isInteger(s.count) && s.count >= 2 && s.count <= MAX_LOOP_COUNT &&
       Array.isArray(s.steps) && s.steps.every(child => validStep(child, true));
-    return ["move", "wait", "gripper", "delta_xyz"].includes(s.kind) &&
-        (s.speed === undefined || (["move", "delta_xyz"].includes(s.kind) &&
+    return ["move", "wait", "gripper", "delta_xyz", "force_xyz"].includes(s.kind) &&
+        (s.speed === undefined || (["move", "delta_xyz", "force_xyz"].includes(s.kind) &&
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
         (s.kind === "delta_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
           s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) :
+          s.kind === "force_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
+          s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= FORCE_MOVE_MAX_STROKE_M) &&
+          Number.isFinite(s.force_n) && s.force_n >= 1 && s.force_n <= FORCE_MOVE_MAX_FORCE_N &&
+          (s.press === undefined || typeof s.press === "boolean") &&
+          (s.press_force_n === undefined || (Number.isFinite(s.press_force_n) && s.press_force_n >= 1 &&
+            s.press_force_n <= FORCE_MOVE_MAX_FORCE_N)) :
           s.kind === "move" ? qOk(s.q) :
           s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30 :
           Number.isFinite(s.opening) && s.opening >= 0 && s.opening <= 0.05);
@@ -179,6 +195,8 @@ export function validateDocument(d) {
     ramp: d.ramp ?? 1,
     poses: d.poses.map((p) => ({ ...p, tool_context: validateToolContext(p.tool_context), id: uid() })),
     steps: d.steps.map(restoreStep),
+    // Live tape: <= 60 steps, bounded settings, fresh ids, malformed baselines dropped.
+    live: validateLiveTape(d.live, uid),
     obstacles: d.obstacles.map((b) => ({
       ...b,
       id: uid(),

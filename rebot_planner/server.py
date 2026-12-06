@@ -7,7 +7,7 @@ from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .hardware import Hardware, geometry_pose
+from .hardware import Hardware, geometry_pose, LIVE_SUPPORT_REQUIRED
 from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
 from .planning_worker import PlanningWorker, shared_collision_pool
@@ -118,6 +118,26 @@ class Application:
             return self.hardware.jog_history(data['lease'], data['action'], data['jog_speed'], data['sequence'])
         if path == '/api/jog/prepare':
             return self.jog_plan(data)
+        # Live sessions: no planning_lock (halt, guide and keepalives must never wait
+        # for the planner); live moves are planned in the session's own jog worker.
+        if path == '/api/live/run':
+            if set(data) not in ({'lease', 'sequence', 'items', 'jog_speed'},
+                                 {'lease', 'sequence', 'items', 'jog_speed', 'backoff_mm'}):
+                raise ValueError('Specify live lease, input sequence, items and speed')
+            return self.hardware.live_run(data['lease'], data['sequence'], data['items'], data['jog_speed'],
+                                          data.get('backoff_mm'))
+        if path == '/api/live/halt':
+            if set(data) != {'lease', 'sequence'}:
+                raise ValueError('Specify live lease and input sequence')
+            return self.hardware.live_halt(data['lease'], data['sequence'])
+        if path == '/api/live/guide':
+            if set(data) != {'lease', 'sequence', 'on'}:
+                raise ValueError('Specify live lease, input sequence and on')
+            return self.hardware.live_guide_request(data['lease'], data['sequence'], data['on'])
+        if path == '/api/live/recording':
+            if set(data) != {'lease', 'id'}:
+                raise ValueError('Specify live lease and step id')
+            return self.hardware.live_recording(data['lease'], data['id'])
         if path == '/api/jog/home/plan':
             return self.jog_home_plan(data)
         if path == '/api/tool-scene/install':
@@ -404,10 +424,15 @@ class Application:
             self.planning_lock.release()
 
     def jog_plan(self, data):
-        if set(data) not in ({'tool', 'obstacles'}, {'tool', 'obstacles', 'tool_context'}):
+        if set(data) - {'live'} not in ({'tool', 'obstacles'}, {'tool', 'obstacles', 'tool_context'}):
             raise ValueError('Invalid controller jog options')
+        if 'live' in data and data['live'] is not True:
+            raise ValueError('live must be true when given')
         if data['tool'] != self.hardware.tool:
             raise ValueError('Match the project and installed tool before jogging')
+        if data.get('live') and (self.hardware.tool != 'wingman' or not self.hardware.gravity_status['ready']):
+            # Refused before the planner lock: no plan is retained (execute() checks again).
+            raise ValueError(LIVE_SUPPORT_REQUIRED)
         context = validate_context(data.get('tool_context',
             tool_context(self.hardware.tool, self.hardware.tool_scene)))
         if context['tool'] != data['tool']:
@@ -432,6 +457,10 @@ class Application:
             if self.hardware.setup_generation != generation or self.hardware.phase != 'ready':
                 raise ValueError('Robot session changed during jog preparation')
             plan.update(jog=True, start_source='live', jog_setup_generation=generation)
+            if data.get('live'):
+                # A live session is a controller-jog session; operator decision 2026-12-03:
+                # no collision checking, force-guarded live steps instead.
+                plan['live'] = True
             return self.retain_plan(plan)
         finally:
             self.planning_lock.release()

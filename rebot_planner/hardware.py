@@ -8,7 +8,7 @@ import fcntl
 import hashlib
 import importlib.metadata
 from copy import deepcopy
-from collections import deque
+from collections import OrderedDict, deque
 import json
 import math
 import plistlib
@@ -23,12 +23,14 @@ from time import process_time, thread_time
 import numpy as np
 
 from .collision_monitor import CollisionMonitor, GravityPoseLag
-from .jog_stream import JogStream
+from .jog_stream import JogStream, INPUT_TIMEOUT, LIVE_DEFAULT_FORCE_N
+from .force_guard import (ForceGuard, PassRecorder, settings_for, lookup, validate_baseline, MODEL_FLOORS_NM,
+                          MODEL_FORCE_REFERENCE_N)
 from .control_timing import ControlTiming
 from .command_limits import motor_position_window
 from .model import LOWER, ROOT, UPPER, PROFILE, bounded, vector, validate_limits, tool_name, TOOLS
 from .motion import MAX_VELOCITY
-from .planning import plan_start_alignment, sample_plan_state
+from .planning import ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
@@ -129,8 +131,13 @@ def torque_ripple_spec(config):
     return {'cycles': cycles, 'harmonics': harmonics, 'rows': rows}
 
 
-def ripple_feedforward(spec, target, velocity):
-    """Model-coordinate ripple cancellation at the commanded angle; zero at rest."""
+def ripple_feedforward(spec, target, velocity, *, unsigned_at_rest=False):
+    """Model-coordinate ripple cancellation at the commanded angle; zero at rest.
+
+    unsigned_at_rest=True weights the unsigned term 1 instead of |tanh(v/scale)|:
+    the ripple the drive reports in its torque even at rest (the live force guard's
+    expected torque). Sent commands always use the default.
+    """
     effort = np.zeros(7)
     if spec is None:
         return effort
@@ -140,7 +147,7 @@ def ripple_feedforward(spec, target, velocity):
         phase = orders * spec['cycles'] * target[j]
         basis = np.ravel(np.column_stack([np.cos(phase), np.sin(phase)]))
         direction = np.tanh(velocity[j] / MOVING_FRICTION_VELOCITY_RAD_S)
-        effort[j] = abs(direction) * (unsigned @ basis) + direction * (signed @ basis)
+        effort[j] = (1. if unsigned_at_rest else abs(direction)) * (unsigned @ basis) + direction * (signed @ basis)
     return np.clip(effort, -RIPPLE_LIMIT_NM, RIPPLE_LIMIT_NM)
 
 
@@ -148,7 +155,9 @@ def geometry_pose(measured, joint_limits):
     """Measured pose for collision geometry. Overruns inside the limit noise band
     are the arm resting on its recorded stop and are projected onto it; larger
     overruns stay as measured so collision checks still see them. Tracking,
-    holds, gravity and traces keep the raw measured pose."""
+    hold checks, gravity and traces keep the raw measured pose. A live session's
+    unload-to-measured hold (force trip, guide end) also uses it: a reading inside
+    the band past a stop cannot be commanded, so the hold commands the stop itself."""
     measured = np.asarray(measured, dtype=float)
     lower, upper = validate_limits(joint_limits or PROFILE)
     clipped = np.clip(measured, lower, upper)
@@ -231,6 +240,179 @@ def wait_control_deadline(abort, deadline, clock=None, sleep=None):
         sleep(min(.001, remaining))
 
 
+# Live sessions (operator decisions 2026-12-03): force guard and recorded passes.
+LIVE_PASS_POOL = 8          # preallocated PassRecorders (about 1.3 MB), reused
+LIVE_RECORDINGS = 16        # finalized recorded passes kept per session (by item id)
+LIVE_BACKOFF_DEFAULT_MM = 5.
+# Live sessions have no collision checking (operator decision 2026-12-03); their force
+# guard is model-based, so they need the Wingman gravity model. Other tools use
+# Sequence (collision-checked) or plain controller jog.
+LIVE_SUPPORT_REQUIRED = ('Live sessions need Wingman gravity support: with no collision checking, '
+                         'their force guard uses the gravity model')
+
+
+class _LiveControl:
+    """CAN-thread state of one live session: force guard and recorded passes.
+
+    Per tick it uses only small fixed-size numpy arrays and the latest gravity
+    worker result: no FK, planning, file I/O or large allocation. PassRecorders
+    are preallocated before motor enable; binning (finalize) and baseline
+    validation run on request/jog-worker threads, never here. Live sessions
+    require Wingman gravity support (Hardware.execute), so the guard is always
+    model-based; a missing gravity result trips instead of moving unguarded.
+    """
+
+    REST_RATED_NOTE = 'rated torque exceeded at rest: holding the commanded pose'
+
+    def __init__(self, model_sign, ripple_spec=None):
+        self.guard = ForceGuard()
+        self.sign = np.asarray(model_sign[:6], dtype=float)
+        self.ripple_spec = ripple_spec
+        self.free = deque(PassRecorder() for _ in range(LIVE_PASS_POOL))
+        self.done = deque()           # (move_id, recorder) handed to request threads
+        self.tau = np.zeros(6)
+        # Model baseline: unslewed gravity + moving friction + drive ripple (the
+        # unsigned part also at rest: static torque includes it, see the 2026-12-03 refit).
+        self.model = np.zeros(6)
+        self.baseline = np.zeros(6)   # baseline used by the guard (model or recorded)
+        self.residual = np.zeros(6)
+        self.d = np.zeros(6)
+        self.key = None
+        self.settings = self.recorded = self.recorder = self.note = self.ceiling = None
+        self.progress = None
+        self.last_s = -1.
+        # An at-rest rated exceedance trips once, then stays latched (no re-trip,
+        # no step-wise yield) until the torque falls back under the ceiling or a move starts.
+        self.rest_rated = False
+        self.idle = {'force_n': None, 'threshold_n': None, 'baseline': None, 'ratio': None,
+                     'note': None, 'baseline_note': None}
+        self.readout = self.idle
+
+    def torque(self, torque_nm):
+        """Model-frame J1-J6 torque (N·m), or None when any report is missing."""
+        values = torque_nm[:6]
+        if len(values) < 6 or any(value is None for value in values):
+            return None
+        self.tau[:] = values
+        self.tau *= self.sign
+        return self.tau
+
+    def update(self, now, context, moving, tau, gravity, force_map, velocity, target):
+        """One tick while the stream runs. Returns a trip dict or None.
+
+        context: jog_stream.live_context(now); moving: the stream is executing motion
+        (a plain jog or retrace without live context is guarded as key 'jog' with the
+        model baseline and the default force). gravity: unslewed modeled gravity (6,).
+        velocity/target: the previous tick's command (what the drive was executing
+        when tau was sampled). A trip dict carrying hold='commanded' (at-rest rated
+        exceedance) must hold the commanded pose; every other trip unloads to measured.
+        """
+        key = context['move_id'] if context is not None else ('jog' if moving else None)
+        if key != self.key:
+            self._finish()
+            self.key = key
+            if key is not None:
+                if gravity is None:
+                    # Unreachable while execute() requires gravity support; never move unguarded.
+                    return {'reason': 'force guard unavailable: no gravity model', 'force_n': None,
+                            'force_vec_n': None, 'joint_nm': None, 'threshold_n': None, 'baseline': None,
+                            'no_backoff': 'force guard unavailable'}
+                self._start(now, context)
+        trip = None
+        self.progress = context['progress'] if context is not None else None
+        if self.guard.active:
+            self.rest_rated = False
+            np.add(gravity, moving_friction(velocity)[:6], out=self.model)
+            if self.ripple_spec is not None:
+                self.model += ripple_feedforward(self.ripple_spec, target, velocity, unsigned_at_rest=True)[:6]
+            if self.recorded is not None:
+                np.add(self.model, lookup(self.recorded, self.progress, out=self.residual), out=self.baseline)
+            else:
+                self.baseline[:] = self.model
+            # update() also enforces the rated ceiling while armed.
+            trip = self.guard.update(now, tau, self.baseline, force_map, velocity, self.settings,
+                                     ceiling=self.ceiling)
+            if self.recorder is not None and tau is not None and self.guard.tripped is None:
+                np.subtract(tau, self.model, out=self.d)
+                if self.recorder.add(self.progress, self.d):
+                    self.last_s = self.progress
+            readout = self.guard.readout()
+            readout['baseline_note'] = self.note
+            self.readout = readout
+            return trip
+        return self._rest_rated(tau)
+
+    def _rest_rated(self, tau):
+        """Rated ceiling at rest: one trip holding the commanded pose, then latched."""
+        over = None
+        if tau is not None and np.isfinite(tau).all():
+            ratio = float(np.max(np.abs(tau) / self.guard.rated))
+            over = ratio > 1.
+            if not over:
+                self.rest_rated = False
+        rated = self.guard.rated_trip(tau)
+        if over:
+            self.readout = {**self.idle, 'ratio': ratio, 'note': self.REST_RATED_NOTE}
+        elif over is False and self.readout is not self.idle:
+            self.readout = self.idle
+        if rated is None or self.rest_rated:
+            return None
+        self.rest_rated = True
+        return {**rated, 'no_backoff': 'rated torque exceeded at rest', 'hold': 'commanded'}
+
+    def rated(self, tau, reason):
+        """Rated-ceiling check only (hand guiding); never backs off."""
+        if self.key is not None:
+            self._finish()
+            self.key = None
+        trip = self.guard.rated_trip(tau)
+        if trip is not None:
+            trip['no_backoff'] = reason
+            # The guide ends in a hold at measured; following at-rest ticks do not re-trip.
+            self.rest_rated = True
+        return trip
+
+    def _start(self, now, context):
+        kind = context['kind'] if context is not None else 'jog'
+        # Nudges are short low-acceleration moves repeated back to back from the
+        # commanded pose (held arrow keys): no start-of-move grace, or a whole nudge
+        # would run at doubled thresholds. Velocity-reversal grace is unchanged.
+        self.guard.start(now, self.key, grace=kind != 'nudge')
+        forward = context is not None and kind in ('goto', 'move', 'nudge') and context['direction'] == 1
+        residual = context.get('baseline') if context is not None else None
+        recorded = forward and isinstance(residual, np.ndarray)
+        force_n = context['force_n'] if context is not None else LIVE_DEFAULT_FORCE_N
+        # Back-off and rewind use model thresholds with the tripped/source move's force.
+        self.settings = settings_for(force_n, recorded)
+        # A recorded baseline only tightens the guard: the model baseline (updated in
+        # place each tick) with model thresholds at >= 15 N runs alongside as a ceiling.
+        self.ceiling = ((self.model, settings_for(max(force_n, MODEL_FORCE_REFERENCE_N), False))
+                        if recorded else None)
+        self.recorded = residual if recorded else None
+        self.note = context.get('baseline_note') if context is not None else None
+        if forward and kind in ('goto', 'move'):
+            # Only forward tape steps are recorded: recorded baselines apply to goto and
+            # move steps (_live_baseline), so a nudge pass would only take a pool slot.
+            try:
+                self.recorder = self.free.popleft()
+            except IndexError:
+                self.recorder = None  # Pool exhausted: this pass is not recorded.
+            else:
+                self.recorder.reset()
+                self.last_s = -1.
+
+    def _finish(self):
+        recorder, self.recorder = self.recorder, None
+        if recorder is not None:
+            if recorder.count and self.last_s < 1.:
+                # The move ended at rest at its end pose; close the pass at s = 1.
+                recorder.add(1., self.d)
+            self.done.append((self.key, recorder))
+        self.guard.reset()
+        self.settings = self.recorded = self.note = self.progress = self.ceiling = None
+        self.readout = self.idle
+
+
 class Hardware:
     def __init__(
         self, config_path=None, allow_execution=False, controller_factory=None, *, gravity_profile_path=None
@@ -261,6 +443,21 @@ class Hardware:
         self.support_enabled = False
         self.teaching_session = False
         self.jog_session = False
+        self.live_session = False
+        self.live_guide = None            # None | 'guide_transition' | 'guide' (CAN-owned)
+        self._live_guide_request = None   # 'on' | 'off' | 'halt', consumed by the CAN worker
+        self.live_guide_until = None
+        self.live_guide_error = ''
+        self.live_backoff_mm = LIVE_BACKOFF_DEFAULT_MM
+        self._live = None
+        self._live_gravity = None
+        self._live_force_map = None
+        self._live_hardware_sha = None    # set at each live session start (recorded-baseline key)
+        self._live_pass_lock = threading.Lock()
+        self._live_events = {}
+        self._live_recorders = {}
+        self.live_recordings = OrderedDict()
+        self.live_recording_issues = OrderedDict()
         self.jog_generation = 0
         self.jog_stream = None
         self.home_monitor = None
@@ -318,7 +515,7 @@ class Hardware:
         # File reads and hashes belong to construction, never to the motor loop.
         self.software = {
             "source_sha256": {name: hashlib.sha256((ROOT / "rebot_planner" / name).read_bytes()).hexdigest()
-                              for name in ("hardware.py", "control_timing.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py")},
+                              for name in ("hardware.py", "control_timing.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py", "force_guard.py")},
             "joint_profile_sha256": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
             "tool_assets_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in sorted((ROOT / "public/robot/tools/wingman").iterdir()) if p.suffix in (".stl", ".urdf", ".json")},
@@ -438,6 +635,17 @@ class Hardware:
             and max(current_ages, default=1) <= .1 and self.motor_states == [2] * self.motor_count
             and not self.error and not self.abort.is_set() and not self.disconnect_requested
             and self.hold_position_check.get('settled'))
+        jog_status = self.jog_stream.status() if self.jog_stream else None
+        live = self._live_status(jog_status)
+        fresh_powered = bool(feedback_valid and max(current_ages, default=1) <= .1
+            and self.motor_states == [2] * self.motor_count and not self.error
+            and not self.abort.is_set() and not self.disconnect_requested)
+        live_capture_ready = bool(live is not None and fresh_powered and (
+            (self.live_guide == 'guide' and self.phase == 'teaching' and self.hold_position_check.get('settled'))
+            or (self.live_guide is None and self._live_guide_request is None and self.phase == 'holding'
+                and self.hold_position_check.get('settled') and jog_status is not None
+                and jog_status['stopped'] and not jog_status['replay'] and live['mode'] in ('hold', 'halted')
+                and (live['trip'] is None or live['trip'].get('backoff_done')))))
         return {
             "configured": bool(self.config),
             "tool": self.tool, "motor_count": self.motor_count,
@@ -456,7 +664,10 @@ class Hardware:
             "home_protocol": 1,
             "returning_home": self.returning_home,
             "jog_generation": self.jog_generation,
-            "jog_stream": self.jog_stream.status() if self.jog_stream else None,
+            "jog_stream": jog_status,
+            "live_protocol": 1,
+            "live": live,
+            "live_capture_ready": live_capture_ready,
             "playback_accuracy": deepcopy(self.playback_accuracy),
             "support_reason": self.support_reason,
             "timing_hold_latched": self.timing_hold_latched,
@@ -520,6 +731,44 @@ class Hardware:
             "run_seconds_remaining": (max(0, self.run_deadline - time.monotonic())
                                       if self.run_deadline is not None else None),
         }
+
+    def _live_status(self, jog_status=None):
+        """status()['live']: None unless this is a live session. Never blocks on CAN."""
+        if not self.live_session:
+            return None
+        stream = self.jog_stream
+        base = (stream.live_status() if stream is not None else
+                {'queue': {'index': 0, 'length': 0, 'item_id': None, 'kind': None},
+                 'mode': 'hold', 'trip': None, 'completed_ids': [], 'completions': [], 'undo_count': 0,
+                 'error': ''})
+        guide = self.live_guide
+        live = self._live
+        readout = dict(live.readout) if live is not None else {
+            'force_n': None, 'threshold_n': None, 'baseline': None, 'ratio': None, 'note': None, 'baseline_note': None}
+        until = self.live_guide_until
+        return {'mode': guide or base['mode'],
+                'queue': base['queue'],
+                # Clean goto/nudge completions in order (the stream's, available at once).
+                'completed_ids': base['completed_ids'],
+                # Every clean goto/nudge completion, repeats included: [{serial, item_id, kind}]
+                # with serial increasing, so a retry of the same item is visible.
+                'completions': base['completions'],
+                # The stream's undo count, read under the same lock as the completions.
+                'undo_count': base['undo_count'],
+                # Ids whose recorded-pass baseline /api/live/recording serves.
+                'recorded_ids': list(self.live_recordings),
+                # The session's recorded-baseline identity: a stored baseline whose key
+                # differs in any of these is stale and falls back to the model baseline.
+                'baseline_identity': {'tool_identity': self._tool_identity,
+                                      'gravity_sha': self._live_gravity_sha(),
+                                      'hardware_sha': self._live_hardware_sha},
+                'trip': base['trip'],
+                'guard': readout,
+                'guide_remaining_s': (max(0., until - time.monotonic()) if guide and until is not None else None),
+                'guide_pending': self._live_guide_request,
+                'backoff_mm': self.live_backoff_mm,
+                'recording_issues': dict(self.live_recording_issues),
+                'error': self.live_guide_error or base['error']}
 
     def to_model(self, raw, check_limits=True, *, config=None):
         config = self.config if config is None else config
@@ -597,17 +846,40 @@ class Hardware:
         return [(*command[:4], command[4] + float(friction[i] * self.config['model_sign'][i]))
                 for i, command in enumerate(commands)]
 
+    def _force_moves(self, plan):
+        """Build the force-move lookup outside the control tick and expose its record in the trace."""
+        forces = ForceMoveSchedule(plan)
+        if plan.get('force_moves'):
+            self.trace.metadata['force_moves'] = {
+                'planned': [{key: value for key, value in move.items()
+                             if key not in ('times', 'torque_nm', 'unit', 'progress_m')}
+                            for move in plan['force_moves']],
+                'dropped': forces.dropped,
+                'strokes': forces.stats,
+                'note': ('force_nm is the force-move assist added to sent commands only (model coordinates). '
+                         'Plan time is gated by the tool: planned start/end are plan seconds, and '
+                         'trajectory_time lags wall time while a stroke waits for the tool or its seat. '
+                         'kind "guard" is the forceless gated release step after a tool transfer.')}
+        return forces
+
     def _modeled_gravity(self, monitor, measured):
         """Model gravity plus the measured bias (constant and surveyed-pose interpolation) from the gravity profile."""
         return monitor.gravity_effort(measured) + gravity_bias(self.gravity_profile, measured)
 
     def _gravity_update(self, monitor, measured, dt=None):
         try:
-            effort = self._modeled_gravity(monitor, measured)
+            if self.live_session:
+                # Same worker result and checks; the force map rides along with it.
+                rigid, self._live_force_map = monitor.gravity_and_force_map(measured)
+                effort = rigid + gravity_bias(self.gravity_profile, measured)
+            else:
+                effort = self._modeled_gravity(monitor, measured)
         except GravityPoseLag as exc:
             raise SupportPause(str(exc) + '; powered hold requested') from exc
         if np.any(np.abs(effort) > self.gravity_profile['max_effort_nm']):
             raise SupportPause('Gravity effort exceeds the support envelope')
+        if self.live_session:
+            self._live_gravity = effort  # Unslewed: the force guard's model baseline.
         if dt is not None:
             change = np.asarray(self.gravity_profile['effort_slew_nm_s']) * dt
             effort = self.gravity_effort + np.clip(effort - self.gravity_effort, -change, change)
@@ -1072,6 +1344,7 @@ class Hardware:
     def refresh(self):
         # Active-report CAN frames are received by MotorBridge's own RX thread.
         # Never block the control worker with UI telemetry requests.
+        self._live_collect()
         if not self.lock.acquire(blocking=False):
             return self.status()
         try:
@@ -1102,6 +1375,7 @@ class Hardware:
         if not secrets.compare_digest(lease or "", self.lease):
             raise ValueError("Heartbeat belongs to a different execution session")
         self.last_heartbeat = time.monotonic()
+        self._live_collect()
         return self.status()
 
     def _check_teaching_resume(self, lease, generation):
@@ -1220,6 +1494,9 @@ class Hardware:
                 self.jog_stream.update({}, speed, sequence)
                 self.home_input_at = time.monotonic()
                 return self.status()
+            if (any(direction.values()) if isinstance(direction, dict) else False) and (
+                    self.live_guide is not None or self._live_guide_request is not None):
+                raise ValueError('Jog directions are disabled while hand guiding; end guide mode first')
             if any(direction.values()):
                 self.jog_generation += 1
             self.jog_stream.update(direction, speed, sequence)
@@ -1228,6 +1505,8 @@ class Hardware:
     def home_state(self, lease):
         with self.transition_lock:
             self._require_jog(lease)
+            if self.live_session:
+                raise ValueError('Return Home is not available in a live session; go to a Home step instead')
             if self.home_monitor is not None or self.returning_home:
                 raise ValueError('Return Home already requested; release motors before starting another session')
             stream = self.jog_stream.status()
@@ -1240,7 +1519,10 @@ class Hardware:
             raise ValueError('Jogging belongs to a different execution session')
         if self.phase == 'support_hold' and self.timing_hold_latched:
             raise ValueError(self.support_reason or TIMING_HOLD_REASON)
-        if (self.abort.is_set() or self.support_pause.is_set() or self.phase not in ('running', 'holding')
+        # A live session's guide mode runs in the teaching phases of the same session.
+        phases = (('running', 'holding', 'teaching', 'teaching_transition') if self.live_guide is not None
+                  else ('running', 'holding'))
+        if (self.abort.is_set() or self.support_pause.is_set() or self.phase not in phases
                 or self.jog_stream is None):
             raise ValueError('Wait for a healthy active jogging session')
 
@@ -1249,10 +1531,180 @@ class Hardware:
             self._require_jog(lease)
             if self.home_monitor is not None:
                 raise ValueError('Return Home is active')
+            if self.live_guide is not None or self._live_guide_request is not None:
+                raise ValueError('End guide mode before rewinding or redoing')
             if not self.status()['hold_settled']:
                 raise ValueError('Wait for a settled hold before rewinding or redoing')
             self.jog_stream.retrace(action, speed, sequence)
             return self.status()
+
+    # ---- Live sessions ----------------------------------------------------
+
+    def _require_live(self, lease):
+        if not self.live_session:
+            raise ValueError('Live control belongs to a live session; start one first')
+        self._require_jog(lease)
+
+    def _live_gravity_sha(self):
+        # The gravity profile file, not the code identity, so code updates keep baselines.
+        return self.gravity_status.get('profile_sha256') if self.support_enabled else None
+
+    def _live_key(self, q0, q1, mode, speed):
+        """Recorded-pass key of a forward goto or move (force_guard.validate_baseline)."""
+        return {'q0': [float(v) for v in q0], 'q1': [float(v) for v in q1], 'mode': mode, 'speed': speed,
+                'tool_identity': self._tool_identity,
+                'gravity_sha': self._live_gravity_sha(),
+                'hardware_sha': self._live_hardware_sha,
+                'direction': 'forward'}
+
+    def _live_hardware_identity(self):
+        """Hash of the hardware values that shape measured torque against the model baseline.
+
+        Values only (not file or code hashes), computed once per session start, never
+        in the CAN tick: signs/zero (the ripple phase), gains, control rate, the active
+        ripple fit (None after a re-zero disables it) and the friction feedforward.
+        """
+        cfg = self.config
+        data = {'model_sign': list(cfg['model_sign'][:6]), 'model_offset': list(cfg['model_offset'][:6]),
+                'kp': list(cfg['kp'][:6]), 'kd': list(cfg['kd'][:6]), 'control_hz': self.control_hz,
+                'torque_ripple': cfg.get('torque_ripple') if self.ripple_spec is not None else None,
+                'friction': {'coulomb': MOVING_FRICTION_NM[:6].tolist(),
+                             'coulomb_negative': MOVING_FRICTION_NEGATIVE_NM[:6].tolist(),
+                             'viscous': MOVING_VISCOUS_NM_S_RAD[:6].tolist(),
+                             'scale': MOVING_FRICTION_VELOCITY_RAD_S, 'limit': MOVING_FRICTION_LIMIT_NM}}
+        return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+    def _live_baseline(self, item, move):
+        """JogStream.baseline_validator: runs in the jog worker thread after planning."""
+        if item['kind'] not in ('goto', 'move'):
+            return None, 'model baseline: recorded baselines apply to tape steps'
+        # A move is relative, so its key (the exact planned start and end) matches its
+        # recording only when it starts where that pass started; otherwise model baseline.
+        key = self._live_key(move['start'], move['end'], item['mode'], item['speed'])
+        try:
+            # The key includes hardware_sha: a residual recorded under other
+            # gains/zero/ripple/friction never applies.
+            residual = np.array(validate_baseline(item['baseline'], key, MODEL_FLOORS_NM), dtype=float)
+        except ValueError as exc:
+            return None, f'model baseline: {exc}'
+        residual.setflags(write=False)
+        return residual, 'recorded baseline'
+
+    def _live_collect(self):
+        """Bin finished recorded passes on a request thread (never CAN, never blocking)."""
+        live, stream = self._live, self.jog_stream
+        if live is None or stream is None or not self._live_pass_lock.acquire(blocking=False):
+            return
+        try:
+            for event in stream.pop_completed():
+                if event['kind'] in ('goto', 'move') and event['key']['direction'] == 1:
+                    self._live_events[event['move_id']] = event
+            while True:
+                try:
+                    move_id, recorder = live.done.popleft()
+                except IndexError:
+                    break
+                self._live_recorders[move_id] = recorder
+            for move_id in [m for m in self._live_recorders if m in self._live_events]:
+                recorder, event = self._live_recorders.pop(move_id), self._live_events.pop(move_id)
+                identifier = event['item_id']
+                if event['clean'] and identifier:
+                    key = event['key']
+                    result = recorder.finalize(self._live_key(key['q0'], key['q1'], key['mode'], key['speed']))
+                    if result is not None:
+                        self.live_recordings.pop(identifier, None)
+                        self.live_recordings[identifier] = result
+                        self.live_recording_issues.pop(identifier, None)
+                        while len(self.live_recordings) > LIVE_RECORDINGS:
+                            self.live_recordings.popitem(last=False)
+                    else:
+                        self.live_recording_issues.pop(identifier, None)
+                        self.live_recording_issues[identifier] = 'Recorded pass refused: ' + recorder.reason
+                        while len(self.live_recording_issues) > LIVE_RECORDINGS:
+                            self.live_recording_issues.popitem(last=False)
+                recorder.reset()
+                live.free.append(recorder)
+            while len(self._live_events) > 4 * LIVE_RECORDINGS:
+                self._live_events.pop(next(iter(self._live_events)))
+            while len(self._live_recorders) > LIVE_PASS_POOL:
+                recorder = self._live_recorders.pop(next(iter(self._live_recorders)))
+                recorder.reset()
+                live.free.append(recorder)
+        finally:
+            self._live_pass_lock.release()
+
+    def live_run(self, lease, sequence, items, speed, backoff_mm=None):
+        """Replace the live queue (goto/move/nudge/rewind items); any run clears a trip latch."""
+        if backoff_mm is not None and (type(backoff_mm) not in (int, float) or not math.isfinite(backoff_mm)
+                                       or not 1 <= backoff_mm <= 20):
+            raise ValueError('Back-off distance must be between 1 and 20 mm')
+        self._live_collect()
+        with self.transition_lock:
+            self._require_live(lease)
+            if self.live_guide is not None or self._live_guide_request is not None:
+                raise ValueError('End guide mode before running live steps')
+            if self.jog_stream.live_run(items, speed, sequence):
+                self.jog_generation += 1
+                self.live_guide_error = ''
+                if backoff_mm is not None:
+                    self.live_backoff_mm = float(backoff_mm)
+            return self.status()
+
+    def live_halt(self, lease, sequence):
+        """Abrupt hold at the commanded pose; the session stays live. No planner lock."""
+        with self.transition_lock:
+            self._require_live(lease)
+            self.jog_stream.halt(sequence)
+            self.jog_generation += 1
+            self.live_guide_error = ''
+            if self.live_guide is not None:
+                self._live_guide_request = 'halt'
+            elif self._live_guide_request == 'on':
+                self._live_guide_request = None
+            return self.status()
+
+    def live_guide_request(self, lease, sequence, on):
+        """Switch the running live session into or out of gravity hand guiding (no torque cycle)."""
+        if type(on) is not bool:
+            raise ValueError('Guide mode needs on: true or false')
+        with self.transition_lock:
+            self._require_live(lease)
+            stream = self.jog_stream
+            if on:
+                if self.live_guide is not None or self._live_guide_request is not None:
+                    raise ValueError('Guide mode is already active')
+                if self.tool != 'wingman' or not self.support_enabled or not self.gravity_status['ready']:
+                    raise ValueError('Guide mode requires Wingman gravity support')
+                jog = stream.status()
+                if (self.phase != 'holding' or not jog['stopped'] or jog['replay'] or stream.direction
+                        or stream._live_busy() or stream.live_mode == 'backoff'
+                        or stream._pending_freeze() is not None):
+                    raise ValueError('Stop the arm and let the live queue and any back-off finish before guiding')
+                if not stream.acknowledge(sequence):
+                    return self.status()
+                self._live_guide_request = 'on'
+            else:
+                if self.live_guide is None and self._live_guide_request != 'on':
+                    raise ValueError('Guide mode is not active')
+                if not stream.acknowledge(sequence):
+                    return self.status()
+                self._live_guide_request = None if self._live_guide_request == 'on' else 'off'
+            self.jog_generation += 1
+            self.live_guide_error = ''
+            return self.status()
+
+    def live_recording(self, lease, identifier):
+        """The recorded-pass baseline of a step that completed cleanly in this session."""
+        if not isinstance(identifier, str) or not 1 <= len(identifier) <= 64:
+            raise ValueError('Specify the step id')
+        self._live_collect()
+        with self.transition_lock:
+            self._require_live(lease)
+            result = self.live_recordings.get(identifier)
+            if result is None:
+                issue = self.live_recording_issues.get(identifier)
+                raise ValueError(issue or 'No recorded pass for this step in this session')
+            return deepcopy(result)
 
     def cancel_jog(self, lease, sequence):
         """Invalidate queued continuations and request a checked smooth stop."""
@@ -1313,6 +1765,10 @@ class Hardware:
             # Clear a previous stop before any setup/model/preflight work. A Stop
             # arriving during that work must remain set through motor enable.
             jog_setup = self.setup_generation
+            if plan.get('live') and not plan.get('jog'):
+                raise ValueError('Live sessions run as controller-jog sessions; prepare one again')
+            if plan.get('live') and (self.tool != 'wingman' or not self.gravity_status['ready']):
+                raise ValueError(LIVE_SUPPORT_REQUIRED)
             if plan.get('jog') and plan.get('jog_setup_generation') != jog_setup:
                 raise ValueError('Jog preparation expired; start jogging again')
             self.abort.clear()
@@ -1368,6 +1824,7 @@ class Hardware:
             self.trace = MotionTrace(plan, self.control_hz)
             self.trace.metadata["software"] = self.software
             self.ripple_spec = torque_ripple_spec(self.config)
+            self._live_hardware_sha = self._live_hardware_identity() if plan.get('live') else None
             self.trace.metadata["torque_ripple"] = {
                 "active": self.ripple_spec is not None,
                 "configured": bool(self.config.get("torque_ripple")),
@@ -1393,6 +1850,14 @@ class Hardware:
             self.support_enabled = bool(self.gravity_status['ready'])
             self.teaching_session = bool(plan.get('teaching'))
             self.jog_session = bool(plan.get('jog'))
+            self.live_session = bool(plan.get('live'))
+            self.live_guide = self._live_guide_request = self.live_guide_until = None
+            self.live_guide_error = ''
+            self.live_backoff_mm = LIVE_BACKOFF_DEFAULT_MM
+            self._live = self._live_gravity = self._live_force_map = None
+            self._live_events, self._live_recorders = {}, {}
+            self.live_recordings.clear()
+            self.live_recording_issues.clear()
             self.jog_generation += 1
             self._teaching_previous = None
             self.worker = threading.Thread(
@@ -1627,6 +2092,7 @@ class Hardware:
         accuracy = None
         teaching_transition = None
         jog_stream = None
+        live = None
         jog_stopped = True
         last_sends = [None] * self.motor_count
         hold_window = _HoldPositionWindow(self.motor_count)
@@ -1641,12 +2107,16 @@ class Hardware:
         # Prevalidated immutable contexts; no hashing or serialization in CAN.
         tool_contexts = [tool_context(self.tool, c['tool_scene']) for c in tool_changes]
         tool_identities = [load_identity(c['tool_scene']) for c in tool_changes]
+        transfer_axes = [(np.asarray(c['axis_unit'], dtype=float), float(c['axis_tolerance_m']))
+                         if c.get('axis_unit') is not None else None for c in tool_changes]
         tool_scenes = [plan.get('tool_scene')]
         scene_indices = []
         for change in tool_changes:
             if change['tool_scene'] not in tool_scenes:
                 tool_scenes.append(change['tool_scene'])
             scene_indices.append(tool_scenes.index(change['tool_scene']))
+        forces = self._force_moves(plan)
+        gate_at = None
         try:
             if self.support_enabled and not self.teaching_session and not self.jog_session:
                 accuracy = EndpointAccuracy(plan, self.gravity_profile)
@@ -1731,6 +2201,22 @@ class Hardware:
                 jog_stream = JogStream(plan_start, self.tool, plan.get('obstacles', []), self._check_abort,
                                        tool_scene=plan.get('tool_scene'))
                 self.jog_stream = jog_stream
+                if self.live_session:
+                    # Preallocate the guard and recorded-pass buffers before enable.
+                    live = self._live = _LiveControl(self.config['model_sign'], self.ripple_spec)
+                    jog_stream.baseline_validator = self._live_baseline
+                    self.trace.metadata['live'] = {
+                        'collision_checking': False, 'gravity_model': self.support_enabled,
+                        'hardware_sha': self._live_hardware_sha,
+                        'note': 'Live session: no collision checking. Force guard d = model_sign*torque_nm - '
+                                'baseline (unslewed modeled gravity + moving friction and drive ripple of the '
+                                'previous command, the unsigned ripple also at rest, plus a recorded residual '
+                                'when a validated baseline applies; the model baseline then still runs as a '
+                                'ceiling). Trips unload to the measured pose projected onto recorded stops '
+                                'within the feedback noise band (trip measured_q keeps the raw reading); an '
+                                'at-rest rated exceedance holds the commanded pose once, latched. guard_* '
+                                'columns are its EWMA TCP force (N), worst ratio to a threshold, and baseline (N·m). '
+                                'live_progress is the active live move progress (0-1).'}
                 self._check_abort()
                 self._feedback()
                 if np.any(np.abs(np.asarray(self.actual) - q) > np.array([.001] * 6 + [.00005])):
@@ -1771,6 +2257,8 @@ class Hardware:
             self.phase = "running"
             last_target = q
             last_command_at = None
+            last_velocity = np.zeros(7)
+            guide = None
             while True:
                 try:
                     self._check_abort()
@@ -1778,12 +2266,12 @@ class Hardware:
                     stages = [("loop_start", now - trace_began, thread_time())]
                     if now - tick > 0.15:
                         raise ControlLoopOverrun(tick, now, 'loop_start')
-                    self._feedback(None if self.teaching_session else last_target)
+                    self._feedback(None if self.teaching_session or guide is not None else last_target)
                     stages.append(("feedback_done", time.monotonic() - trace_began, thread_time()))
                     if now - began > 0.15 and any(s != 2 for s in self.motor_states):
                         raise RuntimeError("A motor left run mode unexpectedly")
                     measured = np.array(self.measured)
-                    if self.teaching_session:
+                    if self.teaching_session or guide is not None:
                         self._check_teaching_feedback()
                     hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
                                                     measured, self.feedback_sample_at)
@@ -1806,12 +2294,26 @@ class Hardware:
                             elapsed_tool = change['start']
                             arrived = (np.all(np.abs(measured - change['q']) <= HOLD_TARGET_TOLERANCE)
                                        and hold_check['settled'])
+                            if transfer_axes[tool_index] is not None:
+                                # After a force move, also require the TCP at the
+                                # dock along that stroke's axis (joint tolerance
+                                # alone accepted a tool 4 mm short of seated).
+                                unit, axis_tolerance = transfer_axes[tool_index]
+                                axis_error = float(unit @ (measured[:6] - np.asarray(change['q'][:6])))
+                                dock_wait['axis_error_m'] = axis_error
+                                arrived = arrived and abs(axis_error) <= axis_tolerance
                             if dock_wait['wait_seconds'] > DOCK_SETTLE_TIMEOUT_S:
                                 dock_wait['status'] = 'timed_out'
+                                if 'axis_error_m' in dock_wait and abs(dock_wait['axis_error_m']) > transfer_axes[tool_index][1]:
+                                    raise SupportPause(
+                                        f"Tool is {dock_wait['axis_error_m'] * 1000:.1f} mm from the dock along the "
+                                        "slot after 5 seconds, so the transfer was not made; powered hold requested")
                                 raise SupportPause('Dock latching did not settle within 5 seconds; powered hold requested')
                             if arrived:
                                 dock_wait['status'] = 'settled'
                                 dock_wait = None
+                                # A latched pickup's settled pose is the press-to-seat reference.
+                                forces.record_reference(tool_index, measured)
                                 tool_index += 1
                                 monitor.select_scene(scene_indices[tool_index - 1])
                                 transfer_pending = now
@@ -1862,6 +2364,8 @@ class Hardware:
                                 for key in ("hardware", "torque_feedback_note", "software", "gravity", "control_timing"):
                                     self.trace.metadata[key] = previous.metadata[key]
                                 plan = candidate
+                                forces = self._force_moves(plan)
+                                gate_at = None
                                 self.returning_home = bool(candidate.get('return_home'))
                                 if self.returning_home and self.support_enabled:
                                     accuracy = EndpointAccuracy(plan, self.gravity_profile)
@@ -1872,6 +2376,26 @@ class Hardware:
                                 hold_window = _HoldPositionWindow(self.motor_count)
                                 hold_check = {"settled": False, "reason": "new trajectory"}
                                 self.phase = "running"
+                        guide_request, self._live_guide_request = self._live_guide_request, None
+                    guide_end = None
+                    if guide_request == 'on' and guide is None and live is not None:
+                        if (jog_stopped and jog_stream._pending_freeze() is None and not jog_stream._live_busy()
+                                and not jog_stream.replay and not jog_stream.history_request
+                                and not jog_stream.direction and jog_stream.live_mode != 'backoff'):
+                            # Same session, no torque cycle: blend from the held command to hand guiding.
+                            guide = {'transition': TeachingTransition(last_target, self.config, self.gravity_profile),
+                                     'began': now}
+                            self.live_guide = 'guide_transition'
+                            self.live_guide_until = now + self.gravity_profile['teaching_seconds']
+                            self._teaching_previous = None
+                            hold_window = _HoldPositionWindow(self.motor_count)
+                            hold_check = {"settled": False, "reason": "guide transition"}
+                            if self.trace is not None:
+                                self.trace.metadata['live_guides'] = self.trace.metadata.get('live_guides', 0) + 1
+                        else:
+                            self.live_guide_error = 'Guide mode was not started: the arm was not at rest'
+                    elif guide_request in ('off', 'halt') and guide is not None:
+                        guide_end = guide_request
                     # Only the initial run aligns the target. Holding gains stay at
                     # the commissioned values throughout startup and continuations.
                     elapsed = max(0.0, now - trajectory_began)
@@ -1894,11 +2418,112 @@ class Hardware:
                         target, stiffness, damping, guidance_ready = teaching_transition.update(elapsed, measured)
                         velocity = np.zeros(7)
                         self.phase = 'teaching' if guidance_ready else 'teaching_transition'
+                    elif guide is not None:
+                        if guide_end is None and now >= self.live_guide_until:
+                            guide_end = 'timeout'
+                        elif guide_end is None and now - jog_stream.input_at > INPUT_TIMEOUT:
+                            guide_end = 'input'
+                        if guide_end is None:
+                            # Readings within the noise band past a recorded stop (e.g. the
+                            # folded-Home bumper) are the arm on that stop: command the stop.
+                            target, stiffness, damping, guidance_ready = guide['transition'].update(
+                                now - guide['began'], np.asarray(self.geometry_pose(measured), dtype=float))
+                            velocity = np.zeros(7)
+                            self.phase = 'teaching' if guidance_ready else 'teaching_transition'
+                            self.live_guide = 'guide' if guidance_ready else 'guide_transition'
+                        else:
+                            # Stiff hold at the MEASURED pose with commissioned gains (never the
+                            # terminal support hold). The lock-free freeze re-anchors the jog
+                            # timeline there and clears history: hand motion is not retraceable.
+                            # Measured, projected onto a recorded stop within the noise band
+                            # (_feedback refuses larger overruns), so the hold is commandable.
+                            target = np.asarray(self.geometry_pose(measured), dtype=float)
+                            target[6] = last_target[6]
+                            velocity = np.zeros(7)
+                            jog_stream.freeze(now, target, None, kind='halt' if guide_end == 'halt' else 'guide')
+                            guide = None
+                            self.live_guide = self.live_guide_until = None
+                            if guide_end == 'timeout':
+                                self.live_guide_error = 'Guide time ended; holding at the measured pose.'
+                            elif guide_end == 'input':
+                                self.live_guide_error = 'Controller input stopped arriving; guide ended in a hold.'
+                            hold_window = _HoldPositionWindow(self.motor_count)
+                            hold_check = {"settled": False, "reason": "guide ended"}
+                            jog_stopped = True
+                            self.phase = 'holding'
                     elif jog_stream is not None and not self.returning_home:
                         (target, velocity, _, _), jog_stopped = jog_stream.sample(now, measured)
                         self.phase = 'holding' if jog_stopped else 'running'
                     else:
                         target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
+                        # Force-move progress gate: slow/stop plan time while the
+                        # tool lags the stroke; advance it to a tool that ran ahead.
+                        # Lookups only; CAN, watchdog, lease and deadlines unaffected.
+                        try:
+                            correction, rate = forces.gate(elapsed, now - gate_at if gate_at is not None else 0.,
+                                                           measured, target)
+                        except ForceMoveStalled as exc:
+                            raise SupportPause(str(exc)) from exc
+                        gate_at = now
+                        if correction:
+                            trajectory_began += correction
+                            elapsed = max(0.0, now - trajectory_began)
+                            target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
+                        if rate != 1.:
+                            velocity = np.asarray(velocity) * rate
+                    live_context = None
+                    if live is not None:
+                        tau = live.torque(self.torque_nm)
+                        if guide is not None:
+                            trip = live.rated(tau, 'rated torque exceeded while hand guiding')
+                        else:
+                            live_context = jog_stream.live_context(now)
+                            trip = live.update(now, live_context, not jog_stopped, tau,
+                                               self._live_gravity if self.support_enabled else None,
+                                               self._live_force_map if self.support_enabled else None,
+                                               last_velocity, last_target)
+                        commanded = trip is not None and trip.pop('hold', None) == 'commanded'
+                        if commanded and (jog_stream._pending_freeze() is not None
+                                          or jog_stream.backoff_job is not None
+                                          or jog_stream.live_mode == 'backoff' or jog_stream.trip is not None):
+                            # An at-rest rated exceedance never replaces a latched trip or its
+                            # pending back-off (and the queue is already gone): readout/trace only.
+                            if self.trace is not None:
+                                trips = self.trace.metadata.setdefault('live_trips', [])
+                                if len(trips) < 64:
+                                    trips.append({**trip, 'time': now - trace_began,
+                                                  'suppressed': 'a trip is already latched'})
+                            trip = None
+                        if trip is not None:
+                            if commanded:
+                                # At rest: keep the fixed commanded pose with zero velocity (as
+                                # _powered_hold does), latched; never yield toward measured.
+                                hold = target.copy()
+                            else:
+                                # Unload at once: hold the MEASURED pose (commanded J7) with zero
+                                # velocity this tick; the jog worker then backs off along the
+                                # executed path. Never SupportPause: the session stays live.
+                                # Readings within the noise band past a recorded stop are the arm
+                                # on that stop: project onto it so the hold stays commandable.
+                                hold = np.asarray(self.geometry_pose(measured), dtype=float)
+                                hold[6] = target[6]
+                            trip['measured_q'] = measured.tolist()  # The raw reading, for traces.
+                            trip['item_id'] = live_context['item_id'] if live_context is not None else None
+                            trip['backoff_mm'] = self.live_backoff_mm
+                            jog_stream.freeze(now, hold, trip)
+                            target, velocity = hold, np.zeros(7)
+                            stiffness = damping = None
+                            jog_stopped = True
+                            if guide is not None:
+                                guide = None
+                                self.live_guide = self.live_guide_until = None
+                                hold_window = _HoldPositionWindow(self.motor_count)
+                                hold_check = {"settled": False, "reason": "guide ended by torque trip"}
+                            self.phase = 'holding'
+                            if self.trace is not None:
+                                trips = self.trace.metadata.setdefault('live_trips', [])
+                                if len(trips) < 64:
+                                    trips.append({**trip, 'time': now - trace_began})
                     stages.append(("sample_done", time.monotonic() - trace_began, thread_time()))
                     # Smoothly release position stiffness only after gravity support
                     # is established. Damping and gravity remain throughout teaching.
@@ -1906,8 +2531,19 @@ class Hardware:
                         gravity=self.gravity_effort if self.support_enabled else None,
                         damping=damping, stiffness=stiffness)
                     # Teaching releases stiffness and is guided by hand: no friction push.
-                    commands = (base_commands if self.teaching_session
+                    commands = (base_commands if self.teaching_session or guide is not None
                                 else self.with_moving_friction(base_commands, velocity, target))
+                    # Planned force-move effort: sent commands only, never the
+                    # cached hold, so any stop or hold drops it immediately.
+                    force_nm = None
+                    if (not self.teaching_session and (jog_stream is None or self.returning_home)
+                            and now >= trajectory_began and not self.deadline_expired):
+                        force_nm = forces.effort(elapsed, measured, target,
+                                                 self.gravity_effort if self.support_enabled else None, dt=period)
+                    if force_nm is not None:
+                        # J1-J6 only; a gripper's J7 never receives arm force.
+                        commands = [(*c[:4], c[4] + (float(force_nm[i] * self.config['model_sign'][i]) if i < 6 else 0.))
+                                    for i, c in enumerate(commands)]
                     command_at = time.monotonic()
                     if command_at - tick > .15:
                         raise ControlLoopOverrun(tick, command_at, 'before_send')
@@ -1934,7 +2570,7 @@ class Hardware:
                         'tool_index': tool_index,
                         "control_stages": stages,
                         "wall_time": now - trace_began, "trajectory_time": elapsed if jog_stream and not self.returning_home else min(elapsed, plan["duration"]),
-                        "phase": ("alignment" if now < trajectory_began else ('settling' if jog_stopped else 'motion') if jog_stream and not self.returning_home else self.phase if self.teaching_session else "motion"
+                        "phase": ("alignment" if now < trajectory_began else (self.phase if guide is not None else 'settling' if jog_stopped else 'motion') if jog_stream and not self.returning_home else self.phase if self.teaching_session else "motion"
                                   if elapsed < plan["duration"] and not self.deadline_expired else "settling"),
                         "desired_position": target.tolist(), "desired_velocity": velocity.tolist(),
                         "actual_position": measured.tolist(), "actual_velocity": list(self.actual_velocity),
@@ -1953,14 +2589,23 @@ class Hardware:
                         "command_time": command_at - trace_began,
                         "motor_commands": commands,
                         "gravity_nm": self.gravity_effort.tolist() if self.support_enabled else [0.] * self.motor_count,
+                        "force_nm": ([*force_nm.tolist(), *[0.] * (self.motor_count - 6)] if force_nm is not None
+                                     else [0.] * self.motor_count),
                         "motor_send_times": motor_sends,
                         "command_interval": command_at - last_command_at if last_command_at is not None else None,
                         "command_latency": command_at - now,
                         "send_duration": sent_at - command_at,
                         "deadline_lateness": max(0, now - tick),
                     }
+                    if live is not None:
+                        readout = live.readout
+                        row.update(guard_force_n=readout['force_n'], guard_ratio=readout['ratio'],
+                                   live_progress=live.progress,
+                                   guard_baseline_nm=([*live.baseline.tolist(), *[0.] * (self.motor_count - 6)]
+                                                      if live.guard.active else None))
                     last_command_at = command_at
                     last_target = target
+                    last_velocity = velocity
                     # Cache the exact transmitted position/feedforward with
                     # zero velocity and commissioned hold gains. Recovery must
                     # not depend on a command builder or geometry succeeding.
@@ -1968,8 +2613,13 @@ class Hardware:
                                           for i, cmd in enumerate(base_commands)]
                     self.elapsed = elapsed if jog_stream and not self.returning_home else min(elapsed, plan["duration"])
                     with self.transition_lock:
-                        if self.teaching_session and self.phase == 'teaching':
+                        if (self.teaching_session or guide is not None) and self.phase == 'teaching':
                             self.hold_position_check = hold_check
+                            if guide is not None:
+                                self.hold_target = None
+                        elif guide is not None:
+                            self.hold_target = None
+                            self.hold_position_check = {"settled": False, "reason": "guide transition"}
                         elif (jog_stream is not None and not self.returning_home and now >= trajectory_began and jog_stopped) or ((jog_stream is None or self.returning_home) and elapsed >= plan["duration"]) or self.deadline_expired:
                             self.phase = "holding"
                             self.hold_target = target.tolist()
@@ -2008,11 +2658,16 @@ class Hardware:
                     self.timing_hold_latched = True
                     self.support_reason = TIMING_HOLD_REASON
                     if jog_stream:
-                        jog_stream.close(wait=False)
+                        jog_stream.close(wait=False, reason=TIMING_HOLD_REASON)
                     self._powered_hold(last_target, self.support_reason, monitor, trace_began, last_sends)
                     break
                 except SupportPause as exc:
                     self.support_reason = str(exc)
+                    if jog_stream:
+                        # A jog/live session never resumes from this hold (resume needs a
+                        # teaching session): stop the stream's virtual timeline so it cannot
+                        # report a back-off or live move the arm did not finish.
+                        jog_stream.close(wait=False, reason=str(exc))
                     resumed = self._powered_hold(last_target, str(exc), monitor, trace_began, last_sends)
                     if resumed is None:
                         break
@@ -2022,10 +2677,12 @@ class Hardware:
                     hold_window = _HoldPositionWindow(self.motor_count)
                     trajectory_began = tick = time.monotonic() + period
                     self.elapsed = 0.
-                    last_command_at = None
+                    last_command_at = gate_at = None
                     self._wait_control_tick(tick)
         except SupportPause as exc:
             self.support_reason = str(exc)
+            if jog_stream:
+                jog_stream.close(wait=False, reason=str(exc))
             if enabled and last_target is not None and not self.abort.is_set():
                 # No recovery route. Geometry still runs in the isolated worker.
                 self._powered_hold(last_target, str(exc), monitor, trace_began, last_sends)
@@ -2057,7 +2714,7 @@ class Hardware:
                 while enabled and self.support_enabled and not self.abort.is_set():
                     self.timing_hold_latched = True
                     if jog_stream:
-                        jog_stream.close(wait=False)
+                        jog_stream.close(wait=False, reason=self.error or self.support_reason or None)
                     self._powered_hold(last_target, self.error or self.support_reason or
                                        'Motion ended unexpectedly; fixed hold requested',
                                        monitor, trace_began, last_sends)
@@ -2189,6 +2846,7 @@ class Hardware:
                                          for i, command in enumerate(commands)])
         with self.transition_lock:
             self.phase = 'support_hold'
+            self.live_guide = self._live_guide_request = None  # A live guide never resumes from here.
             self.hold_generation += 1
             self.hold_target = np.asarray(target).tolist()
             self.pending_plan = None
@@ -2304,6 +2962,9 @@ class Hardware:
             self.support_enabled = False
             self.teaching_session = False
             self.jog_session = False
+            self.live_session = False
+            self.live_guide = self._live_guide_request = self.live_guide_until = None
+            self._live = None
             self._teaching_previous = None
             self.hold_position_check = {"settled": False, "reason": "motors disabled"}
             errors = []

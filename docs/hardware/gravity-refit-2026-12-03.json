@@ -1,0 +1,3261 @@
+{
+ "date": "2026-12-03",
+ "title": "Wingman J2/J3 gravity bias refit from existing measured traces (no new arm motion)",
+ "scope": "Changes only measured_bias_nm, measured_bias_points, measured_bias_kernel_rad, measured_bias_prior_weight and their source strings in config/gravity.wingman.json. URDF inertials, masses, link6 load, calibration, Home reference, limits, gains, ripple/friction feedforward and J1/J4-J6 bias are unchanged. docs/hardware/gravity-survey-2026-12-03.json is unchanged.",
+ "method": {
+  "residual": "Per approach side: mean over [end-2.0, end-0.1] s of each 3 s hold of torque_nm*model_sign, minus the repository GravityModel (RobotModel tool=wingman, bare robot side, no carried load) at the mean measured pose, minus the unsigned 126/rev drive ripple (config/hardware.local.json torque_ripple) at the mean measured angle. Pose residual = mean of the two sides (friction cancels); friction half-band = (side+ - side-)/2.",
+  "ripple": "Static holds carry no ripple feedforward, so readings include the drive ripple u(theta). The 0.1 rad survey grid is 2.005 ripple periods, so grid poses sit at nearly the same phase (J2 about -0.18 N m): mid-workspace J2 raw mean -0.914 -> ripple-corrected -0.731 N m, J3 +0.753 -> +0.916. Evaluating the ripple at the desired instead of the measured angle changes pose values by <= 0.1 N m.",
+  "constant": "measured_bias_nm J2/J3 = median of mid-workspace pose-group means (repeats and J4/J5 variants of one J1-J3 pose form one group).",
+  "points": "Local deviations (target - constant) at aboveDock (J2-only), the 2026-12-02 dock hover (J2-only, one-sided + aboveDock friction half-band), nearHome and nearHome2. No folded-Home point (contact rest, see folded_home). Point values are solved (ridge 1e-3) so the interpolation in rebot_planner.gravity.gravity_bias reproduces each target at its own pose.",
+  "cross_validation": "Leave-one-pose-group-out over the 35 two-sided static holds (all repeats/wrist variants of a J1-J3 pose leave together; the constant and points are refitted per fold; predictions at the measured pose). The previous profile is scored with its points at the left-out pose removed. Leave-one-repeat-out checks that a point predicts its own repeats. Candidates: point sets {none, aboveDock, aboveDock+nearFold, every pose}, direct or solved values, kernel 0.05-0.4 rad, prior 0.002-1, with/without the J2 sweep bins or the dock hover as extra points.",
+  "selection": "Admissible: all point values within +/-1.5 N m and in-sample aboveDock J2 rms <= 0.12 N m (the folded-Home total is reported, not constrained: the Park readings depend on the bias applied when they were taken). Point set fixed to every measured two-sided local deviation (aboveDock, nearHome, nearHome2) plus the dock hover; kernel 0.075 / prior 0.01 is within 0.002 of the best LOPO score for that point set (kernel 0.06-0.09 / prior 0.002-0.02 score 0.162-0.173). The lowest LOPO score overall is aboveDock + dock hover only (J2 0.156 vs 0.177): the two near-fold poses, 0.06 rad apart, do not predict each other (LOPO near-fold J2 0.27 vs 0.13 with the constant alone), but in-sample and leave-one-repeat-out they reproduce their measured holds (near-fold J2 0.03 / 0.05 vs 0.13). They were kept because they are measured two-sided holds on the Home lift-off path and keep the folded-Home total near the previous value (J2 -0.95 vs -0.90; dock points only: -0.70).",
+  "verification": "Rounded profile checked with rebot_planner.gravity.validate_profile and gravity_bias (<= 0.01 N m from the fit copy at every hold)."
+ },
+ "inputs_sha256": {
+  ".runtime/analysis/probe-2026-12-03/trace-gs1.json": "cf0d8f7e9dd62fb6e08dd202590097e3b90edd1eea753b465a1a2054d7dd8913",
+  ".runtime/analysis/probe-2026-12-03/plan-gs1.json": "b1871ca50e51ffcac756ed4844ee36041c75bbf183329f56e3ac238250f4458c",
+  ".runtime/analysis/probe-2026-12-03/trace-gs2.json": "1197553e693cadad48aab3ad0eeb6fd722031c672f7d2c23476592a25c98d3d5",
+  ".runtime/analysis/probe-2026-12-03/plan-gs2.json": "b1a6c52c57df525b7a55c02fada925a07f01a3de2b2f213dddf23696d0caa2f1",
+  ".runtime/analysis/probe-2026-12-03/trace-gs3.json": "9b742d05394297299116d70444feeab38467e4b715c7c698afb59626e9439222",
+  ".runtime/analysis/probe-2026-12-03/plan-gs3.json": "bff7da1ee48c7354ee0a101b4201d18cb5749898d1703eda76b8e21972d446e9",
+  ".runtime/analysis/probe-2026-12-03/trace-gv.json": "6a6d2b73f8e6315a19fde1d869c67b64f00ecca702ef9335f3960bd90367bf17",
+  ".runtime/analysis/probe-2026-12-03/plan-gv.json": "1e47b5c83ea860c0fbf3a3dfbbfc4ae6496d987708c54e9ea721e0c5968cc322",
+  ".runtime/analysis/probe-2026-12-03/trace-gv2.json": "469902e0491c2fbc6d5584db21a0415770a7d55a17cec4ab3e91dc8b2617bf84",
+  ".runtime/analysis/probe-2026-12-03/plan-gv2.json": "0f8b3795d2961ba923d9732bf1ba16388a2fd7940218c0a38e87246d1e600592",
+  ".runtime/analysis/y-corkscrew-2026-12-01/trace_survey.json": "09d6debb71f648c2e079617439c6dc603fe7a83d7747dd540b2b264b612ad954",
+  "docs/hardware/gravity-survey-2026-12-03.json": "b1f5f1100b00fed4bd3b69fb0982bab4969629d82246ab44cecf80bf1cd2cae0",
+  "config/hardware.local.json": "300a846f78cd5a7905e491fbbe66b05df19d747a20061227172743581df626f9",
+  "config/gravity.wingman.json": "f179f418e53227e46a12e8c6f7f36fad7a6067d509280ee23f5b5b6c3efd4560",
+  "public/robot/joint_profile.json": "55b73660bfa7ecf351bffbf36962db2964ae77da2edae7e6c750580a526fc6d7",
+  "public/robot/urdf/ReBot_Arm_RS.urdf": "3838ca8f9d586be22a89b33c7cbdd4abd43d4a92a2de377b294eef4c5bd7654d",
+  ".runtime/analysis/y-straightness-2026-12-02/trace_sweep.json": "bfe29b1a8ca61635215c42132b1ef0a2560248d151050e097928a2e4daf4d889",
+  ".runtime/analysis/y-corkscrew-2026-12-01/trace.json": "151249eb259729f84a1b7b28a7176e6293e35b4631d29cc4e4024251f410dfc3",
+  ".runtime/analysis/y-corkscrew-2026-12-01/trace_after.json": "4fd127c22dd7e26aaac161d442d328a1375d6bb7f5f121a0f1d88b9969345384",
+  ".runtime/analysis/y-corkscrew-2026-12-01/trace_bias.json": "aa591c83dda9bdf5a49c1d96beee69d0041619579f35ae035b8e1d48c347e89a",
+  ".runtime/analysis/y-corkscrew-2026-12-01/trace_v3.json": "1ff430ff93a5c15365e3be26e77b049365a5ae85ecfce93051fb44db3bccfac4",
+  "config/gravity.wingman.json (before this refit)": "f179f418e53227e46a12e8c6f7f36fad7a6067d509280ee23f5b5b6c3efd4560"
+ },
+ "chosen": {
+  "measured_bias_nm": [
+   0.0,
+   -0.698,
+   0.944,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "measured_bias_kernel_rad": 0.075,
+  "measured_bias_prior_weight": 0.01,
+  "measured_bias_points": [
+   {
+    "q": [
+     -0.06,
+     0.12,
+     0.12
+    ],
+    "bias_nm": [
+     0.0,
+     0.625,
+     0.184,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "nearHome (n=1)",
+    "source": "J2 0.12 near the fold: one two-sided hold (gs2 2026-12-03). Measured total target J2 -0.441, J3 +1.080 N m."
+   },
+   {
+    "q": [
+     0.8107,
+     1.381,
+     1.1368
+    ],
+    "bias_nm": [
+     0.0,
+     0.605,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "aboveDock (n=3)",
+    "source": "Taught 60 mm above Docked (wrist as taught): three two-sided 3 s holds (gs2, gv, gv2 2026-12-03). J2-only: J3 there is within 0.1 N m of measured_bias_nm. Measured total target J2 -0.117, J3 n/a N m."
+   },
+   {
+    "q": [
+     -0.06,
+     0.06,
+     0.07
+    ],
+    "bias_nm": [
+     0.0,
+     -0.378,
+     0.055,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "nearHome2 (n=3)",
+    "source": "J2 0.06 near the fold: three two-sided holds (gs3, gv, gv2 2026-12-03). Measured total target J2 -0.709, J3 +1.045 N m."
+   },
+   {
+    "q": [
+     0.8099,
+     1.3681,
+     0.9752
+    ],
+    "bias_nm": [
+     0.0,
+     0.381,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "pose": "dock hover",
+    "source": "Demo hover above the dock, 2026-12-02 .runtime/analysis/y-corkscrew-2026-12-01/trace_v3.json \"Settle at hover\": one-sided 1.15 s static hold (J2 arrived moving up) plus the aboveDock two-sided friction half-band (-0.10 N m). J2-only; lower quality than two-sided holds. Measured total target J2 -0.300, J3 n/a N m."
+   }
+  ],
+  "previous": {
+   "measured_bias_nm": [
+    0,
+    0,
+    0.74,
+    0,
+    0,
+    0
+   ],
+   "kernel": 0.2,
+   "prior": 0.05,
+   "points": 25
+  }
+ },
+ "data_quality": [
+  {
+   "set": "mid",
+   "value": "raw",
+   "joint": "J2",
+   "mean": -0.9143930976006845,
+   "median": -0.8879208611545918,
+   "sd": 0.14806721704185027,
+   "n": 28
+  },
+  {
+   "set": "mid",
+   "value": "raw",
+   "joint": "J3",
+   "mean": 0.752562858202774,
+   "median": 0.7535261744725956,
+   "sd": 0.14988770941325,
+   "n": 28
+  },
+  {
+   "set": "mid",
+   "value": "ripple-corrected",
+   "joint": "J2",
+   "mean": -0.730850150616725,
+   "median": -0.6966988472877038,
+   "sd": 0.1456847582175385,
+   "n": 28
+  },
+  {
+   "set": "mid",
+   "value": "ripple-corrected",
+   "joint": "J3",
+   "mean": 0.9164506358824347,
+   "median": 0.9386268220006346,
+   "sd": 0.1497679051118596,
+   "n": 28
+  }
+ ],
+ "folded_home": {
+  "note": "Contact-rest evidence only, NOT a gravity target and not a measured_bias_points entry (removed 2026-12-04). Every Park hold obeys tau = ff + kp (q_des - q) within 0.09 N m (J2 kp 150): the arm rests on the stop and the servo pushes into it, so the residual equals the bias applied when the hold was taken plus that push (no-bias gs1-gs3 -1.42 N m, old-bias gv/gv2 -1.81 N m ripple-corrected). Fitting the profile to it is self-referential: applying the result changes the next reading. The J4 angle does not explain the gs/gv difference (gs-1202 at J4 0.002 reads -1.38, as the J4 0.067 parks do).",
+  "park_holds": [
+   {
+    "source": "gs1-1203",
+    "q_j1_j4": [
+     -0.0582,
+     0.0019,
+     -0.0077,
+     0.0671
+    ],
+    "residual_raw_j2_j3": [
+     -1.587,
+     0.631
+    ],
+    "residual_j2_j3": [
+     -1.427,
+     0.492
+    ],
+    "ff_sent_j2_j3": [
+     2.687,
+     4.746
+    ],
+    "tau_minus_ff_j2": -1.587,
+    "kp_times_error_j2": -1.65
+   },
+   {
+    "source": "gs2-1203",
+    "q_j1_j4": [
+     -0.058,
+     0.0017,
+     -0.0077,
+     0.0671
+    ],
+    "residual_raw_j2_j3": [
+     -1.55,
+     0.614
+    ],
+    "residual_j2_j3": [
+     -1.392,
+     0.475
+    ],
+    "ff_sent_j2_j3": [
+     2.687,
+     4.746
+    ],
+    "tau_minus_ff_j2": -1.55,
+    "kp_times_error_j2": -1.623
+   },
+   {
+    "source": "gs3-1203",
+    "q_j1_j4": [
+     -0.0602,
+     0.0021,
+     -0.0077,
+     0.0671
+    ],
+    "residual_raw_j2_j3": [
+     -1.591,
+     0.622
+    ],
+    "residual_j2_j3": [
+     -1.429,
+     0.484
+    ],
+    "ff_sent_j2_j3": [
+     2.686,
+     4.746
+    ],
+    "tau_minus_ff_j2": -1.591,
+    "kp_times_error_j2": -1.679
+   },
+   {
+    "source": "gv-1203",
+    "q_j1_j4": [
+     -0.06,
+     -0.0021,
+     -0.0076,
+     0.0669
+    ],
+    "residual_raw_j2_j3": [
+     -1.896,
+     0.758
+    ],
+    "residual_j2_j3": [
+     -1.799,
+     0.621
+    ],
+    "ff_sent_j2_j3": [
+     1.815,
+     4.865
+    ],
+    "tau_minus_ff_j2": -1.016,
+    "kp_times_error_j2": -1.052
+   },
+   {
+    "source": "gv2-1203",
+    "q_j1_j4": [
+     -0.0599,
+     -0.0021,
+     -0.0076,
+     0.0668
+    ],
+    "residual_raw_j2_j3": [
+     -1.914,
+     0.762
+    ],
+    "residual_j2_j3": [
+     -1.819,
+     0.626
+    ],
+    "ff_sent_j2_j3": [
+     1.795,
+     4.881
+    ],
+    "tau_minus_ff_j2": -1.015,
+    "kp_times_error_j2": -1.043
+   },
+   {
+    "source": "gs-1202",
+    "q_j1_j4": [
+     -0.0656,
+     0.0017,
+     -0.004,
+     0.0019
+    ],
+    "residual_raw_j2_j3": [
+     -1.542,
+     -0.71
+    ],
+    "residual_j2_j3": [
+     -1.384,
+     -0.723
+    ],
+    "ff_sent_j2_j3": [
+     2.681,
+     4.012
+    ],
+    "tau_minus_ff_j2": -1.542,
+    "kp_times_error_j2": -1.616
+   }
+  ],
+  "total_j2_before": -0.903,
+  "total_j2_after": -0.95,
+  "cap_check": "The previous profile also had a folded-Home point fitted to the no-bias Park reading (clamped from -1.55 to -1.5, diluted to -0.90 by its wide kernel). An intermediate 2026-12-03 refit enforced it with kernel 0.075 (total -1.414) and was withdrawn on review. Now there is no Home point; the total at Home (-0.950) comes from nearHome2 and the constant. All point values are within +/-0.62 N m."
+ },
+ "per_pose_table": [
+  {
+   "source": "gs1-1203",
+   "pose": "J1-0.6 J20.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.3,
+    0.4
+   ],
+   "q_meas_j1_j4": [
+    -0.5981,
+    0.3062,
+    0.3998,
+    -0.0038
+   ],
+   "residual_raw_j2_j3": [
+    -0.88,
+    1.007
+   ],
+   "residual_j2_j3": [
+    -0.688,
+    1.159
+   ],
+   "bias_before_j2_j3": [
+    -0.837,
+    0.993
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.149,
+    0.166
+   ],
+   "error_after_j2_j3": [
+    0.01,
+    0.215
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1-0.6 J20.80",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.5981,
+    0.8053,
+    0.9013,
+    -0.0041
+   ],
+   "residual_raw_j2_j3": [
+    -0.899,
+    0.802
+   ],
+   "residual_j2_j3": [
+    -0.708,
+    0.998
+   ],
+   "bias_before_j2_j3": [
+    -0.865,
+    0.789
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.157,
+    0.208
+   ],
+   "error_after_j2_j3": [
+    -0.01,
+    0.054
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1-0.6 J21.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    1.3,
+    1.1
+   ],
+   "q_meas_j1_j4": [
+    -0.5981,
+    1.3055,
+    1.1002,
+    -0.0041
+   ],
+   "residual_raw_j2_j3": [
+    -1.149,
+    0.946
+   ],
+   "residual_j2_j3": [
+    -0.965,
+    1.136
+   ],
+   "bias_before_j2_j3": [
+    -1.091,
+    0.932
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.126,
+    0.204
+   ],
+   "error_after_j2_j3": [
+    -0.267,
+    0.192
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1+0.0 J20.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.3,
+    0.4
+   ],
+   "q_meas_j1_j4": [
+    -0.0027,
+    0.3067,
+    0.4001,
+    -0.0042
+   ],
+   "residual_raw_j2_j3": [
+    -0.989,
+    0.954
+   ],
+   "residual_j2_j3": [
+    -0.798,
+    1.112
+   ],
+   "bias_before_j2_j3": [
+    -0.855,
+    0.952
+   ],
+   "bias_after_j2_j3": [
+    -0.696,
+    0.945
+   ],
+   "error_before_j2_j3": [
+    0.056,
+    0.159
+   ],
+   "error_after_j2_j3": [
+    -0.102,
+    0.167
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1+0.0 J20.80",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0027,
+    0.8057,
+    0.9015,
+    -0.0043
+   ],
+   "residual_raw_j2_j3": [
+    -0.983,
+    0.77
+   ],
+   "residual_j2_j3": [
+    -0.793,
+    0.968
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.087,
+    0.337
+   ],
+   "error_after_j2_j3": [
+    -0.095,
+    0.024
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1+0.0 J21.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    1.3,
+    1.1
+   ],
+   "q_meas_j1_j4": [
+    -0.0027,
+    1.3059,
+    1.1006,
+    -0.0045
+   ],
+   "residual_raw_j2_j3": [
+    -1.226,
+    0.888
+   ],
+   "residual_j2_j3": [
+    -1.045,
+    1.082
+   ],
+   "bias_before_j2_j3": [
+    -1.128,
+    0.832
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.083,
+    0.249
+   ],
+   "error_after_j2_j3": [
+    -0.347,
+    0.138
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1+0.4 J20.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.4,
+    0.3,
+    0.4
+   ],
+   "q_meas_j1_j4": [
+    0.3969,
+    0.3069,
+    0.4001,
+    -0.0045
+   ],
+   "residual_raw_j2_j3": [
+    -1.019,
+    0.936
+   ],
+   "residual_j2_j3": [
+    -0.829,
+    1.095
+   ],
+   "bias_before_j2_j3": [
+    -0.955,
+    0.909
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.127,
+    0.185
+   ],
+   "error_after_j2_j3": [
+    -0.131,
+    0.151
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1+0.4 J20.80",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.4,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    0.3972,
+    0.8062,
+    0.9016,
+    -0.0045
+   ],
+   "residual_raw_j2_j3": [
+    -1.057,
+    0.762
+   ],
+   "residual_j2_j3": [
+    -0.869,
+    0.96
+   ],
+   "bias_before_j2_j3": [
+    -0.947,
+    0.695
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.078,
+    0.265
+   ],
+   "error_after_j2_j3": [
+    -0.171,
+    0.016
+   ]
+  },
+  {
+   "source": "gs1-1203",
+   "pose": "J1+0.4 J21.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.4,
+    1.3,
+    1.1
+   ],
+   "q_meas_j1_j4": [
+    0.3973,
+    1.3058,
+    1.1007,
+    -0.0045
+   ],
+   "residual_raw_j2_j3": [
+    -1.18,
+    0.872
+   ],
+   "residual_j2_j3": [
+    -0.999,
+    1.066
+   ],
+   "bias_before_j2_j3": [
+    -1.024,
+    0.811
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.026,
+    0.255
+   ],
+   "error_after_j2_j3": [
+    -0.301,
+    0.122
+   ]
+  },
+  {
+   "source": "gs2-1203",
+   "pose": "nearHome",
+   "kind": "nearFold",
+   "q_cmd_j1_j3": [
+    -0.06,
+    0.12,
+    0.12
+   ],
+   "q_meas_j1_j4": [
+    -0.06,
+    0.1228,
+    0.1197,
+    -0.004
+   ],
+   "residual_raw_j2_j3": [
+    -0.324,
+    1.031
+   ],
+   "residual_j2_j3": [
+    -0.441,
+    1.08
+   ],
+   "bias_before_j2_j3": [
+    -0.799,
+    0.928
+   ],
+   "bias_after_j2_j3": [
+    -0.437,
+    1.081
+   ],
+   "error_before_j2_j3": [
+    0.358,
+    0.152
+   ],
+   "error_after_j2_j3": [
+    -0.004,
+    -0.001
+   ]
+  },
+  {
+   "source": "gs2-1203",
+   "pose": "aboveDock",
+   "kind": "aboveDock",
+   "q_cmd_j1_j3": [
+    0.8107,
+    1.381,
+    1.1368
+   ],
+   "q_meas_j1_j4": [
+    0.8109,
+    1.3784,
+    1.1358,
+    -1.2587
+   ],
+   "residual_raw_j2_j3": [
+    0.097,
+    1.095
+   ],
+   "residual_j2_j3": [
+    -0.086,
+    0.896
+   ],
+   "bias_before_j2_j3": [
+    -0.024,
+    0.989
+   ],
+   "bias_after_j2_j3": [
+    -0.119,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    -0.062,
+    -0.093
+   ],
+   "error_after_j2_j3": [
+    0.033,
+    -0.048
+   ]
+  },
+  {
+   "source": "gs2-1203",
+   "pose": "dockSide high",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.8,
+    0.45,
+    0.55
+   ],
+   "q_meas_j1_j4": [
+    0.8036,
+    0.4574,
+    0.5513,
+    -0.0054
+   ],
+   "residual_raw_j2_j3": [
+    -1.075,
+    0.781
+   ],
+   "residual_j2_j3": [
+    -0.889,
+    0.967
+   ],
+   "bias_before_j2_j3": [
+    -0.887,
+    0.743
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    -0.002,
+    0.223
+   ],
+   "error_after_j2_j3": [
+    -0.191,
+    0.023
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "J4-1.50",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0038,
+    0.805,
+    0.903,
+    -1.4987
+   ],
+   "residual_raw_j2_j3": [
+    -0.817,
+    0.532
+   ],
+   "residual_j2_j3": [
+    -0.625,
+    0.735
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.255,
+    0.104
+   ],
+   "error_after_j2_j3": [
+    0.073,
+    -0.209
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "J4-0.75",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0037,
+    0.8055,
+    0.9017,
+    -0.7537
+   ],
+   "residual_raw_j2_j3": [
+    -0.951,
+    0.745
+   ],
+   "residual_j2_j3": [
+    -0.76,
+    0.943
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.12,
+    0.313
+   ],
+   "error_after_j2_j3": [
+    -0.062,
+    -0.001
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "J4+0.75",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0037,
+    0.8053,
+    0.9032,
+    0.7469
+   ],
+   "residual_raw_j2_j3": [
+    -0.87,
+    0.482
+   ],
+   "residual_j2_j3": [
+    -0.678,
+    0.684
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.202,
+    0.054
+   ],
+   "error_after_j2_j3": [
+    0.02,
+    -0.26
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "J4+1.50",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0036,
+    0.8045,
+    0.9045,
+    1.5013
+   ],
+   "residual_raw_j2_j3": [
+    -0.695,
+    0.259
+   ],
+   "residual_j2_j3": [
+    -0.503,
+    0.457
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.377,
+    -0.173
+   ],
+   "error_after_j2_j3": [
+    0.195,
+    -0.487
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "J5-0.8",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0036,
+    0.8058,
+    0.9017,
+    -0.0051
+   ],
+   "residual_raw_j2_j3": [
+    -0.988,
+    0.735
+   ],
+   "residual_j2_j3": [
+    -0.798,
+    0.934
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.082,
+    0.304
+   ],
+   "error_after_j2_j3": [
+    -0.1,
+    -0.01
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "J5+0.8",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    -0.0036,
+    0.8058,
+    0.9017,
+    -0.0051
+   ],
+   "residual_raw_j2_j3": [
+    -0.989,
+    0.716
+   ],
+   "residual_j2_j3": [
+    -0.799,
+    0.915
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.081,
+    0.285
+   ],
+   "error_after_j2_j3": [
+    -0.101,
+    -0.029
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "aboveDock J4-0.6",
+   "kind": "wrist_variant",
+   "q_cmd_j1_j3": [
+    0.8107,
+    1.381,
+    1.1368
+   ],
+   "q_meas_j1_j4": [
+    0.8112,
+    1.3798,
+    1.1344,
+    -0.6013
+   ],
+   "residual_raw_j2_j3": [
+    -0.161,
+    1.335
+   ],
+   "residual_j2_j3": [
+    -0.335,
+    1.126
+   ],
+   "bias_before_j2_j3": [
+    -0.024,
+    0.989
+   ],
+   "bias_after_j2_j3": [
+    -0.119,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    -0.311,
+    0.137
+   ],
+   "error_after_j2_j3": [
+    -0.216,
+    0.182
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "aboveDock J4+0.0",
+   "kind": "wrist_variant",
+   "q_cmd_j1_j3": [
+    0.8107,
+    1.381,
+    1.1368
+   ],
+   "q_meas_j1_j4": [
+    0.8114,
+    1.3802,
+    1.1337,
+    -0.0064
+   ],
+   "residual_raw_j2_j3": [
+    -0.236,
+    1.455
+   ],
+   "residual_j2_j3": [
+    -0.407,
+    1.244
+   ],
+   "bias_before_j2_j3": [
+    -0.024,
+    0.989
+   ],
+   "bias_after_j2_j3": [
+    -0.12,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    -0.383,
+    0.255
+   ],
+   "error_after_j2_j3": [
+    -0.287,
+    0.3
+   ]
+  },
+  {
+   "source": "gs3-1203",
+   "pose": "nearHome2",
+   "kind": "nearFold",
+   "q_cmd_j1_j3": [
+    -0.06,
+    0.06,
+    0.07
+   ],
+   "q_meas_j1_j4": [
+    -0.0603,
+    0.0656,
+    0.0697,
+    -0.0053
+   ],
+   "residual_raw_j2_j3": [
+    -0.727,
+    0.992
+   ],
+   "residual_j2_j3": [
+    -0.662,
+    1.045
+   ],
+   "bias_before_j2_j3": [
+    -0.838,
+    0.91
+   ],
+   "bias_after_j2_j3": [
+    -0.694,
+    1.048
+   ],
+   "error_before_j2_j3": [
+    0.176,
+    0.136
+   ],
+   "error_after_j2_j3": [
+    0.032,
+    -0.002
+   ]
+  },
+  {
+   "source": "gv-1203",
+   "pose": "aboveDock",
+   "kind": "aboveDock",
+   "q_cmd_j1_j3": [
+    0.8107,
+    1.381,
+    1.1368
+   ],
+   "q_meas_j1_j4": [
+    0.8107,
+    1.3768,
+    1.1402,
+    -1.2586
+   ],
+   "residual_raw_j2_j3": [
+    0.105,
+    0.94
+   ],
+   "residual_j2_j3": [
+    -0.084,
+    0.835
+   ],
+   "bias_before_j2_j3": [
+    -0.024,
+    0.989
+   ],
+   "bias_after_j2_j3": [
+    -0.117,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    -0.059,
+    -0.154
+   ],
+   "error_after_j2_j3": [
+    0.033,
+    -0.109
+   ]
+  },
+  {
+   "source": "gv-1203",
+   "pose": "J1+0.0 J20.80",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    0.0029,
+    0.7982,
+    0.9006,
+    -0.0053
+   ],
+   "residual_raw_j2_j3": [
+    -0.758,
+    0.769
+   ],
+   "residual_j2_j3": [
+    -0.619,
+    0.958
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.261,
+    0.328
+   ],
+   "error_after_j2_j3": [
+    0.079,
+    0.014
+   ]
+  },
+  {
+   "source": "gv-1203",
+   "pose": "J1+0.4 J21.30",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.4,
+    1.3,
+    1.1
+   ],
+   "q_meas_j1_j4": [
+    0.3977,
+    1.3004,
+    1.1032,
+    -0.0053
+   ],
+   "residual_raw_j2_j3": [
+    -1.14,
+    0.703
+   ],
+   "residual_j2_j3": [
+    -0.96,
+    0.904
+   ],
+   "bias_before_j2_j3": [
+    -1.024,
+    0.811
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.064,
+    0.094
+   ],
+   "error_after_j2_j3": [
+    -0.262,
+    -0.04
+   ]
+  },
+  {
+   "source": "gv-1203",
+   "pose": "dockSide high",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.8,
+    0.45,
+    0.55
+   ],
+   "q_meas_j1_j4": [
+    0.7966,
+    0.4486,
+    0.5523,
+    -0.0053
+   ],
+   "residual_raw_j2_j3": [
+    -0.732,
+    0.692
+   ],
+   "residual_j2_j3": [
+    -0.601,
+    0.887
+   ],
+   "bias_before_j2_j3": [
+    -0.887,
+    0.744
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.286,
+    0.143
+   ],
+   "error_after_j2_j3": [
+    0.097,
+    -0.057
+   ]
+  },
+  {
+   "source": "gv-1203",
+   "pose": "nearHome2",
+   "kind": "nearFold",
+   "q_cmd_j1_j3": [
+    -0.06,
+    0.06,
+    0.07
+   ],
+   "q_meas_j1_j4": [
+    -0.0602,
+    0.061,
+    0.0706,
+    -0.0053
+   ],
+   "residual_raw_j2_j3": [
+    -0.88,
+    1.001
+   ],
+   "residual_j2_j3": [
+    -0.719,
+    1.033
+   ],
+   "bias_before_j2_j3": [
+    -0.839,
+    0.909
+   ],
+   "bias_after_j2_j3": [
+    -0.704,
+    1.046
+   ],
+   "error_before_j2_j3": [
+    0.121,
+    0.124
+   ],
+   "error_after_j2_j3": [
+    -0.015,
+    -0.013
+   ]
+  },
+  {
+   "source": "gv2-1203",
+   "pose": "aboveDock",
+   "kind": "aboveDock",
+   "q_cmd_j1_j3": [
+    0.8107,
+    1.381,
+    1.1368
+   ],
+   "q_meas_j1_j4": [
+    0.8107,
+    1.3787,
+    1.1379,
+    -1.2586
+   ],
+   "residual_raw_j2_j3": [
+    0.002,
+    1.06
+   ],
+   "residual_j2_j3": [
+    -0.18,
+    0.891
+   ],
+   "bias_before_j2_j3": [
+    -0.024,
+    0.989
+   ],
+   "bias_after_j2_j3": [
+    -0.118,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    -0.156,
+    -0.098
+   ],
+   "error_after_j2_j3": [
+    -0.062,
+    -0.053
+   ]
+  },
+  {
+   "source": "gv2-1203",
+   "pose": "J1+0.0 J20.80",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    0.0,
+    0.8,
+    0.9
+   ],
+   "q_meas_j1_j4": [
+    0.003,
+    0.7986,
+    0.9005,
+    -0.0055
+   ],
+   "residual_raw_j2_j3": [
+    -0.78,
+    0.815
+   ],
+   "residual_j2_j3": [
+    -0.635,
+    1.003
+   ],
+   "bias_before_j2_j3": [
+    -0.88,
+    0.63
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.245,
+    0.373
+   ],
+   "error_after_j2_j3": [
+    0.063,
+    0.059
+   ]
+  },
+  {
+   "source": "gv2-1203",
+   "pose": "nearHome2",
+   "kind": "nearFold",
+   "q_cmd_j1_j3": [
+    -0.06,
+    0.06,
+    0.07
+   ],
+   "q_meas_j1_j4": [
+    -0.0599,
+    0.0611,
+    0.0707,
+    -0.0053
+   ],
+   "residual_raw_j2_j3": [
+    -0.906,
+    1.027
+   ],
+   "residual_j2_j3": [
+    -0.746,
+    1.057
+   ],
+   "bias_before_j2_j3": [
+    -0.839,
+    0.909
+   ],
+   "bias_after_j2_j3": [
+    -0.703,
+    1.046
+   ],
+   "error_before_j2_j3": [
+    0.093,
+    0.148
+   ],
+   "error_after_j2_j3": [
+    -0.043,
+    0.011
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 0.5 J3 0.7",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.5,
+    0.7
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    0.5056,
+    0.6965,
+    -1.0005
+   ],
+   "residual_raw_j2_j3": [
+    -0.781,
+    0.727
+   ],
+   "residual_j2_j3": [
+    -0.59,
+    0.801
+   ],
+   "bias_before_j2_j3": [
+    -0.795,
+    0.875
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.205,
+    -0.074
+   ],
+   "error_after_j2_j3": [
+    0.108,
+    -0.143
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 0.5 J3 1.0",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.5,
+    1.0
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    0.5054,
+    0.9966,
+    -1.0009
+   ],
+   "residual_raw_j2_j3": [
+    -0.701,
+    0.707
+   ],
+   "residual_j2_j3": [
+    -0.509,
+    0.811
+   ],
+   "bias_before_j2_j3": [
+    -0.781,
+    0.785
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.272,
+    0.026
+   ],
+   "error_after_j2_j3": [
+    0.189,
+    -0.133
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 0.9 J3 0.7",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.9,
+    0.7
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    0.9041,
+    0.6969,
+    -1.0005
+   ],
+   "residual_raw_j2_j3": [
+    -0.752,
+    0.697
+   ],
+   "residual_j2_j3": [
+    -0.561,
+    0.785
+   ],
+   "bias_before_j2_j3": [
+    -0.835,
+    0.789
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.274,
+    -0.003
+   ],
+   "error_after_j2_j3": [
+    0.137,
+    -0.159
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 0.9 J3 1.0",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.9,
+    1.0
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    0.9047,
+    0.9955,
+    -1.0008
+   ],
+   "residual_raw_j2_j3": [
+    -0.841,
+    0.898
+   ],
+   "residual_j2_j3": [
+    -0.65,
+    0.962
+   ],
+   "bias_before_j2_j3": [
+    -0.885,
+    0.804
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.235,
+    0.158
+   ],
+   "error_after_j2_j3": [
+    0.048,
+    0.018
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 0.9 J3 1.3",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    0.9,
+    1.3
+   ],
+   "q_meas_j1_j4": [
+    -0.5954,
+    0.9048,
+    1.2966,
+    -1.0009
+   ],
+   "residual_raw_j2_j3": [
+    -0.796,
+    0.716
+   ],
+   "residual_j2_j3": [
+    -0.605,
+    0.844
+   ],
+   "bias_before_j2_j3": [
+    -0.815,
+    0.83
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.21,
+    0.014
+   ],
+   "error_after_j2_j3": [
+    0.093,
+    -0.1
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 1.2 J3 1.3",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    1.2,
+    1.3
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    1.204,
+    1.2963,
+    -1.0009
+   ],
+   "residual_raw_j2_j3": [
+    -0.896,
+    0.775
+   ],
+   "residual_j2_j3": [
+    -0.705,
+    0.896
+   ],
+   "bias_before_j2_j3": [
+    -1.05,
+    0.924
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.345,
+    -0.027
+   ],
+   "error_after_j2_j3": [
+    -0.007,
+    -0.048
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 1.2 J3 1.0",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    1.2,
+    1.0
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    1.2036,
+    0.9964,
+    -1.0005
+   ],
+   "residual_raw_j2_j3": [
+    -0.824,
+    0.735
+   ],
+   "residual_j2_j3": [
+    -0.633,
+    0.833
+   ],
+   "bias_before_j2_j3": [
+    -1.057,
+    0.914
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.424,
+    -0.081
+   ],
+   "error_after_j2_j3": [
+    0.065,
+    -0.111
+   ]
+  },
+  {
+   "source": "gs-1202",
+   "pose": "1202 J2 1.4 J3 1.0",
+   "kind": "mid",
+   "q_cmd_j1_j3": [
+    -0.6,
+    1.4,
+    1.0
+   ],
+   "q_meas_j1_j4": [
+    -0.5953,
+    1.4035,
+    0.997,
+    -1.0001
+   ],
+   "residual_raw_j2_j3": [
+    -0.836,
+    0.65
+   ],
+   "residual_j2_j3": [
+    -0.647,
+    0.767
+   ],
+   "bias_before_j2_j3": [
+    -1.078,
+    0.931
+   ],
+   "bias_after_j2_j3": [
+    -0.698,
+    0.944
+   ],
+   "error_before_j2_j3": [
+    0.431,
+    -0.164
+   ],
+   "error_after_j2_j3": [
+    0.051,
+    -0.177
+   ]
+  }
+ ],
+ "in_sample_rms_j2_j3": {
+  "all static two-sided (35)": {
+   "before": [
+    0.213,
+    0.193,
+    35
+   ],
+   "after": [
+    0.135,
+    0.138,
+    35
+   ]
+  },
+  "mid": {
+   "before": [
+    0.221,
+    0.206,
+    28
+   ],
+   "after": [
+    0.149,
+    0.152,
+    28
+   ]
+  },
+  "aboveDock": {
+   "before": [
+    0.103,
+    0.118,
+    3
+   ],
+   "after": [
+    0.045,
+    0.075,
+    3
+   ]
+  },
+  "nearFold": {
+   "before": [
+    0.214,
+    0.14,
+    4
+   ],
+   "after": [
+    0.028,
+    0.009,
+    4
+   ]
+  },
+  "2026-12-02 survey (J4 -1.0, not in the previous points)": {
+   "before": [
+    0.311,
+    0.09,
+    8
+   ],
+   "after": [
+    0.102,
+    0.122,
+    8
+   ]
+  },
+  "aboveDock non-taught J4 (not representable)": {
+   "before": [
+    0.349,
+    0.205,
+    2
+   ],
+   "after": [
+    0.254,
+    0.248,
+    2
+   ]
+  }
+ },
+ "cross_validation": {
+  "previous profile (b0 [0,0,0.74], 25 points, kernel 0.2, prior 0.05; points of the left-out pose removed)": {
+   "lopo_all_j2_j3": [
+    0.364,
+    0.191
+   ],
+   "lopo_mid_j2_j3": [
+    0.281,
+    0.194
+   ],
+   "lopo_aboveDock_j2": 0.83,
+   "lopo_nearFold_j2_j3": [
+    0.301,
+    0.216
+   ],
+   "lopo_2026_12_02_j2_j3": [
+    0.311,
+    0.091
+   ]
+  },
+  "SELECTED": {
+   "points": "aboveDock+nearFold + dock hover (no folded-Home point)",
+   "mode": "solve",
+   "sigma": 0.075,
+   "prior": 0.01,
+   "lopo_all_j2_j3": [
+    0.177,
+    0.148
+   ],
+   "lopo_mid_j2_j3": [
+    0.154,
+    0.164
+   ],
+   "lopo_aboveDock_j2": 0.223,
+   "lopo_nearFold_j2_j3": [
+    0.268,
+    0.035
+   ],
+   "lopo_2026_12_02_j2_j3": [
+    0.108,
+    0.137
+   ],
+   "leave_one_repeat_out": {
+    "all": {
+     "J2": 0.13025745806446065,
+     "J3": 0.14533880124989432,
+     "n": 19
+    },
+    "mid": {
+     "J2": 0.15231798022481013,
+     "J3": 0.17182682674046063,
+     "n": 13
+    },
+    "aboveDock": {
+     "J2": 0.067350570341741,
+     "J3": 0.07494390430118347,
+     "n": 3
+    },
+    "nearFold": {
+     "J2": 0.04883588835358958,
+     "J3": 0.01501388702283111,
+     "n": 3
+    }
+   }
+  },
+  "LOPO-best admissible (not used: drops the measured near-fold points)": {
+   "points": "aboveDock + dock hover",
+   "mode": "solve",
+   "sigma": 0.075,
+   "prior": 0.002,
+   "lopo_all_j2_j3": [
+    0.156,
+    0.153
+   ],
+   "lopo_nearFold_j2_j3": [
+    0.132,
+    0.112
+   ],
+   "insample_nearFold_j2": 0.132,
+   "home_total_j2": -0.698
+  },
+  "alternatives (best kernel/prior per row unless fixed; admissible = all |point| <= 1.5, in-sample aboveDock J2 rms <= 0.12; home_total_j2 is reported, not constrained)": [
+   {
+    "points": "none",
+    "mode": "direct",
+    "extra": "none",
+    "sigma": 0.05,
+    "prior": 0.002,
+    "lopo_all_j2_j3": [
+     0.224,
+     0.153
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.583,
+    "lopo_nearFold_j2_j3": [
+     0.132,
+     0.112
+    ],
+    "insample_aboveDock_j2": 0.583,
+    "home_total_j2": -0.698,
+    "max_point_nm": 0.0,
+    "admissible": false
+   },
+   {
+    "points": "none",
+    "mode": "direct",
+    "extra": "hover",
+    "sigma": 0.09,
+    "prior": 0.002,
+    "lopo_all_j2_j3": [
+     0.155,
+     0.153
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.193,
+    "lopo_nearFold_j2_j3": [
+     0.132,
+     0.112
+    ],
+    "insample_aboveDock_j2": 0.193,
+    "home_total_j2": -0.698,
+    "max_point_nm": 0.4,
+    "admissible": false
+   },
+   {
+    "points": "aboveDock",
+    "mode": "solve",
+    "extra": "none",
+    "sigma": 0.05,
+    "prior": 0.5,
+    "lopo_all_j2_j3": [
+     0.224,
+     0.153
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.583,
+    "lopo_nearFold_j2_j3": [
+     0.132,
+     0.112
+    ],
+    "insample_aboveDock_j2": 0.045,
+    "home_total_j2": -0.698,
+    "max_point_nm": 0.87,
+    "admissible": true
+   },
+   {
+    "points": "aboveDock+nearFold",
+    "mode": "solve",
+    "extra": "none",
+    "sigma": 0.05,
+    "prior": 1.0,
+    "lopo_all_j2_j3": [
+     0.227,
+     0.149
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.583,
+    "lopo_nearFold_j2_j3": [
+     0.177,
+     0.057
+    ],
+    "insample_aboveDock_j2": 0.045,
+    "home_total_j2": -0.718,
+    "max_point_nm": 1.16,
+    "admissible": true
+   },
+   {
+    "points": "aboveDock+nearFold",
+    "mode": "direct",
+    "extra": "hover",
+    "sigma": 0.075,
+    "prior": 0.002,
+    "lopo_all_j2_j3": [
+     0.175,
+     0.148
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.197,
+    "lopo_nearFold_j2_j3": [
+     0.269,
+     0.035
+    ],
+    "insample_aboveDock_j2": 0.048,
+    "home_total_j2": -0.677,
+    "max_point_nm": 0.58,
+    "admissible": true
+   },
+   {
+    "points": "aboveDock+nearFold",
+    "mode": "solve",
+    "extra": "sweep",
+    "sigma": 0.05,
+    "prior": 1.0,
+    "lopo_all_j2_j3": [
+     0.227,
+     0.149
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.583,
+    "lopo_nearFold_j2_j3": [
+     0.177,
+     0.057
+    ],
+    "insample_aboveDock_j2": 0.045,
+    "home_total_j2": -0.718,
+    "max_point_nm": 1.16,
+    "admissible": true
+   },
+   {
+    "points": "all",
+    "mode": "solve",
+    "extra": "none",
+    "sigma": 0.05,
+    "prior": 1.0,
+    "lopo_all_j2_j3": [
+     0.227,
+     0.15
+    ],
+    "lopo_mid_j2_j3": [
+     0.154,
+     0.164
+    ],
+    "lopo_aboveDock_j2": 0.583,
+    "lopo_nearFold_j2_j3": [
+     0.177,
+     0.057
+    ],
+    "insample_aboveDock_j2": 0.045,
+    "home_total_j2": -0.718,
+    "max_point_nm": 1.16,
+    "admissible": true
+   },
+   {
+    "points": "all",
+    "mode": "solve",
+    "extra": "hover",
+    "sigma": 0.4,
+    "prior": 1.0,
+    "lopo_all_j2_j3": [
+     0.189,
+     0.164
+    ],
+    "lopo_mid_j2_j3": [
+     0.156,
+     0.182
+    ],
+    "lopo_aboveDock_j2": 0.252,
+    "lopo_nearFold_j2_j3": [
+     0.308,
+     0.026
+    ],
+    "insample_aboveDock_j2": 0.093,
+    "home_total_j2": -0.538,
+    "max_point_nm": 3.1,
+    "admissible": false
+   },
+   {
+    "points": "all",
+    "mode": "direct",
+    "extra": "hover",
+    "sigma": 0.15,
+    "prior": 0.1,
+    "lopo_all_j2_j3": [
+     0.185,
+     0.153
+    ],
+    "lopo_mid_j2_j3": [
+     0.163,
+     0.169
+    ],
+    "lopo_aboveDock_j2": 0.266,
+    "lopo_nearFold_j2_j3": [
+     0.246,
+     0.029
+    ],
+    "insample_aboveDock_j2": 0.115,
+    "home_total_j2": -0.615,
+    "max_point_nm": 0.58,
+    "admissible": true
+   },
+   {
+    "points": "aboveDock+nearFold",
+    "mode": "solve",
+    "extra": "hover",
+    "sigma": 0.2,
+    "prior": 0.05,
+    "lopo_all_j2_j3": [
+     0.283,
+     0.142
+    ],
+    "lopo_mid_j2_j3": [
+     0.293,
+     0.156
+    ],
+    "lopo_aboveDock_j2": 0.196,
+    "lopo_nearFold_j2_j3": [
+     0.268,
+     0.035
+    ],
+    "insample_aboveDock_j2": 0.045,
+    "home_total_j2": -0.857,
+    "max_point_nm": 2.21,
+    "admissible": false
+   },
+   {
+    "points": "aboveDock+nearFold",
+    "mode": "direct",
+    "extra": "hover",
+    "sigma": 0.2,
+    "prior": 0.05,
+    "lopo_all_j2_j3": [
+     0.234,
+     0.143
+    ],
+    "lopo_mid_j2_j3": [
+     0.232,
+     0.158
+    ],
+    "lopo_aboveDock_j2": 0.214,
+    "lopo_nearFold_j2_j3": [
+     0.259,
+     0.032
+    ],
+    "insample_aboveDock_j2": 0.101,
+    "home_total_j2": -0.597,
+    "max_point_nm": 0.58,
+    "admissible": true
+   }
+  ]
+ },
+ "off_survey": {
+  "before": {
+   "grid": "J1 -1.5..1.5 (13) x J2 0.1..1.6 (16) x J3 0.3..1.3 (11) = 2288 poses",
+   "J2": {
+    "min": -1.147140519811487,
+    "p05": -1.0032718540528114,
+    "median": -0.4416296999311151,
+    "p95": 0.0064036175886505375,
+    "max": 0.08293933830727239
+   },
+   "J3": {
+    "min": 0.6298580791964304,
+    "p05": 0.6557727155357647,
+    "median": 0.7467639545149538,
+    "p95": 0.9532631891692904,
+    "max": 1.0035697193704705
+   },
+   "J2 mean at 0-0.3 rad from nearest survey pose": [
+    -0.8173824217664866,
+    541
+   ],
+   "J2 mean at 0.3-0.6 rad from nearest survey pose": [
+    -0.5642559798896803,
+    932
+   ],
+   "J2 mean at 0.6-1.0 rad from nearest survey pose": [
+    -0.04465779239066692,
+    781
+   ],
+   "J2 mean at 1.0-9 rad from nearest survey pose": [
+    -1.401821631801812e-05,
+    34
+   ],
+   "at J1-J3 [-1.2, 0.8, 0.9]": [
+    -0.168,
+    0.752
+   ],
+   "at J1-J3 [-1.5, 1.0, 1.0]": [
+    -0.001,
+    0.74
+   ],
+   "at J1-J3 [1.4, 0.6, 0.8]": [
+    -0.12,
+    0.74
+   ],
+   "at J1-J3 [-0.8, 1.37, 0.95]": [
+    -1.027,
+    0.922
+   ],
+   "at J1-J3 [0.6, 1.35, 1.0]": [
+    -0.566,
+    0.89
+   ],
+   "at J1-J3 [0.81, 1.416, 0.9175]": [
+    -0.04,
+    0.982
+   ]
+  },
+  "after": {
+   "grid": "J1 -1.5..1.5 (13) x J2 0.1..1.6 (16) x J3 0.3..1.3 (11) = 2288 poses",
+   "J2": {
+    "min": -0.698,
+    "p05": -0.698,
+    "median": -0.698,
+    "p95": -0.6978275639599189,
+    "max": -0.10822428181283017
+   },
+   "J3": {
+    "min": 0.944,
+    "p05": 0.944,
+    "median": 0.944,
+    "p95": 0.944,
+    "max": 1.0811847383401285
+   },
+   "J2 mean at 0-0.3 rad from nearest survey pose": [
+    -0.6713562931836303,
+    541
+   ],
+   "J2 mean at 0.3-0.6 rad from nearest survey pose": [
+    -0.6954551255921039,
+    932
+   ],
+   "J2 mean at 0.6-1.0 rad from nearest survey pose": [
+    -0.6979999997746992,
+    781
+   ],
+   "J2 mean at 1.0-9 rad from nearest survey pose": [
+    -0.698,
+    34
+   ],
+   "at J1-J3 [-1.2, 0.8, 0.9]": [
+    -0.698,
+    0.944
+   ],
+   "at J1-J3 [-1.5, 1.0, 1.0]": [
+    -0.698,
+    0.944
+   ],
+   "at J1-J3 [1.4, 0.6, 0.8]": [
+    -0.698,
+    0.944
+   ],
+   "at J1-J3 [-0.8, 1.37, 0.95]": [
+    -0.698,
+    0.944
+   ],
+   "at J1-J3 [0.6, 1.35, 1.0]": [
+    -0.413,
+    0.944
+   ],
+   "at J1-J3 [0.81, 1.416, 0.9175]": [
+    -0.319,
+    0.944
+   ]
+  }
+ },
+ "moving_comparison": {
+  "note": "Up/down-averaged residuals while moving slowly (approach moves over [q, q+d] in the same survey traces, the 2026-12-02 J2 sweep at J1 -0.80, J3 0.95 and the dock-side +/-30 mm Y strokes). J3 moving equals static (mean diff +0.00, sd 0.11). J2 moving is about -0.45 N m at every pose (including aboveDock and the dock-side strokes), while J2 static two-sided holds read -0.6..-1.05 in the mid-workspace and -0.1..-0.2 at aboveDock: static minus moving is about -0.25 mid and +0.3 at aboveDock. Cause untested (static-friction state or a hysteretic harness/drive effect). The bias is fitted to static holds; while moving the J2 model baseline is expected to be about 0.15-0.3 N m too negative.",
+  "error_vs_moving_before": {
+   "J2_mean": 0.3492110950513047,
+   "J2_rms": 0.475674832022919,
+   "J3_mean": 0.06794375705974795,
+   "J3_rms": 0.22973367394007033,
+   "n": 40
+  },
+  "error_vs_moving_after": {
+   "J2_mean": 0.15205346378775467,
+   "J2_rms": 0.2684797805720288,
+   "J3_mean": -0.05051845933966809,
+   "J3_rms": 0.15308140105203868,
+   "n": 40
+  },
+  "approach_moves": {
+   "gs1-1203": {
+    "J1-0.6 J20.30": {
+     "res": [
+      -0.3555608726082285,
+      -0.4657566690713539,
+      0.9546848670838888,
+      0.4293786954052086,
+      -0.026138076386512922,
+      -0.030940101136081217
+     ],
+     "bins": 5,
+     "range": [
+      0.3061674800119363,
+      0.3556398716173135
+     ],
+     "speed": 0.06293030880321433
+    },
+    "J1-0.6 J20.80": {
+     "res": [
+      -0.3497853219647456,
+      -0.46402928817451555,
+      1.0202198274784364,
+      0.45760476490353896,
+      -0.019230814589362967,
+      -0.026465300010014774
+     ],
+     "bins": 5,
+     "range": [
+      0.8051097657880746,
+      0.8549655940732919
+     ],
+     "speed": 0.06291923856912568
+    },
+    "J1-0.6 J21.30": {
+     "res": [
+      -0.3573310082765554,
+      -0.5864831790609908,
+      1.0861327717681228,
+      0.4823279339619379,
+      -0.017774082266496998,
+      -0.028213310488049127
+     ],
+     "bins": 5,
+     "range": [
+      1.3052024510107003,
+      1.3542914059362374
+     ],
+     "speed": 0.06292264511092606
+    },
+    "J1+0.0 J20.30": {
+     "res": [
+      0.3533975391834422,
+      -0.5081944613353748,
+      0.9109717917248027,
+      0.4973653162689799,
+      -0.023799163278579717,
+      -0.02814264796642645
+     ],
+     "bins": 5,
+     "range": [
+      0.30655097629642114,
+      0.35602336790179834
+     ],
+     "speed": 0.06292693712626458
+    },
+    "J1+0.0 J20.80": {
+     "res": [
+      0.3330722905998237,
+      -0.4880690500152383,
+      1.008746109055736,
+      0.49278585434418076,
+      -0.013951150192918696,
+      -0.030151845202953016
+     ],
+     "bins": 5,
+     "range": [
+      0.8054932620725594,
+      0.8549655940732919
+     ],
+     "speed": 0.06293089402365301
+    },
+    "J1+0.0 J21.30": {
+     "res": [
+      0.3286370890214928,
+      -0.6408524511359308,
+      1.0997354096682193,
+      0.49679164418070576,
+      -0.018463649967644075,
+      -0.03125952797634415
+     ],
+     "bins": 5,
+     "range": [
+      1.30596944357967,
+      1.3546749022207223
+     ],
+     "speed": 0.06292637496839702
+    },
+    "J1+0.4 J20.30": {
+     "res": [
+      0.42787755429981145,
+      -0.5325905611213877,
+      0.9462065350289397,
+      0.5087809172054281,
+      -0.023799408172899175,
+      -0.03083562387986168
+     ],
+     "bins": 5,
+     "range": [
+      0.30655097629642114,
+      0.3564068641862832
+     ],
+     "speed": 0.06292162016926385
+    },
+    "J1+0.4 J20.80": {
+     "res": [
+      0.4032918311668709,
+      -0.518021945096606,
+      1.0578586567390977,
+      0.510634300589207,
+      -0.014874786844436697,
+      -0.03802240125080329
+     ],
+     "bins": 5,
+     "range": [
+      0.8062601950368844,
+      0.8557325866422616
+     ],
+     "speed": 0.06291999092781793
+    },
+    "J1+0.4 J21.30": {
+     "res": [
+      0.39493434718568105,
+      -0.6317488136404793,
+      1.1217754580476675,
+      0.5214301877076271,
+      -0.012123094858805328,
+      -0.03636951590878791
+     ],
+     "bins": 5,
+     "range": [
+      1.3055859472951852,
+      1.3546749022207223
+     ],
+     "speed": 0.06293057895410077
+    }
+   },
+   "gs2-1203": {
+    "nearHome": {
+     "res": [
+      -0.2769586804580969,
+      -0.4843070470683202,
+      1.0277535354641034,
+      0.4660639008971894,
+      -0.015552630236501455,
+      -0.036719294665773644
+     ],
+     "bins": 5,
+     "range": [
+      0.12323428358649835,
+      0.17270666029071435
+     ],
+     "speed": 0.0629219122552351
+    },
+    "aboveDock": {
+     "res": [
+      0.17566341786855733,
+      -0.4031996970427155,
+      0.8472649809376691,
+      0.08004471540807793,
+      -0.0027415073075843905,
+      -0.07872890576580475
+     ],
+     "bins": 5,
+     "range": [
+      1.379218545218464,
+      1.4283073809347115
+     ],
+     "speed": 0.06292775681857385
+    },
+    "dockSide high": {
+     "res": [
+      -0.48573525459243144,
+      -0.5137850932210506,
+      0.9674657894011203,
+      0.6089838494712232,
+      -0.007619435868318256,
+      -0.03249231991804789
+     ],
+     "bins": 5,
+     "range": [
+      0.4572690990171395,
+      0.5063579943380319
+     ],
+     "speed": 0.06292903169548218
+    }
+   },
+   "gs3-1203": {
+    "J4-1.50": {
+     "res": [
+      0.500412514573406,
+      -0.31592052586300906,
+      0.821946812122938,
+      -0.1705115930569996,
+      -0.013987333278922612,
+      -0.03207666366142908
+     ],
+     "bins": 5,
+     "range": [
+      0.8047262695035897,
+      0.8541986015043221
+     ],
+     "speed": 0.06292975993155796
+    },
+    "J4-0.75": {
+     "res": [
+      0.4952531650481222,
+      -0.4676012075335235,
+      1.0178165099327887,
+      0.3368019740498469,
+      -0.006795861914662768,
+      -0.034035458991816515
+     ],
+     "bins": 5,
+     "range": [
+      0.8054932620725594,
+      0.8549655940732919
+     ],
+     "speed": 0.06292734151804957
+    },
+    "J4+0.75": {
+     "res": [
+      0.4920451194896155,
+      -0.34810209428037375,
+      0.8717895839434835,
+      0.2725650918237763,
+      -0.011270739546027118,
+      -0.03385656613620948
+     ],
+     "bins": 5,
+     "range": [
+      0.8051097657880746,
+      0.854582097788807
+     ],
+     "speed": 0.06292498448110596
+    },
+    "J4+1.50": {
+     "res": [
+      0.4947513133647055,
+      -0.12077663827953175,
+      0.6160335569635829,
+      -0.1474496984097508,
+      -0.007347246327262409,
+      -0.030450766746280382
+     ],
+     "bins": 5,
+     "range": [
+      0.80395927693462,
+      0.8534316089353524
+     ],
+     "speed": 0.0629306529917083
+    },
+    "J5-0.8": {
+     "res": [
+      0.4779776805037178,
+      -0.5053058008873507,
+      1.072114918022685,
+      0.4601895891072544,
+      -0.207593595518881,
+      -0.037034860185557406
+     ],
+     "bins": 5,
+     "range": [
+      0.8058767583570443,
+      0.8553490903577767
+     ],
+     "speed": 0.06291687579785994
+    },
+    "J5+0.8": {
+     "res": [
+      0.48533572086183463,
+      -0.4989765540307909,
+      1.0396139080697921,
+      0.465418398231197,
+      0.48104531005920437,
+      -0.032653133343272286
+     ],
+     "bins": 5,
+     "range": [
+      0.8054932620725594,
+      0.8553490903577767
+     ],
+     "speed": 0.06291819565688726
+    },
+    "aboveDock J4-0.6": {
+     "res": [
+      0.12847424968193127,
+      -0.5670789135764218,
+      0.9994028305181066,
+      0.09485033793692574,
+      -0.10111100623020144,
+      -0.09976930211873083
+     ],
+     "bins": 5,
+     "range": [
+      1.3807525303564034,
+      1.4290743735036813
+     ],
+     "speed": 0.06292945929034056
+    },
+    "aboveDock J4+0.0": {
+     "res": [
+      0.10887325381085337,
+      -0.6575889705580126,
+      1.0948749042583281,
+      0.5906784042208028,
+      -0.10572341404174239,
+      -0.09804046059514832
+     ],
+     "bins": 5,
+     "range": [
+      1.3811360266408883,
+      1.429841366072651
+     ],
+     "speed": 0.0629283393013579
+    },
+    "nearHome2": {
+     "res": [
+      -0.23484508844863533,
+      -0.49640427145356075,
+      0.9754255378659948,
+      0.5982553605724872,
+      -0.04090826087925677,
+      -0.03799090918635402
+     ],
+     "bins": 5,
+     "range": [
+      0.06532501097535715,
+      0.10712749179219827
+     ],
+     "speed": 0.0542313617982385
+    }
+   },
+   "gv-1203": {
+    "aboveDock": {
+     "res": [
+      0.21403374776564155,
+      -0.38881719721510266,
+      0.8152817580447718,
+      0.0579473754163212,
+      -0.039398021799719685,
+      -0.0695280727425056
+     ],
+     "bins": 5,
+     "range": [
+      1.3773010637960397,
+      1.4263898995122872
+     ],
+     "speed": 0.06292382953240105
+    },
+    "J1+0.0 J20.80": {
+     "res": [
+      -0.43413012604314466,
+      -0.49490027855910645,
+      1.0062279569353156,
+      0.5922695877725825,
+      -0.01886078024048199,
+      -0.0413413081267023
+     ],
+     "bins": 5,
+     "range": [
+      0.7978233363828622,
+      0.8476792242727242
+     ],
+     "speed": 0.06293070895905886
+    },
+    "J1+0.4 J21.30": {
+     "res": [
+      0.3083195560974709,
+      -0.623299666239012,
+      1.0924587454908283,
+      0.5955899651565655,
+      -0.016954110028416992,
+      -0.03964824962695921
+     ],
+     "bins": 5,
+     "range": [
+      1.300216999312397,
+      1.3481554653844796
+     ],
+     "speed": 0.06292118903917493
+    },
+    "dockSide high": {
+     "res": [
+      0.4971758097778234,
+      -0.5037597150790921,
+      0.9439623305971014,
+      0.5828638439886787,
+      -0.011709100034409583,
+      -0.03306722386952353
+     ],
+     "bins": 5,
+     "range": [
+      0.44844722416019067,
+      0.4975360896787606
+     ],
+     "speed": 0.06293091523139702
+    },
+    "nearHome2": {
+     "res": [
+      -0.2598690180540634,
+      -0.47683784571137267,
+      0.9791134902871372,
+      0.580498794482973,
+      -0.01854739911966281,
+      -0.03376569709789401
+     ],
+     "bins": 5,
+     "range": [
+      0.06072307046269998,
+      0.09945608343696222
+     ],
+     "speed": 0.05423231357982021
+    }
+   },
+   "gv2-1203": {
+    "aboveDock": {
+     "res": [
+      0.22082596645211935,
+      -0.39367667949332963,
+      0.8451878116896697,
+      0.0515130325611892,
+      -0.034928740508879466,
+      -0.07782323645599173
+     ],
+     "bins": 5,
+     "range": [
+      1.3796020415029489,
+      1.4286908772191964
+     ],
+     "speed": 0.06292359530387037
+    },
+    "J1+0.0 J20.80": {
+     "res": [
+      -0.4569509238203523,
+      -0.4855985606733536,
+      1.0200017429871835,
+      0.6100154216281446,
+      -0.028905689964856745,
+      -0.04012303861427771
+     ],
+     "bins": 5,
+     "range": [
+      0.7985903289518319,
+      0.8476792242727242
+     ],
+     "speed": 0.06292719347266264
+    },
+    "nearHome2": {
+     "res": [
+      -0.2868125010423402,
+      -0.4843163049030962,
+      0.9673845329461617,
+      0.6002776724800116,
+      -0.019849682782501453,
+      -0.03450430660828195
+     ],
+     "bins": 5,
+     "range": [
+      0.06110656674718484,
+      0.09945608343696222
+     ],
+     "speed": 0.05423145875374155
+    }
+   },
+   "gs-1202": {
+    "S0": {
+     "res": [
+      -0.46639166525204184,
+      -0.3842682156676937,
+      0.8989446300447803,
+      0.010157384409459283,
+      -0.10108173445000594,
+      0.07016105324757049
+     ],
+     "bins": 5,
+     "range": [
+      0.5063579943380319,
+      0.5715536740026437
+     ],
+     "speed": 0.07465167541441949
+    },
+    "S1": {
+     "res": [
+      -0.46803492418710346,
+      -0.2954686434457763,
+      0.8171431002482794,
+      0.05696126522546531,
+      -0.10793748993672951,
+      0.06714719616548032
+     ],
+     "bins": 5,
+     "range": [
+      0.5055910017690621,
+      0.5715536740026437
+     ],
+     "speed": 0.07465174058629881
+    },
+    "S2": {
+     "res": [
+      -0.46283048454726394,
+      -0.3455667819907401,
+      0.8417453496080312,
+      0.013197288548493299,
+      -0.11196770841920248,
+      0.06651482907845666
+     ],
+     "bins": 5,
+     "range": [
+      0.9044379856786691,
+      0.9696336653432809
+     ],
+     "speed": 0.07465162638781613
+    },
+    "S3": {
+     "res": [
+      -0.4665020384240406,
+      -0.4256032418983592,
+      0.9582595665915867,
+      0.03717656109015492,
+      -0.11209229464853718,
+      0.0526714546673123
+     ],
+     "bins": 5,
+     "range": [
+      0.9052049782476388,
+      0.9700171616277657
+     ],
+     "speed": 0.07465151894254031
+    },
+    "S4": {
+     "res": [
+      -0.47068000585663566,
+      -0.36481108713109067,
+      0.8761705006642757,
+      0.06131735186247282,
+      -0.1203007682080454,
+      0.05806357824270556
+     ],
+     "bins": 5,
+     "range": [
+      0.9048214819631539,
+      0.9707841541967355
+     ],
+     "speed": 0.07464817739535366
+    },
+    "S5": {
+     "res": [
+      -0.4696160780388044,
+      -0.5085511576331264,
+      0.9324020378465253,
+      0.04551443381760303,
+      -0.12523029165230984,
+      0.054030757192651734
+     ],
+     "bins": 5,
+     "range": [
+      1.2051071789464913,
+      1.2691523697576486
+     ],
+     "speed": 0.07464768396458328
+    },
+    "S6": {
+     "res": [
+      -0.4639652329275282,
+      -0.4411596180733076,
+      0.889637330170536,
+      0.015489005490185143,
+      -0.136163672239273,
+      0.055869919282575266
+     ],
+     "bins": 5,
+     "range": [
+      1.2043401863775216,
+      1.2687688734731637
+     ],
+     "speed": 0.07464655719066746
+    },
+    "S7": {
+     "res": [
+      -0.47002461052421174,
+      -0.4430650059786728,
+      0.8123673679456154,
+      -0.01401128979797916,
+      -0.14196012810107825,
+      0.05855041849419842
+     ],
+     "bins": 5,
+     "range": [
+      1.4049142267904244,
+      1.468192425032612
+     ],
+     "speed": 0.07465025055723652
+    }
+   }
+  },
+  "dock_side": {
+   "trace.json": {
+    "sha256": "151249eb259729f84a1b7b28a7176e6293e35b4631d29cc4e4024251f410dfc3",
+    "moving_res": [
+     0.0004486048345388849,
+     -0.44436944052870675,
+     0.7474990993419743,
+     -0.015507650067159253,
+     -0.13195021628776032,
+     -0.004546796222139637
+    ],
+    "fric": [
+     0.4829107327613693,
+     0.239523832305298,
+     0.27055797783361585,
+     0.08181151086600101,
+     0.025451180390266708,
+     0.1099886662221385
+    ],
+    "q": [
+     0.746772941360694,
+     1.3276394666289102,
+     0.9054711330403789
+    ],
+    "bins": 5,
+    "vmax": 0.14240335314038963,
+    "gravity": "47d4bfc76a5c1d5cd898657a3110dd991d06255fa4aede66946b0f651e99003a"
+   },
+   "trace_after.json": {
+    "sha256": "4fd127c22dd7e26aaac161d442d328a1375d6bb7f5f121a0f1d88b9969345384",
+    "moving_res": [
+     0.012107861353208377,
+     -0.4465529458490839,
+     0.7473646014117569,
+     -0.021419889309293356,
+     -0.09289277800537199,
+     -0.005064369299730398
+    ],
+    "fric": [
+     0.5196922628898071,
+     0.22855437325355776,
+     0.26338344930948204,
+     0.09524261948372523,
+     0.05630788739734467,
+     0.09840383496093738
+    ],
+    "q": [
+     0.7498035572633808,
+     1.3276604671193386,
+     0.9054407584573332
+    ],
+    "bins": 5,
+    "vmax": 0.14236534940209686,
+    "gravity": "47d4bfc76a5c1d5cd898657a3110dd991d06255fa4aede66946b0f651e99003a"
+   },
+   "trace_bias.json": {
+    "sha256": "aa591c83dda9bdf5a49c1d96beee69d0041619579f35ae035b8e1d48c347e89a",
+    "moving_res": [
+     0.042128915517749804,
+     -0.4718786735651423,
+     0.7912776984707632,
+     -0.008676981557721019,
+     -0.07229659482123371,
+     -0.006297645706995344
+    ],
+    "fric": [
+     0.5097330000961697,
+     0.21985391892887157,
+     0.2975814074832901,
+     0.0899382923574659,
+     0.055495896479308436,
+     0.10173269753650935
+    ],
+    "q": [
+     0.7554227152039051,
+     1.3279378748122779,
+     0.9146132110463612
+    ],
+    "bins": 5,
+    "vmax": 0.14239013604607295,
+    "gravity": "60d3e65689527a00a56c1f7dc99e1aba4f080a4f0f0742956420b58eac43f2b3"
+   },
+   "trace_v3.json hover": {
+    "sha256": "1ff430ff93a5c15365e3be26e77b049365a5ae85ecfce93051fb44db3bccfac4",
+    "static_one_sided_res": [
+     -0.07142699686928453,
+     -0.20062387768739517,
+     0.8546563756016095,
+     0.19913890446066546,
+     -0.03077931627870787,
+     0.024661505863295324
+    ],
+    "q": [
+     0.8099163895073745,
+     1.3681040011163401,
+     0.9751646795588645
+    ],
+    "raw": [
+     -0.3186132482119969,
+     -0.11214610267286762,
+     0.9862580161325125,
+     0.19913890446066546,
+     -0.03077931627870787,
+     0.024661505863295324
+    ]
+   }
+  },
+  "j2_sweep_bins": [
+   {
+    "j2": 1.108,
+    "residual_j2_j3": [
+     -0.411,
+     0.794
+    ],
+    "friction_half_band_j2": 0.13
+   },
+   {
+    "j2": 1.158,
+    "residual_j2_j3": [
+     -0.406,
+     0.775
+    ],
+    "friction_half_band_j2": 0.192
+   },
+   {
+    "j2": 1.207,
+    "residual_j2_j3": [
+     -0.398,
+     0.792
+    ],
+    "friction_half_band_j2": 0.226
+   },
+   {
+    "j2": 1.257,
+    "residual_j2_j3": [
+     -0.464,
+     0.735
+    ],
+    "friction_half_band_j2": 0.212
+   },
+   {
+    "j2": 1.307,
+    "residual_j2_j3": [
+     -0.41,
+     0.738
+    ],
+    "friction_half_band_j2": 0.162
+   },
+   {
+    "j2": 1.357,
+    "residual_j2_j3": [
+     -0.418,
+     0.77
+    ],
+    "friction_half_band_j2": 0.209
+   },
+   {
+    "j2": 1.407,
+    "residual_j2_j3": [
+     -0.462,
+     0.704
+    ],
+    "friction_half_band_j2": 0.31
+   },
+   {
+    "j2": 1.457,
+    "residual_j2_j3": [
+     -0.432,
+     0.661
+    ],
+    "friction_half_band_j2": 0.259
+   },
+   {
+    "j2": 1.507,
+    "residual_j2_j3": [
+     -0.374,
+     0.667
+    ],
+    "friction_half_band_j2": 0.226
+   },
+   {
+    "j2": 1.557,
+    "residual_j2_j3": [
+     -0.41,
+     0.673
+    ],
+    "friction_half_band_j2": 0.269
+   },
+   {
+    "j2": 1.606,
+    "residual_j2_j3": [
+     -0.433,
+     0.648
+    ],
+    "friction_half_band_j2": 0.311
+   }
+  ]
+ },
+ "j4_findings_report_only": {
+  "note": "J4 bias left at zero (out of scope). J4 residual (raw, two-sided) is +0.44..+0.61 N m at J4 about 0 with the folded-Home wrist (J6 -2.67), -0.17/+0.34/+0.28/-0.15 across the J4 -1.5/-0.75/+0.75/+1.5 sweep at J1-J3 [0, 0.8, 0.9], +0.07 at aboveDock (J4 -1.26) and about 0.0-0.06 in the 2026-12-02 survey (J4 -1.0, J6 -1.84). The J4 angle also shifts J2/J3 (J4 sweep: J2 -0.50..-0.80, J3 +0.46..+0.97; aboveDock J4 -1.26/-0.6/0: J2 -0.1/-0.33/-0.41) and the J1-J3 interpolation cannot represent it. Consistent with a wrist (link4-6) mass/COM error, e.g. the provisional link6 load, but not identified.",
+  "rows": [
+   {
+    "pose": "aboveDock",
+    "q_j4": -1.2587,
+    "residual_j2_j3": [
+     -0.086,
+     0.896
+    ]
+   },
+   {
+    "pose": "J4-1.50",
+    "q_j4": -1.4987,
+    "residual_j2_j3": [
+     -0.625,
+     0.735
+    ]
+   },
+   {
+    "pose": "J4-0.75",
+    "q_j4": -0.7537,
+    "residual_j2_j3": [
+     -0.76,
+     0.943
+    ]
+   },
+   {
+    "pose": "J4+0.75",
+    "q_j4": 0.7469,
+    "residual_j2_j3": [
+     -0.678,
+     0.684
+    ]
+   },
+   {
+    "pose": "J4+1.50",
+    "q_j4": 1.5013,
+    "residual_j2_j3": [
+     -0.503,
+     0.457
+    ]
+   },
+   {
+    "pose": "J5-0.8",
+    "q_j4": -0.0051,
+    "residual_j2_j3": [
+     -0.798,
+     0.934
+    ]
+   },
+   {
+    "pose": "J5+0.8",
+    "q_j4": -0.0051,
+    "residual_j2_j3": [
+     -0.799,
+     0.915
+    ]
+   },
+   {
+    "pose": "aboveDock J4-0.6",
+    "q_j4": -0.6013,
+    "residual_j2_j3": [
+     -0.335,
+     1.126
+    ]
+   },
+   {
+    "pose": "aboveDock J4+0.0",
+    "q_j4": -0.0064,
+    "residual_j2_j3": [
+     -0.407,
+     1.244
+    ]
+   },
+   {
+    "pose": "aboveDock",
+    "q_j4": -1.2586,
+    "residual_j2_j3": [
+     -0.084,
+     0.835
+    ]
+   },
+   {
+    "pose": "aboveDock",
+    "q_j4": -1.2586,
+    "residual_j2_j3": [
+     -0.18,
+     0.891
+    ]
+   }
+  ]
+ },
+ "limitations": [
+  "No survey with a tool carried: the bias is for the bare robot-side Wingman; carried loads rely on the scene inertial only.",
+  "Folded Home is a contact rest: Park readings are the applied bias plus the servo push into the stop, so they are not a gravity target and no point is placed there. The total at Home is interpolated, not measured; a J1-independent stop preload is not representable by J1-J3 points.",
+  "Drive ripple (126/rev, ~0.2 N m) contaminates static readings; corrected with the 2026-12-02 sweep fit, whose phase is tied to motor zero. The 0.1 rad survey grid is aliased against it.",
+  "Repeatability floor about 0.1-0.35 N m (same pose, different runs/bias settings); several pose values moved 0.15-0.3 N m when the applied bias changed (gs vs gv).",
+  "J2 static (holds) and moving (up/down) residuals differ by about 0.25-0.3 N m with pose-dependent sign; the bias follows the static holds.",
+  "The J4 wrist angle changes J2/J3 residuals by up to 0.3/0.5 N m; points use J1-J3 only, so wrist-dependent effects remain.",
+  "The dock-region deviation rests on aboveDock (3 repeats) and one one-sided hover hold; poses between J1 0.4 and 0.8 at J2 1.3-1.4 are unsurveyed (bias there interpolates between about -0.3 and the constant).",
+  "Mid-workspace data cover J1 -0.6..+0.8 only; elsewhere the constant is an extrapolation (moving data at J1 -0.8 show the same J2 level as moving data elsewhere, not a fade to zero)."
+ ],
+ "identity_note": "config/gravity.wingman.json changes the gravity profile_sha256 reported in status/traces; nothing was restarted. A running controller keeps the profile it loaded until the next session start."
+}

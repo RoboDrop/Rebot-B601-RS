@@ -13,9 +13,11 @@ from .tool_loads import DOCK_SETTLE_TIMEOUT_S
 # out of the control loop. Sequence IDs use int64, never floating point.
 _VECTOR_FIELDS = ("desired_position", "desired_velocity", "actual_position", "actual_velocity",
     "raw_position", "temperatures_c", "tracking_error", "feedback_age", "torque_nm",
-    "feedback_received_time", "feedback_timestamp_uncertainty", "gravity_nm")
+    "feedback_received_time", "feedback_timestamp_uncertainty", "gravity_nm", "force_nm",
+    "guard_baseline_nm")
 _SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time", "command_interval",
-    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s", "process_cpu_s")
+    "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s", "process_cpu_s",
+    "guard_force_n", "guard_ratio", "live_progress")
 _STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
            "commands_ready", "sends_done", "cycle_done", "trace_done")
 _PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold", "teaching_transition")

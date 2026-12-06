@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "name": "Docked",
+  "date": "2026-12-03",
+  "q": [
+    0.8108605833106527,
+    1.4160372337616833,
+    0.9174746997878385,
+    -1.0085577747896681,
+    0.006979614785308705,
+    -1.8303811157769279,
+    0.0
+  ],
+  "coordinates": "Stored model radians; not Home-relative display or raw encoder angles",
+  "source": "Operator hand-guided seated pose, teaching session 2026-12-03 21:07 (mean measured joint angles over the hold after the first stop; spread < 0.2 mrad).",
+  "outside_q": [
+    0.7347432334824568,
+    1.365795749154511,
+    0.8749730147401311,
+    -1.0138527819976055,
+    -0.005400889207764218,
+    -1.9114012076954048,
+    0.0
+  ],
+  "outside_source": "Operator hand-guided just-outside pose, same session, second hold.",
+  "check": "Relative to the probe-calibrated seat (wingman-dock-reference-2026-12-03.json): 0.68 mm deeper, 0.62 mm higher, 0.21 mm to the side, ~0.5 deg tilt.",
+  "holder_registration": "docs/hardware/wingman-holder-registration-2026-12-03-taught.json",
+  "previous_reference": "docs/hardware/wingman-dock-reference-2026-12-03.json",
+  "previous_reference_sha256": "7c4aecc5077f26ee0e41df99648725371a623dbd7bb7e842d7d15ff6aac3d225",
+  "physical_registration_verified": false,
+  "note": "Operator-taught seated coupling datum and slot direction. Not a validated latch position."
+}

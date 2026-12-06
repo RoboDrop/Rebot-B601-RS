@@ -1,6 +1,8 @@
 import time
 import unittest
+import numpy as np
 from rebot_planner.collision_monitor import CollisionMonitor, CollisionMonitorError, _ModelWorker
+from rebot_planner.collision_monitor import GravityPoseLag
 from rebot_planner.model import HOME
 
 
@@ -219,3 +221,63 @@ class IndependentGravityWorkerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'gravity startup failed'):
                 CollisionMonitor([], lambda: None, gravity_profile={})
         collision.close.assert_called_once()
+
+    def test_force_map_shares_gravity_freshness_pose_lag_and_request(self):
+        monitor, clock = self.make_monitor()
+        q = [0.] * 7
+        monitor.check(q)
+        clock.now += .02
+        monitor.check(q)
+        effort, force_map = monitor.gravity_and_force_map(q)
+        np.testing.assert_array_equal(effort, monitor.gravity_effort(q))
+        self.assertIsNone(force_map)  # These fake results carry no force map.
+        expected = np.arange(18.).reshape(3, 6) / 100
+        monitor.gravity.latest = {**monitor.gravity.latest, 'force_map': expected.tolist()}
+        sent = len(monitor.gravity.pipe.sent)
+        for _ in range(5):
+            np.testing.assert_array_equal(monitor.gravity_and_force_map(q)[1], expected)
+        self.assertEqual(len(monitor.gravity.pipe.sent), sent)  # No extra request per read.
+        for bad in ([[0.] * 6] * 2, [[float('nan')] * 6] * 3, [[0.] * 6, [0.] * 5, [0.] * 6], 'x'):
+            with self.subTest(bad=bad):
+                monitor.gravity.latest = {**monitor.gravity.latest, 'force_map': bad}
+                result = monitor.gravity_and_force_map(q)  # A bad map never interrupts support.
+                self.assertIsNone(result[1])
+                np.testing.assert_array_equal(result[0], effort)
+        monitor.gravity.latest = {**monitor.gravity.latest, 'force_map': expected.tolist()}
+        near, lagged = [0., .029, 0., 0., 0., 0., 0.], [0., .031, 0., 0., 0., 0., 0.]
+        np.testing.assert_array_equal(monitor.gravity_and_force_map(near)[1], expected)
+        for read in (monitor.gravity_effort, monitor.gravity_and_force_map):
+            with self.subTest(read=read.__name__):
+                with self.assertRaisesRegex(GravityPoseLag, 'fell behind.*J2'):
+                    read(lagged)
+                clock.now = monitor.gravity.latest_at + .25
+                read(q)
+                clock.now = monitor.gravity.latest_at + .251
+                with self.assertRaisesRegex(RuntimeError, 'stale or missing'):
+                    read(q)
+                clock.now = monitor.gravity.latest_at
+        monitor.select_scene(1)
+        with self.assertRaisesRegex(RuntimeError, 'stale or missing'):
+            monitor.gravity_and_force_map(q)
+        empty = CollisionMonitor([], lambda: None, check_collisions=False)
+        self.addCleanup(empty.close)
+        with self.assertRaisesRegex(RuntimeError, 'stale or missing'):
+            empty.gravity_and_force_map(q)
+
+    def test_real_gravity_lane_returns_rigid_gravity_and_force_map_of_one_pose(self):
+        from rebot_planner.gravity import GravityModel
+        from rebot_planner.model import RobotModel
+        from tests.test_gravity import profile
+        from unittest.mock import patch
+        q = [.81, 1.416, .9175, -1.0086, .007, -1.8304, 0.]
+        gravity = GravityModel(RobotModel(tool='wingman'), profile())
+        effort, _, jacobian = gravity.evaluate_with_jacobian(q)
+        monitor = CollisionMonitor([], lambda: None, tool='wingman', gravity_profile=profile(),
+                                   check_collisions=False)
+        self.addCleanup(monitor.close)
+        monitor.initial(q, lambda: None)
+        with patch('rebot_planner.collision_monitor.time.monotonic', return_value=monitor.gravity.latest_at + .01):
+            rigid, force_map = monitor.gravity_and_force_map(q)
+        np.testing.assert_allclose(rigid, effort, atol=1e-12)
+        np.testing.assert_allclose(force_map, GravityModel.force_map(jacobian), atol=1e-12)
+        self.assertEqual(monitor.gravity.latest['gravity_nm'], effort)  # Rigid: no measured bias.

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "frame": "Coupling frame of the calibrated docked seat (docs/hardware/wingman-dock-reference-2026-12-03.json), mm and degrees",
+  "applied_after": "Nominal CAD registration in scripts/build_wingman_assets.py (holder_source_origin_mm, side axes, z -9 mm)",
+  "rotation_xyz_deg": [
+    0.7475,
+    0.0,
+    -3.4079
+  ],
+  "translation_mm": [
+    1.965,
+    19.522,
+    0.732
+  ],
+  "re_expressed_from": "docs/hardware/wingman-holder-registration-2026-12-03.json",
+  "re_expressed_from_sha256": "2d39ab13f3e739b04a79272342b99faa9fd9e31f2e58a1b017557786e7254f03",
+  "method": "Same calibrated holder pose in the robot base frame as the 2026-12-03 registration (max difference below 1e-9 m); only the reference frame changed, from the earlier cycle dock pose to the calibrated seat. Operator request 2026-12-03: represent today's holder calibration in the docked tool part and the tool-change sequence, not the 2026-12-01/02 gravity poses.",
+  "evidence": "2026-12-03 supervised probing with the bare Wingman robot side, empty holder. Height and tilt come from 9 top-surface presses (slow loading and unloading; friction biases cancel in the mean): residual 1.57 mm rms before, 0.43 mm after. The lateral shift (+0.16 mm) is the slot centre from loading-branch contacts on both slot walls (y 40-50, repeats within 0.2 mm); a symmetric detection bias cancels in the centre. Yaw and the along-slot position are unchanged: the remaining edge data were inconsistent (stand contact under drop tests, friction in sideways presses). See docs/hardware/workcell-probe-2026-12-03.json.",
+  "unresolved_geometry": "Slot walls read 1.2-1.5 mm farther each side than CAD (possible detection bias up to about 1 mm), and the slot end 4.4-5.1 mm deeper than CAD. The holder shape is still the supplier CAD; these differences are not modeled.",
+  "limits": "Model-frame (FK of encoder angles) measurements near the dock configuration; the table survey shows absolute FK error of about \u00b11-2.6 mm across the workspace, so this registration is locally consistent with docking poses, not externally metrological.",
+  "note": "Numerically identical to the 2026-12-02 registration: today's correction moved the holder and the seat together, so the holder-to-tool-part relation is unchanged and only the dock frame moved (docs/hardware/wingman-dock-reference-2026-12-03.json)."
+}

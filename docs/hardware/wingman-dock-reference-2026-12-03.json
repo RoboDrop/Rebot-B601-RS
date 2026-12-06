@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "Docked",
+  "date": "2026-12-03",
+  "q": [
+    0.8071991804260875,
+    1.4192350924658623,
+    0.917746088294356,
+    -1.0128234280149087,
+    0.0010584102669984464,
+    -1.8376314307868982,
+    0.0
+  ],
+  "coordinates": "Stored model radians; not Home-relative display or raw encoder angles",
+  "derivation": "Coupling frame of the tool-change cycle's earlier dock/seat pose (projects/tool-change-cycle-update-poses-2026-12-02.json, 1.5 mm below DockedWithGravity_update) moved by the 2026-12-03 holder correction (rotation [0.088, -0.859, 0.0] deg, translation [0.16, 0.0, -1.466] mm in the coupling frame; coupling z points down), then solved by IK to 1e-5 m / 1e-5 rad. In the base frame the seat moves up 1.466 mm, 0.15 mm sideways, and tilts 0.85 deg.",
+  "previous_dock_q": [
+    0.8106902062059649,
+    1.4111244492561599,
+    0.9041623997250972,
+    -0.9950299044761063,
+    0.009664081411984647,
+    -1.8341955149457956,
+    0.0
+  ],
+  "check": "Measured (encoder FK) latched rest at pickup, 2026-12-03 20:2x trace: 0.39 mm above, 0.77 mm deeper along the slot and 1.0 deg tilted from this seat; the previous seat was 1.86 mm below that rest. In the pre-calibration holder model the previous seat put the tool-part groove on the plate (median gap -0.3 mm); this seat restores that relation with the calibrated holder.",
+  "holder_registration": "docs/hardware/wingman-holder-registration-2026-12-03-seat.json",
+  "previous_reference": "docs/hardware/wingman-dock-reference-2026-12-01.json",
+  "previous_reference_sha256": "5632b2231623743f626c4b628e9d017b1cf6b69f7102860cf5c808c981cf34b1",
+  "physical_registration_verified": false,
+  "note": "Holder along-slot position and yaw are still from the 2026-12-02 prong fit; the slot end reads 4.4-5.1 mm deeper than CAD (unmodeled). Not a validated latch position."
+}

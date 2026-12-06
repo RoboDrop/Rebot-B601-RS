@@ -429,9 +429,12 @@ class RobotModel:
 
     def ik_pose(
         self, target, seed, tool_offset=None, *, position_tolerance=0.001,
-        angular_tolerance=0.01, max_joint_delta=0.5, deadline=None,
+        angular_tolerance=0.01, max_joint_delta=0.5, deadline=None, check_collision=True,
     ):
-        """Solve a local, collision-free full pose with the gripper held fixed."""
+        """Solve a local, collision-free full pose with the gripper held fixed.
+
+        Live sessions (operator decision 2026-12-03) pass check_collision=False.
+        """
         from scipy.optimize import least_squares
 
         target_xyz, target_rotation = cartesian_target(target)
@@ -459,7 +462,7 @@ class RobotModel:
         if np.linalg.norm(fit.fun[:3]) > 1 or np.linalg.norm(fit.fun[3:]) > 1:
             raise ValueError("Cartesian pose is unreachable near the seed within pose tolerances")
         q = [*fit.x.tolist(), float(seed[6])]
-        hit = self.collision(q)
+        hit = self.collision(q) if check_collision else None
         if hit:
             raise ValueError("Cartesian pose collides: " + hit)
         return q
@@ -507,7 +510,7 @@ class RobotModel:
                     "distance_m": float(c.distance)}
         return None
 
-    def ik(self, target, seed):
+    def ik(self, target, seed, *, check_collision=True):
         from scipy.optimize import least_squares
 
         target = np.asarray(target, dtype=float)
@@ -536,7 +539,7 @@ class RobotModel:
                     diff_step=1e-5,
                 )
                 q = np.array([*fit.x, seed[6]])
-                if np.linalg.norm(fit.fun) < 0.002 and not self.collision(q):
+                if np.linalg.norm(fit.fun) < 0.002 and not (check_collision and self.collision(q)):
                     found.append(q)
             if found:
                 return min(found, key=lambda q: float(np.max(np.abs(q[:6] - seed[:6])))).tolist()

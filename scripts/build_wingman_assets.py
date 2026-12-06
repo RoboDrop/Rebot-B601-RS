@@ -19,7 +19,7 @@ from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / 'public/robot/tools/wingman'
-HOLDER_REGISTRATION = 'docs/hardware/wingman-holder-registration-2026-12-03.json'
+HOLDER_REGISTRATION = 'docs/hardware/wingman-holder-registration-2026-12-03-taught.json'
 DTYPE = np.dtype([('normal', '<f4', 3), ('vertices', '<f4', (3, 3)), ('attribute', '<u2')])
 
 

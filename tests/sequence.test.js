@@ -102,3 +102,37 @@ test('Delta XYZ snapshots round trip inside repeats, select the starting tool, a
   assert.deepEqual(history.undo(changed),doc);
   assert.deepEqual(history.redo(doc),changed);
 });
+
+test('Force moves round trip with bounded stroke and force, and set the starting tool', () => {
+  const step={id:'pull',kind:'force_xyz',name:'Pull out',delta_xyz:[.0018,.04995,.0012],force_n:35,speed:4,tool_context:{tool:'wingman',tool_scene:null}};
+  const doc={...defaultDocument(),tool:'wingman',steps:[pause('before'),step]};
+  const restored=validateDocument(JSON.parse(JSON.stringify(doc)));
+  assert.deepEqual(restored.steps[1].delta_xyz,step.delta_xyz);
+  assert.equal(restored.steps[1].force_n,35);
+  assert.equal(sequenceProblem(restored.steps,'wingman'),'');
+  assert.deepEqual(sequenceStartContext(doc),step.tool_context);
+  for(const force_n of [undefined,0,100.5,NaN,'35'])
+    assert.throws(()=>validateDocument({...doc,steps:[{...step,force_n}]}));
+  assert.equal(validateDocument({...doc,steps:[{...step,press:true}]}).steps[0].press,true);
+  assert.equal(validateDocument({...doc,steps:[{...step,press:false}]}).steps[0].press,false);
+  assert.equal(validateDocument({...doc,steps:[{...step,press_force_n:55}]}).steps[0].press_force_n,55);
+  for(const press_force_n of [0,100.5,'55',NaN])
+    assert.throws(()=>validateDocument({...doc,steps:[{...step,press_force_n}]}));
+  for(const press of ['yes',1,null])
+    assert.throws(()=>validateDocument({...doc,steps:[{...step,press}]}));
+  assert.throws(()=>validateDocument({...doc,steps:[{...step,delta_xyz:[.11,0,0]}]}));
+  assert.match(sequenceProblem([{...step,delta_xyz:[0,0,0]}],'wingman'),/direction and distance/);
+  assert.match(sequenceProblem([{...step,delta_xyz:[.08,.08,0]}],'wingman'),/limited to 100 mm/);
+});
+
+test('new straight-line steps carry the tool of the last movement, not the editor selection', async () => {
+  const { carriedToolContext } = await import('../web/src/sequence.js');
+  const carried={tool:'wingman',tool_scene:{configuration:'adapter',attachment:'attached',loads:{adapter:null}}};
+  const doc={...defaultDocument(),tool:'wingman',tool_scene:null,steps:[
+    {id:'a',kind:'move',name:'Pick up',q:[...HOME],tool_context:carried},pause('p'),
+    block([{id:'d',kind:'delta_xyz',name:'Out',delta_xyz:[0,.01,0],tool_context:carried}])]};
+  const context=carriedToolContext(doc);
+  assert.deepEqual(context,carried);
+  assert.notEqual(context,carried);  // a copy, not a shared snapshot
+  assert.deepEqual(carriedToolContext({...doc,steps:[pause('only')]}),{tool:'wingman',tool_scene:null});
+});

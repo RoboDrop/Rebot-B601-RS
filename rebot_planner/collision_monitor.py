@@ -43,7 +43,11 @@ def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_
             report = model.collision_report(q) if check_collisions else None
             result = {"collision": report["detail"] if report else None, "q": list(q), 'tool_index': selected}
             if gravity is not None:
-                result['gravity_nm'] = gravity.evaluate(q)[0]
+                # Rigid model gravity (no measured bias) and the TCP force map from
+                # the same frames, returned together so both describe one pose.
+                effort, _, jacobian = gravity.evaluate_with_jacobian(q)
+                result['gravity_nm'] = effort
+                result['force_map'] = gravity.force_map(jacobian).tolist()
             pipe.send(result)
     except EOFError:
         pass
@@ -112,6 +116,28 @@ class _ModelWorker:
         self.pending_since = None
 
     def gravity_effort(self, q):
+        return self._gravity_result(q)[0]
+
+    def gravity_and_force_map(self, q):
+        """Rigid gravity (6,) N·m and the force map (3, 6) 1/m, or None if absent/invalid.
+
+        Freshness and pose-lag checks are exactly those of gravity_effort (both
+        come from one worker result). A missing or malformed force map never
+        raises, so it cannot interrupt gravity support.
+        """
+        effort, result = self._gravity_result(q)
+        force_map = result.get('force_map')
+        if force_map is not None:
+            try:
+                force_map = np.asarray(force_map, dtype=float)
+            except (TypeError, ValueError):
+                force_map = None
+            else:
+                if force_map.shape != (3, 6) or not np.isfinite(force_map).all():
+                    force_map = None
+        return effort, force_map
+
+    def _gravity_result(self, q):
         result = self.latest or {}
         if (self.latest_at is None or time.monotonic() - self.latest_at > .25
                 or 'gravity_nm' not in result):
@@ -125,7 +151,7 @@ class _ModelWorker:
             age_ms = (time.monotonic() - self.latest_at) * 1000
             raise GravityPoseLag('Gravity calculation fell behind the measured pose '
                 f'(J{joint + 1}: {np.degrees(delta[joint]):.2f}°, result age {age_ms:.1f} ms)')
-        return effort
+        return effort, result
 
     def select_scene(self, index):
         if not 0 <= index < self.tool_count:
@@ -215,6 +241,16 @@ class CollisionMonitor:
         if self.gravity is None:
             raise RuntimeError('Gravity result is stale or missing')
         return self.gravity.gravity_effort(q)
+
+    def gravity_and_force_map(self, q):
+        """(rigid_gravity_nm (6,), force_map (3, 6) or None) from the latest gravity result.
+
+        Same 0.25 s freshness and 0.03 rad pose-lag checks as gravity_effort; no
+        extra request or blocking (the lane keeps one outstanding request).
+        """
+        if self.gravity is None:
+            raise RuntimeError('Gravity result is stale or missing')
+        return self.gravity.gravity_and_force_map(q)
 
     def select_scene(self, index):
         for worker in self.workers:

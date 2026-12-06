@@ -56,7 +56,9 @@ def load_profile(path, config):
 
 # A pose-independent torque the rigid-body model does not explain (for example
 # harness/cable preload or drive torque offset), fitted from a two-direction
-# static torque survey. Bounded so a bad fit cannot become a large push.
+# static torque survey. Bounded so a bad fit cannot become a large push: the
+# constant and each surveyed point are validated within ±MAX_BIAS_NM, and
+# gravity_bias clips the per-joint total (constant + interpolated points) to it.
 MAX_BIAS_NM = 1.5
 
 
@@ -69,6 +71,10 @@ def gravity_bias(profile, q=None):
     A constant measured_bias_nm plus, when q is given, a Gaussian-weighted
     interpolation of measured residuals at surveyed J1-J3 poses. The prior
     weight fades the interpolated term back to zero away from surveyed poses.
+    The per-joint total is clipped to ±MAX_BIAS_NM: points are deviations from
+    the constant, so constant plus interpolated deviation could otherwise exceed
+    the bound that each value meets on its own. The installed profile never
+    reaches the clip at its surveyed poses.
     """
     profile = profile or {}
     bias = np.asarray(profile.get('measured_bias_nm', [0.] * 6), dtype=float)
@@ -79,7 +85,7 @@ def gravity_bias(profile, q=None):
         sigma = float(profile['measured_bias_kernel_rad'])
         weight = np.exp(-np.sum((poses - np.asarray(q, dtype=float)[:3]) ** 2, axis=1) / (2 * sigma ** 2))
         bias = bias + weight @ values / (weight.sum() + float(profile['measured_bias_prior_weight']))
-    return bias
+    return np.clip(bias, -MAX_BIAS_NM, MAX_BIAS_NM)
 
 
 def validate_profile(data):
@@ -118,6 +124,8 @@ def validate_profile(data):
             if (q.shape != (3,) or not np.isfinite(q).all() or np.any(np.abs(q) > 2 * np.pi)
                     or bias.shape != (6,) or not np.isfinite(bias).all() or np.any(np.abs(bias) > MAX_BIAS_NM)):
                 raise ValueError(f'Each measured bias point needs J1-J3 q and six bias values within ±{MAX_BIAS_NM} N·m.')
+            if not isinstance(point.get('source'), str) or not point['source'].strip():
+                raise ValueError('Each measured bias point needs a source (the holds it was measured from).')
         for name, low, high in [('measured_bias_kernel_rad', .05, 1.5), ('measured_bias_prior_weight', .001, 10)]:
             value = data.get(name)
             if type(value) not in (float, int) or not np.isfinite(value) or not low <= value <= high:
@@ -150,6 +158,18 @@ class TeachingTransition:
         target = self.start + blend * (np.asarray(measured) - self.start)
         return (target, self.hold_kp + blend * (self.kp - self.hold_kp),
                 self.hold_kd + blend * (self.kd - self.hold_kd), bool(u >= 1.))
+
+
+# Damping of the live-guard TCP force map (m). The live design's ~1e-3 m never
+# regularised the real arm (folded Home has sigma_min ~0.053 m; wrist poses with
+# J5 near ±pi/2 reach ~0.004 m), so model residuals of a few tenths of a N·m read
+# as 12-20 N phantom TCP force near folded Home and up to ~18 N near singular
+# poses. 0.04 m caps the gain at 1/(2*damping) = 12.5 N per N·m. In directions
+# whose singular value sigma is about the damping or smaller, a true TCP force
+# reads scaled by sigma^2 / (sigma^2 + damping^2): about 64% at folded Home and
+# about 92% at the median workspace sigma_min (0.137 m). The per-joint floors and
+# rated ceilings are unchanged and remain the detector in those directions.
+FORCE_MAP_DAMPING_M = 0.04
 
 
 class GravityModel:
@@ -186,7 +206,7 @@ class GravityModel:
                 current = joint.find('parent').get('link')
             self.loads.append((name, mass, np.asarray(com), upstream))
 
-    def evaluate(self, q):
+    def _evaluate(self, q, jacobian):
         frames = self.model.state(q).link_transforms
         axes, origins = [], []
         for name in NAMES[:6]:
@@ -205,7 +225,44 @@ class GravityModel:
                 effort[i] += np.dot(axes[i], np.cross(point - origins[i], support))
         if not np.isfinite(effort).all():
             raise ValueError('Non-finite gravity result.')
+        if not jacobian:
+            return effort, energy, None
+        # Same frames as the gravity sum: no extra FK. All six joints are revolute
+        # and upstream of the TCP, so column i = axis_i x (p_tcp - origin_i).
+        tcp = frames[self.model.tcp_link].translation()
+        matrix = np.column_stack([np.cross(axes[i], tcp - origins[i]) for i in range(6)])
+        if not np.isfinite(matrix).all():
+            raise ValueError('Non-finite TCP Jacobian.')
+        return effort, energy, matrix
+
+    def evaluate(self, q):
+        """Return (support torque list[6] in N·m, potential energy in J) at model q."""
+        effort, energy, _ = self._evaluate(q, False)
         return effort.tolist(), float(energy)
+
+    def evaluate_with_jacobian(self, q):
+        """Return (support torque list[6] N·m, energy J, TCP Jacobian ndarray (3, 6)).
+
+        The Jacobian is the translational velocity Jacobian (m/rad) of the model's
+        TCP point (``model.tcp_link`` origin, the point ``model.tcp_pose(q)`` reports
+        with no tool offset) in the robot base frame, model coordinates, J1-J6.
+        """
+        effort, energy, matrix = self._evaluate(q, True)
+        return effort.tolist(), float(energy), matrix
+
+    @staticmethod
+    def force_map(jacobian, damping=FORCE_MAP_DAMPING_M):
+        """P (3, 6), 1/m, such that f_tcp ≈ P @ tau_ext[:6].
+
+        tau = J^T f maps a TCP force f (N, base frame, the force the TCP exerts on
+        its surroundings) to motor torques (N·m, model coordinates). This is the
+        damped least-squares inverse f = (J J^T + damping^2 I)^-1 J tau; damping is
+        in metres (the units of J). See FORCE_MAP_DAMPING_M for what it trades.
+        """
+        jacobian = np.asarray(jacobian, dtype=float)
+        if jacobian.shape != (3, 6):
+            raise ValueError('Force map needs a 3x6 Jacobian.')
+        return np.linalg.solve(jacobian @ jacobian.T + damping ** 2 * np.eye(3), jacobian)
 
 
 class EndpointAccuracy:

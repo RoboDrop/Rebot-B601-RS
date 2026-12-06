@@ -17,7 +17,7 @@ from .planning import SEQUENCE_TIMEOUT_S, UNCHECKED
 def _serve(pipe):
     from .model import RobotModel, configure_limits, tool_pose
     from .planning import plan_sequence
-    from .jog import plan_jog, JogTransitionUnavailable, JogDirectionBlocked
+    from .jog import plan_jog, JogTransitionUnavailable, JogDirectionBlocked, LiveMoveRejected
 
     models = OrderedDict()
     pool = shared_collision_pool()
@@ -78,7 +78,9 @@ def _serve(pipe):
             except Exception as exc:
                 pipe.send({"id": job["id"], "error": str(exc),
                            "jog_transition_unavailable": isinstance(exc, JogTransitionUnavailable),
-                           "jog_direction_blocked": isinstance(exc, JogDirectionBlocked)})
+                           "jog_direction_blocked": isinstance(exc, JogDirectionBlocked),
+                           # A rejected live goto/nudge/back-off leaves the child healthy.
+                           "live_move_rejected": isinstance(exc, LiveMoveRejected)})
     except (EOFError, BrokenPipeError, OSError):
         pass
     finally:
@@ -108,7 +110,7 @@ class PlanningWorker:
         raise ValueError("Planning exceeded its wall-clock deadline")
 
     def plan(self, payload, measured, *, timeout=None, check_state=None):
-        from .jog import JogTransitionUnavailable, JogDirectionBlocked
+        from .jog import JogTransitionUnavailable, JogDirectionBlocked, LiveMoveRejected
         maximum = 45 if payload.get('_query') or payload.get('jog_stream') else SEQUENCE_TIMEOUT_S
         timeout = maximum if timeout is None else timeout
         if not 0 < timeout <= maximum:
@@ -144,9 +146,11 @@ class PlanningWorker:
                     raise JogTransitionUnavailable(result['error'])
                 if result.get('jog_direction_blocked'):
                     raise JogDirectionBlocked(result['error'])
+                if result.get('live_move_rejected'):
+                    raise LiveMoveRejected(result['error'])
                 raise ValueError(result["error"])
             return result["plan"]
-        except (JogTransitionUnavailable, JogDirectionBlocked):
+        except (JogTransitionUnavailable, JogDirectionBlocked, LiveMoveRejected):
             # The current checked jog trajectory remains valid. Preserve the
             # warm worker for a later blend from its advancing boundary state.
             raise

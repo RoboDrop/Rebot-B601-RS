@@ -441,8 +441,18 @@ class GravitySupportTests(unittest.TestCase):
         model = GravityMonitor().gravity_effort(q)
         hw.gravity_profile = {**hw.gravity_profile, 'measured_bias_nm': [0, -.8, .74, 0, 0, 0]}
         np.testing.assert_allclose(hw._gravity_update(GravityMonitor(), q), model + [0, -.8, .74, 0, 0, 0])
+        # An over-cap bias is clipped to the ±1.5 N·m total bound before it is added.
         hw.gravity_profile = {**hw.gravity_profile, 'measured_bias_nm': [0, 0, 20, 0, 0, 0]}
-        with self.assertRaises(SupportPause): hw._gravity_update(GravityMonitor(), q)
+        np.testing.assert_allclose(hw._gravity_update(GravityMonitor(), q), model + [0, 0, 1.5, 0, 0, 0])
+        # The envelope bounds model gravity plus the (capped) bias: 1 N·m below the J3 limit,
+        # a 0.74 bias fits and the capped 1.5 does not.
+        near = model.copy()
+        near[2] = hw.gravity_profile['max_effort_nm'][2] - 1.
+        with patch.object(GravityMonitor, 'gravity_effort', return_value=near):
+            hw.gravity_profile = {**hw.gravity_profile, 'measured_bias_nm': [0, 0, .74, 0, 0, 0]}
+            np.testing.assert_allclose(hw._gravity_update(GravityMonitor(), q), near + [0, 0, .74, 0, 0, 0])
+            hw.gravity_profile = {**hw.gravity_profile, 'measured_bias_nm': [0, 0, 20, 0, 0, 0]}
+            with self.assertRaises(SupportPause): hw._gravity_update(GravityMonitor(), q)
 
     def test_release_requires_confirmation_and_bypasses_planning_lock(self):
         hw = self.make()

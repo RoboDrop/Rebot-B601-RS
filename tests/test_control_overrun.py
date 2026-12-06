@@ -35,7 +35,7 @@ class TimingOverrunTests(unittest.TestCase):
             def assert_open(self):
                 if self.closed: raise AssertionError('Cancelled jog was sampled again')
             def status(self): return {'stopped': False}
-            def close(self, *, wait=True): self.closed = True
+            def close(self, *, wait=True, reason=None): self.closed = True
 
         def inject():
             nonlocal injected, last_target

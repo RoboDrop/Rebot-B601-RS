@@ -10,7 +10,8 @@
 # Project purpose
 
 Keep one small Motion Studio for the B601-RS: pose editing, collision-checked
-sequences, supervised robot control, and offline motion/physics analysis.
+sequences, live (on-arm) sequence building, supervised robot control, and
+offline motion/physics analysis.
 Bottle missions, camera/vision automation, grasp policies, and damping/tuning
 experiment harnesses were removed intentionally. Do not reintroduce them or
 background services without a new explicit request.
@@ -29,8 +30,11 @@ background services without a new explicit request.
   powered. Do not move trace building or serialization into the control loop.
 - Current tuning (see README "Control and tuning state"): moving-only friction
   feedforward on J1–J3 in `hardware.py` (J3 direction-dependent), kp 150 on J1 and
-  kp 100 on J4–J6 in the local profile, the J3 `measured_bias_nm` and the surveyed J2/J3 `measured_bias_points` in
-  `config/gravity.wingman.json`, and the J1–J3 drive `torque_ripple` feedforward
+  kp 100 on J4–J6 in the local profile, the J2/J3 `measured_bias_nm` constants
+  (−0.698/+0.944 N·m) and four local J2/J3 `measured_bias_points` (dock approach,
+  near the fold; no folded-Home point, it is a contact rest) in
+  `config/gravity.wingman.json`, refit 2026-12-04 from ripple-corrected two-sided
+  static holds (evidence `docs/hardware/gravity-refit-2026-12-03.json`), and the J1–J3 drive `torque_ripple` feedforward
   in the local profile (evidence: `docs/hardware/drive-torque-ripple-2026-12-02.json`).
   The ripple phase is tied to motor zero; it disables itself if `model_offset`
   changes, so refit from new slow sweeps after any re-zero. Change these only
@@ -42,14 +46,34 @@ background services without a new explicit request.
 - Live collision geometry uses `hardware.geometry_pose`: readings within the
   limit noise band past a recorded stop (e.g. J3 on the folded-Home bumper) are
   the arm resting on that stop (operator request 2026-12-02). Larger overruns,
-  tracking, holds and traces keep the raw measurement.
-- Known open issues: holder slot friction during dock/undock, J2 sag at the
-  docking side (J2 bias left at zero), and residual GIL/scheduling stalls.
+  tracking, holds and traces keep the raw measurement, except the live-session
+  unload hold (force trip, guide end), which commands that projected pose because
+  a reading past the stop cannot be commanded; the trip keeps the raw reading.
+- Live sessions (Live tab, operator decisions 2026-12-03; see README "Live
+  sequencing"): no collision checking (no scene, self-collision or RRT planner);
+  Wingman with gravity support required, because the force guard
+  (`force_guard.py`, model baseline on a step's first pass, then its recorded
+  pass, with the model guard always kept as a ceiling) is the only contact
+  protection. A force trip holds the measured pose, backs off a few mm (1–20,
+  default 5) along the path it just executed, then holds until an explicit
+  operator command. That back-off is the only automatic motion after a guard
+  event. It never resumes the original motion. Overruns, drive faults, lost
+  feedback or heartbeat and watchdog problems keep their fixed powered hold. Do
+  not widen guard thresholds, grace or the back-off without new measured traces
+  and operator direction. Keep guard work in the CAN thread to small numpy;
+  finalize recordings off it.
+- Known open issues: holder slot friction during dock/undock, J2 static/moving
+  disagreement (static J2 residual about −0.1 to −0.3 N·m at the docking approach
+  versus −0.70 elsewhere; slowly moving J2 reads about −0.45 everywhere; cause
+  untested), and residual GIL/scheduling stalls.
   Do not paper over them by widening limits, tolerances or timeouts.
 
 # Where code belongs
 
-- `web/src/main.jsx` owns shared state; `web/src/panels/` owns focused controls.
+- `web/src/main.jsx` owns shared state (including the live session lease,
+  keepalive and keys, because tab switches unmount panels); `web/src/panels/` owns
+  focused controls; `web/src/live.js` holds pure live-tape logic and
+  `web/src/liveController.js` the live controller polling that main.jsx owns.
   `Scene.jsx` renders on changes, not continuously while idle. Preserve numeric
   controls, direct pose editing, XYZ IK, history, playback, and project import/export.
 - `model.py` owns model/profile/geometry; `planning.py`, `motion.py`, and
@@ -59,7 +83,15 @@ background services without a new explicit request.
   Geometry during control belongs in the existing isolated workers.
 - `server.py` serves `/robot/` meshes in place from `public/robot/`; builds do
   not copy them (`copyPublicDir: false`).
-- Sequence steps are `move`, `delta_xyz`, `wait`, `gripper` and repeat blocks.
+- Poses vs moves (operator request 2026-12-04): a pose is a place (joint
+  angles); a move is relative X/Y/Z from wherever the arm is and is never
+  resolved into or tied to a pose. Keep this wording and behavior coherent in
+  the Sequence editor, pose library and Live tab. Stored kinds are unchanged:
+  Sequence `move` is the "Go to pose" step, `delta_xyz` the "Move" step; live
+  tape steps are `kind: "pose"` (goto) or `kind: "move"` (server item `move`).
+- Sequence steps are `move`, `delta_xyz`, `force_xyz` (operator request
+  2026-12-03: a Delta XYZ stroke with a planned force along it, ≤ 100 N for the
+  Wingman levers), `wait`, `gripper` and repeat blocks.
   The legacy `linear_xy` step was removed; do not reintroduce it.
 - `physics.py` and `scripts/calculate_physics.py` are offline. Optional physics
   dependencies stay in `.runtime/physics-venv`, outside the live `.venv`.

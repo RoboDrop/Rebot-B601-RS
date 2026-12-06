@@ -26,6 +26,11 @@ class FakeMotor:
         self.mode = 0
         self.enabled = False
         self.reporting = False
+        # Optional torque model (owner.report_torque): reported torque is
+        # kp*(cmd - pos) + ff, and owner.external_nm[index] deflects the joint
+        # by external/kp against the position servo (so it appears in the torque).
+        self.command = None
+        self.reports = 0
 
     def robstride_set_active_report(self, enabled):
         self.reporting = enabled
@@ -56,7 +61,7 @@ class FakeMotor:
     def get_state_snapshot(self):
         if not self.reporting:
             return None
-        return SimpleNamespace(
+        snapshot = SimpleNamespace(
             feedback_age_s=self.owner.age,
             state=SimpleNamespace(
                 pos=self.pos,
@@ -66,6 +71,19 @@ class FakeMotor:
                 fault_code=0,
             ),
         )
+        if getattr(self.owner, "report_torque", False):
+            missing = getattr(self.owner, "missing_torque", ())
+            if self.index in missing:
+                snapshot.state.torq = None
+            elif self.command is None or not self.enabled:
+                snapshot.state.torq = 0.0
+            else:
+                pos, vel, kp, kd, tau = self.command
+                snapshot.state.torq = kp * (pos - self.pos) + tau
+        if getattr(self.owner, "sequenced", False):
+            self.reports += 1
+            snapshot.feedback_sequence = self.reports
+        return snapshot
 
     def ensure_mode(self, *args):
         self.owner.calls.append(("mode", self.index))
@@ -73,6 +91,11 @@ class FakeMotor:
 
     def send_mit(self, pos, vel, kp, kd, tau):
         self.pos = pos
+        if getattr(self.owner, "report_torque", False):
+            self.command = (pos, vel, kp, kd, tau)
+            external = (getattr(self.owner, "external_nm", None) or {}).get(self.index, 0.)
+            if external and kp > 0:
+                self.pos = pos - external / kp
         self.owner.calls.append(("command", self.index, pos, vel, kp, kd, tau))
 
     def enable(self):

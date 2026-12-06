@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "frame": "Coupling frame of the operator-taught seated pose (docs/hardware/wingman-dock-reference-2026-12-03-taught.json), mm and degrees",
+  "applied_after": "Nominal CAD registration in scripts/build_wingman_assets.py (holder_source_origin_mm, side axes, z -9 mm)",
+  "rotation_xyz_deg": [
+    0.806502,
+    -0.450096,
+    4.525762
+  ],
+  "translation_mm": [
+    -0.9079,
+    18.9007,
+    1.3661
+  ],
+  "derived_from": "docs/hardware/wingman-holder-registration-2026-12-03-seat.json",
+  "derived_from_sha256": "8913ad15eadc39b7879a1eee409e4c0c498123c3867aea8b11dd10402772d333",
+  "change": "Holder turned -7.727 deg about the vertical through the taught seated coupling origin, so the model slot axis matches the operator's hand-guided seated-to-outside direction (19.5 mm). Height, tilt and slot centre from the 2026-12-03 probe are otherwise kept. Re-expressed in the taught seated frame.",
+  "evidence": "Operator hand-guided (teaching mode) seated and just-outside poses, 2026-12-03 21:07, recovered from the teaching trace holds (joint spread < 0.2 mrad): direction 7.7 deg off the previous model slot axis; the 2026-12-01/02 DockedWithGravity_update -> UndockedWithGravity_update pair gives 8.5 deg. The previous yaw came from the 2026-12-02 prong-edge fit, which the 2026-12-03 probe left unchanged because its edge data were inconsistent. Pull-out traces show the holder pushing the tool ~1.2 mm sideways in the first 10 mm along the old axis.",
+  "unresolved_geometry": "Slot walls read 1.2-1.5 mm farther each side than CAD (possible detection bias up to about 1 mm), and the slot end 4.4-5.1 mm deeper than CAD. The holder shape is still the supplier CAD; these differences are not modeled.",
+  "limits": "Model-frame (FK of encoder angles) measurements near the dock configuration; the table survey shows absolute FK error of about \u00b11-2.6 mm across the workspace, so this registration is locally consistent with docking poses, not externally metrological. The slot direction comes from two hand-guided poses (FK of encoder angles)."
+}

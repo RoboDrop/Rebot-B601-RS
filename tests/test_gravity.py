@@ -85,15 +85,19 @@ class GravityTests(unittest.TestCase):
 
     def test_surveyed_bias_points_interpolate_and_fade_to_constant(self):
         config = {'tool': 'wingman', 'kp': [50]*7}
-        points = [{'q': [0, .8, .9], 'bias_nm': [0, -1, .2, 0, 0, 0]}, {'q': [.8, 1.4, 1.1], 'bias_nm': [0, .1, .4, 0, 0, 0]}]
+        points = [{'q': [0, .8, .9], 'bias_nm': [0, -1, .2, 0, 0, 0], 'source': 'test hold A'},
+                  {'q': [.8, 1.4, 1.1], 'bias_nm': [0, .1, .4, 0, 0, 0], 'source': 'test hold B'}]
         good = {**profile(config), 'measured_bias_nm': [0, 0, .74, 0, 0, 0], 'measured_bias_source': 'survey',
                 'measured_bias_points': points, 'measured_bias_kernel_rad': .3, 'measured_bias_prior_weight': .05,
                 'measured_bias_points_source': 'two-direction survey'}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'gravity.json'
             for bad in ({**good, 'measured_bias_points_source': ''}, {**good, 'measured_bias_kernel_rad': 0},
-                        {**good, 'measured_bias_points': [{'q': [0, 0], 'bias_nm': [0] * 6}]},
-                        {**good, 'measured_bias_points': [{'q': [0, 0, 0], 'bias_nm': [0, 2, 0, 0, 0, 0]}]}):
+                        {**good, 'measured_bias_points': [{'q': [0, 0], 'bias_nm': [0] * 6, 'source': 'x'}]},
+                        {**good, 'measured_bias_points': [{'q': [0, 0, 0], 'bias_nm': [0, 2, 0, 0, 0, 0], 'source': 'x'}]},
+                        # Every surveyed point names the holds it came from.
+                        {**good, 'measured_bias_points': [points[0], {k: v for k, v in points[1].items() if k != 'source'}]},
+                        {**good, 'measured_bias_points': [points[0], {**points[1], 'source': '  '}]}):
                 path.write_text(json.dumps(bad))
                 self.assertFalse(load_profile(path, config)[1]['ready'])
             path.write_text(json.dumps(good))
@@ -108,6 +112,32 @@ class GravityTests(unittest.TestCase):
     def test_installed_wingman_profile_validates(self):
         from rebot_planner.gravity import validate_profile
         validate_profile(json.loads((ROOT / 'config/gravity.wingman.json').read_text()))
+
+    def test_installed_profile_has_no_folded_home_contact_point(self):
+        # Park readings at folded Home are the applied bias plus the servo push into the stop
+        # (docs/hardware/gravity-refit-2026-12-03.json folded_home), so they must not become a bias target.
+        from rebot_planner.gravity import validate_profile
+        data = json.loads((ROOT / 'config/gravity.wingman.json').read_text())
+        validate_profile(data)
+        home = np.asarray(json.loads((ROOT / 'public/robot/joint_profile.json').read_text())['home_reference']['q'][:6], float)
+        for point in data['measured_bias_points']:
+            self.assertGreater(np.linalg.norm(np.asarray(point['q'][:3]) - home[:3]), .05, point['pose'])
+            self.assertNotIn('contact rest', (point['pose'] + point['source']).lower())
+        # J2 support at Home comes from the neighbouring measured holds: it rises monotonically towards
+        # nearHome2 and varies smoothly with J1 at the fold (no stop-preload bump that leaks into free space).
+        near2 = np.array([-.06, .06, .07])
+        path = []
+        for t in np.linspace(0, 1, 9):
+            q = home.copy(); q[:3] = home[:3] + t * (near2 - home[:3])
+            path.append(gravity_bias(data, q)[1])
+        self.assertTrue(np.all(np.diff(path) > 0), np.round(path, 3))
+        self.assertLess(path[-1] - path[0], .4)
+        j1 = []
+        for d in np.linspace(-.3, .3, 25):
+            q = home.copy(); q[0] += d
+            j1.append(gravity_bias(data, q)[1])
+        self.assertLess(np.max(np.abs(np.diff(j1))) / (.6 / 24), 3., np.round(j1, 3))   # N m/rad
+        self.assertLess(max(abs(v) for p in data['measured_bias_points'] for v in p['bias_nm']), 1.)
 
     def test_seeed_transition_blends_target_and_gains_over_half_second(self):
         config = {'kp': [150]*7, 'kd': [10]*7}
@@ -204,6 +234,42 @@ class GravityTests(unittest.TestCase):
         self.assertTrue(state['endpoints'][0]['within_tolerance'])
         self.assertFalse(state['endpoints'][0]['settled'])
         self.assertTrue(accuracy.update(2., q, True)['endpoints'][0]['settled'])
+
+
+class GravityBiasCapTests(unittest.TestCase):
+    """The model baseline of the guard (and support) adds gravity_bias: its total is capped."""
+
+    def profile(self, constant, points):
+        data = profile()
+        data.update(measured_bias_nm=constant, measured_bias_source='test',
+                    measured_bias_points=points, measured_bias_kernel_rad=.075,
+                    measured_bias_prior_weight=.01, measured_bias_points_source='test')
+        return data
+
+    def test_constant_plus_point_total_is_clipped(self):
+        from rebot_planner.gravity import MAX_BIAS_NM, validate_profile
+        data = self.profile([0, -1.4, 1.4, 0, 0, 0],
+                            [{'q': [0, .5, .5], 'bias_nm': [0, -1.4, 1.4, 0, 0, 0], 'source': 'test'}])
+        validate_profile(data)  # Each value is inside the bound on its own.
+        np.testing.assert_allclose(gravity_bias(data, [0, .5, .5, 0, 0, 0, 0]),
+                                   [0, -MAX_BIAS_NM, MAX_BIAS_NM, 0, 0, 0])
+        far = gravity_bias(data, [0, 2.5, -1., 0, 0, 0, 0])
+        np.testing.assert_allclose(far, [0, -1.4, 1.4, 0, 0, 0], atol=1e-9)  # Unclipped inside the bound.
+
+    def test_installed_profile_is_unchanged_inside_the_recorded_box(self):
+        from rebot_planner.gravity import MAX_BIAS_NM
+        data = json.loads((ROOT / 'config/gravity.wingman.json').read_text())
+        for point in data['measured_bias_points']:
+            q = np.r_[point['q'], 0, 0, 0, 0]
+            total = gravity_bias(data, q)
+            self.assertTrue(np.all(np.abs(total) <= MAX_BIAS_NM))
+            raw = np.asarray(data['measured_bias_nm'])
+            weights = np.exp(-np.sum((np.array([p['q'] for p in data['measured_bias_points']]) - point['q']) ** 2, axis=1)
+                             / (2 * data['measured_bias_kernel_rad'] ** 2))
+            raw = raw + weights @ np.array([p['bias_nm'] for p in data['measured_bias_points']]) / (
+                weights.sum() + data['measured_bias_prior_weight'])
+            np.testing.assert_allclose(total, raw)  # The cap is inactive at every surveyed pose.
+        self.assertGreaterEqual(gravity_bias(data, [-.06, -.05, -.05, 0, 0, 0, 0])[1], -MAX_BIAS_NM)
 
 
 if __name__ == '__main__':

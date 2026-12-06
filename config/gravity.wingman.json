@@ -59,159 +59,15 @@
   ],
   "teaching_transition_s": 0.5,
   "measured_bias_nm": [
-    0,
-    0,
-    0.74,
-    0,
-    0,
-    0
+    0.0,
+    -0.698,
+    0.944,
+    0.0,
+    0.0,
+    0.0
   ],
-  "measured_bias_source": "2026-12-02 static torque survey, bare Wingman adapter carried (removable tool docked): 8 poses at J1=-0.6 rad, J2 0.5-1.4 rad, J3 0.7-1.3 rad, each held 3 s after approaching from both sides to cancel friction. Measured minus model torque was pose-independent: J2 -0.80 +/- 0.06 N m, J3 +0.74 +/- 0.07 N m (consistent with the steady 0.2-0.3 deg J2/J3 sag at kp 150). J1 and J4-J6 left at zero. J2 was then set to zero: a \u00b130 mm Y run at the docking side (J1 about +0.8 rad) with the J2 term made J2 sag worse (endpoint -0.3 deg vs -0.1 deg without), so the J2 offset depends on J1 (likely harness routing) and was only measured at J1=-0.6. J3 +0.74 improved J3 there (endpoint hysteresis -0.09/-0.37 deg -> +0.10/+0.04 deg). Not yet surveyed with the heavier picked-up tool. Data: .runtime/analysis/y-corkscrew-2026-12-01/survey_points.json.",
+  "measured_bias_source": "2026-12-03 refit (docs/hardware/gravity-refit-2026-12-03.json; scripts in .runtime/analysis/gravity-refit-2026-12-03/) from existing two-sided static holds re-extracted from the raw traces .runtime/analysis/probe-2026-12-03/trace-{gs1,gs2,gs3,gv,gv2}.json (2026-12-03) and .runtime/analysis/y-corkscrew-2026-12-01/trace_survey.json (2026-12-02), bare Wingman robot side, no tool carried: torque minus the rigid model at the held measured pose, minus the fitted 126/rev drive ripple (config/hardware.local.json torque_ripple, unsigned part) at the held angle, averaged over both approach directions. J2 -0.698 and J3 +0.944 N m are the medians of 18 mid-workspace pose means (J1 -0.6..+0.8, J2 0.3..1.4 rad; aboveDock and near-fold poses excluded) and apply everywhere, so unsurveyed poses get the measured mean instead of fading to zero. Mid-workspace spread sd 0.15 N m (J2 and J3); run-to-run repeatability 0.1-0.35 N m; the J4 wrist angle shifts J2/J3 by up to 0.3/0.5 N m and is not represented. Moving (up/down-averaged) J2 residuals are about -0.45 N m at every pose, so J2 static and moving values differ by about 0.25 N m. J1 and J4-J6 left at zero. Previous value [0, 0, 0.74, 0, 0, 0] (2026-12-02 survey, raw, not ripple-corrected).",
   "measured_bias_points": [
-    {
-      "q": [
-        -0.6,
-        0.3,
-        0.4
-      ],
-      "bias_nm": [
-        0.0,
-        -0.88,
-        0.267,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1-0.6 J20.30"
-    },
-    {
-      "q": [
-        -0.6,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.899,
-        0.062,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1-0.6 J20.80"
-    },
-    {
-      "q": [
-        -0.6,
-        1.3,
-        1.1
-      ],
-      "bias_nm": [
-        0.0,
-        -1.149,
-        0.206,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1-0.6 J21.30"
-    },
-    {
-      "q": [
-        0.0,
-        0.3,
-        0.4
-      ],
-      "bias_nm": [
-        0.0,
-        -0.989,
-        0.214,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1+0.0 J20.30"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.983,
-        0.03,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1+0.0 J20.80"
-    },
-    {
-      "q": [
-        0.0,
-        1.3,
-        1.1
-      ],
-      "bias_nm": [
-        0.0,
-        -1.226,
-        0.148,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1+0.0 J21.30"
-    },
-    {
-      "q": [
-        0.4,
-        0.3,
-        0.4
-      ],
-      "bias_nm": [
-        0.0,
-        -1.019,
-        0.196,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1+0.4 J20.30"
-    },
-    {
-      "q": [
-        0.4,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -1.057,
-        0.022,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1+0.4 J20.80"
-    },
-    {
-      "q": [
-        0.4,
-        1.3,
-        1.1
-      ],
-      "bias_nm": [
-        0.0,
-        -1.18,
-        0.132,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J1+0.4 J21.30"
-    },
     {
       "q": [
         -0.06,
@@ -220,13 +76,14 @@
       ],
       "bias_nm": [
         0.0,
-        -0.324,
-        0.291,
+        0.625,
+        0.184,
         0.0,
         0.0,
         0.0
       ],
-      "pose": "nearHome"
+      "pose": "nearHome (n=1)",
+      "source": "J2 0.12 near the fold: one two-sided hold (gs2 2026-12-03). Measured total target J2 -0.441, J3 +1.080 N m."
     },
     {
       "q": [
@@ -236,125 +93,14 @@
       ],
       "bias_nm": [
         0.0,
-        0.097,
-        0.355,
+        0.605,
         0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "aboveDock"
-    },
-    {
-      "q": [
-        0.8,
-        0.45,
-        0.55
-      ],
-      "bias_nm": [
-        0.0,
-        -1.075,
-        0.041,
         0.0,
         0.0,
         0.0
       ],
-      "pose": "dockSide high"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.817,
-        -0.208,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J4-1.50"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.951,
-        0.005,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J4-0.75"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.87,
-        -0.258,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J4+0.75"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.695,
-        -0.481,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J4+1.50"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.988,
-        -0.005,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J5-0.8"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.989,
-        -0.024,
-        0.0,
-        0.0,
-        0.0
-      ],
-      "pose": "J5+0.8"
+      "pose": "aboveDock (n=3)",
+      "source": "Taught 60 mm above Docked (wrist as taught): three two-sided 3 s holds (gs2, gv, gv2 2026-12-03). J2-only: J3 there is within 0.1 N m of measured_bias_nm. Measured total target J2 -0.117, J3 n/a N m."
     },
     {
       "q": [
@@ -364,112 +110,34 @@
       ],
       "bias_nm": [
         0.0,
-        -0.727,
-        0.252,
+        -0.378,
+        0.055,
         0.0,
         0.0,
         0.0
       ],
-      "pose": "nearHome2"
+      "pose": "nearHome2 (n=3)",
+      "source": "J2 0.06 near the fold: three two-sided holds (gs3, gv, gv2 2026-12-03). Measured total target J2 -0.709, J3 +1.045 N m."
     },
     {
       "q": [
-        -0.0583,
-        -0.0091,
-        -0.0101
+        0.8099,
+        1.3681,
+        0.9752
       ],
       "bias_nm": [
         0.0,
-        -1.5,
-        -0.16,
+        0.381,
+        0.0,
         0.0,
         0.0,
         0.0
       ],
-      "pose": "folded Home hold (approached from above; mean of 4 runs, friction <0.1 N m); measured -1.55, clamped to the \u00b11.5 N m bound"
-    },
-    {
-      "q": [
-        0.8107,
-        1.381,
-        1.1368
-      ],
-      "bias_nm": [
-        0.0,
-        0.105,
-        0.2,
-        0,
-        0,
-        0
-      ],
-      "pose": "aboveDock (verification repeat)"
-    },
-    {
-      "q": [
-        0.0,
-        0.8,
-        0.9
-      ],
-      "bias_nm": [
-        0.0,
-        -0.758,
-        0.029,
-        0,
-        0,
-        0
-      ],
-      "pose": "J1+0.0 J20.80 (verification repeat)"
-    },
-    {
-      "q": [
-        0.4,
-        1.3,
-        1.1
-      ],
-      "bias_nm": [
-        0.0,
-        -1.138,
-        -0.036,
-        0,
-        0,
-        0
-      ],
-      "pose": "J1+0.4 J21.30 (verification repeat)"
-    },
-    {
-      "q": [
-        0.8,
-        0.45,
-        0.55
-      ],
-      "bias_nm": [
-        0.0,
-        -0.732,
-        -0.048,
-        0,
-        0,
-        0
-      ],
-      "pose": "dockSide high (verification repeat)"
-    },
-    {
-      "q": [
-        -0.06,
-        0.06,
-        0.07
-      ],
-      "bias_nm": [
-        0.0,
-        -0.88,
-        0.26,
-        0,
-        0,
-        0
-      ],
-      "pose": "nearHome2 (verification repeat)"
+      "pose": "dock hover",
+      "source": "Demo hover above the dock, 2026-12-02 .runtime/analysis/y-corkscrew-2026-12-01/trace_v3.json \"Settle at hover\": one-sided 1.15 s static hold (J2 arrived moving up) plus the aboveDock two-sided friction half-band (-0.10 N m). J2-only; lower quality than two-sided holds. Measured total target J2 -0.300, J3 n/a N m."
     }
   ],
-  "measured_bias_kernel_rad": 0.2,
-  "measured_bias_prior_weight": 0.05,
-  "measured_bias_points_source": "2026-12-03 static torque survey, bare Wingman robot side (no tool): 19 poses at the taught wrist plus 5 verification repeats (J1 -0.6..+0.81, J2 0.06..1.38, J3 0.07..1.14, J4/J5 sweeps, taught 60 mm-above-Dock) each held 3 s after approaching from both sides; plus the folded-Home hold from 4 runs. Values are measured minus model torque (model already includes measured_bias_nm). J2 is about -0.9 N m over most poses but about -0.2 near the docking approach and -1.55 at folded Home, so it is interpolated (Gaussian, 0.2 rad in J1-J3, chosen so the docking approach keeps its locally measured ~0) and fades to zero away from surveyed poses. Leave-one-out error: J2 0.34 N m rms (0.89 uncorrected), J3 0.17 (0.29); predicted J2 at Docked -0.04 vs measured +0.10. Data and fit: .runtime/analysis/probe-2026-12-03/gsurvey-points.json; summary in docs/hardware/gravity-survey-2026-12-03.json. Two survey holds at the dock location with a non-taught wrist roll were excluded (the interpolation uses J1-J3 only)."
+  "measured_bias_kernel_rad": 0.075,
+  "measured_bias_prior_weight": 0.01,
+  "measured_bias_points_source": "2026-12-03 refit (docs/hardware/gravity-refit-2026-12-03.json): local J2/J3 deviations from measured_bias_nm where repeated or independent data show them: the docking approach (aboveDock two-sided x3 and the 2026-12-02 dock hover; J2 about -0.1 to -0.3 instead of -0.70, J2-only) and near the fold (nearHome, nearHome2, two-sided). Values are solved so the Gaussian interpolation (kernel 0.075 rad in J1-J3, prior 0.01) reproduces each measured target at its pose. There is no folded-Home point: the one-sided Park readings there obey tau = ff + kp (q_des - q), so they measure the applied bias plus the servo push into the stop (no-bias gs1-gs3 -1.42, old-bias gv/gv2 -1.81 N m), not gravity; they are kept in the refit document as contact-rest evidence only. The total at folded Home (J2 -0.949) is interpolated from nearHome2 and the constant. Leave-one-pose-out cross-validation over 35 static holds: J2 0.177 / J3 0.148 N m rms, vs 0.364 / 0.191 for the previous 25-point profile; kernel/prior are within 0.002 of the best LOPO score for this point set. Pure LOPO would keep only the dock points (J2 0.156): the two near-fold poses do not predict each other (LOPO near-fold J2 0.27; leave-one-repeat-out 0.05), and they are kept because they are measured two-sided holds on the Home lift-off path. A point's influence falls to half at about 0.23 rad and below 5% beyond 0.3 rad (J1-J3 distance), so elsewhere measured_bias_nm applies. Per-point sources are in each entry. Not surveyed with a tool carried."
 }

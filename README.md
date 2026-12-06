@@ -31,14 +31,17 @@ offline only: physics.py + scripts/calculate_physics.py (.runtime/physics-venv)
 | Location | Responsibility |
 | --- | --- |
 | `web/src/main.jsx` | Shared document, history, playback, connection state and layout |
-| `web/src/panels/` | Pose library, sequence editor, scene, tool, hardware and controller-jog panels |
+| `web/src/panels/` | Pose library, sequence editor, live tape (`LivePanel.jsx`), scene, tool, hardware and controller-jog panels |
+| `web/src/live.js` | Live tape document, queue builders, session tracking, key map |
+| `web/src/liveController.js` | USB controller polling and jog input inside live sessions (owned by `main.jsx`) |
 | `web/src/Scene.jsx`, `poseInteraction.js` | 3D view and direct pose editing; renders only on change |
 | `web/src/document.js`, `sequence.js`, `history.js`, `toolScene.js` | Project validation, preview sampling, undo/redo, tool state |
 | `rebot_planner/model.py` | Profile, kinematics, seed-local IK, CAD collision queries |
 | `planning.py`, `motion.py`, `cartesian_motion.py` | Routes (direct, RRT detours, straight Cartesian), timing and evaluation |
 | `hardware.py`, `command_limits.py` | Explicit CAN connection, motor mapping, command bounds, supervised execution, friction feedforward |
 | `gravity.py`, `tool_loads.py` | Gravity profile (incl. measured bias), tool loads, dock transfers |
-| `collision_monitor.py`, `planning_worker.py`, `jog_stream.py`, `jog.py` | Isolated geometry processes so native work never blocks motor commands |
+| `collision_monitor.py`, `planning_worker.py`, `jog_stream.py`, `jog.py` | Isolated geometry processes so native work never blocks motor commands; live goto/nudge/back-off planning and the live queue |
+| `force_guard.py` | Live-session force guard and recorded-pass baselines (pure numpy, CAN-thread safe) |
 | `control_timing.py` | macOS session QoS, Mach deadline waits, timing/GC evidence; no CAN I/O |
 | `trace.py`, `joint_recording.py` | Run diagnostics, passive encoder recording and recorded-limit setup |
 | `switch_controller.py` | Nintendo Switch 2 Pro Controller reader (separate venv) |
@@ -119,13 +122,19 @@ Traces and fit scripts are in `.runtime/analysis/y-corkscrew-2026-12-01/`,
   angle, faded with commanded velocity like friction (none at rest, in holds or
   teaching), clipped to ±0.4 N·m, and disabled automatically if `model_offset`
   changes. Refit from new slow sweeps after any motor re-zero.
-- **Measured gravity bias** (`config/gravity.wingman.json` `measured_bias_nm`):
-  J3 +0.74 N·m from an eight-pose, two-direction static torque survey, plus
-  `measured_bias_points` (2026-12-03): measured-minus-model J2/J3 torque at 22
-  surveyed poses, Gaussian-interpolated in J1–J3 (0.2 rad) and fading to zero away
-  from them. J2 is about −0.9 N·m over most of the workspace but about 0 at the
-  docking approach, so a constant J2 bias is wrong. Every value is bounded to
-  ±1.5 N·m and needs a source (`docs/hardware/gravity-survey-2026-12-03.json`).
+- **Measured gravity bias** (`config/gravity.wingman.json`, refit 2026-12-04 from
+  existing traces; evidence `docs/hardware/gravity-refit-2026-12-03.json`):
+  constants J2 −0.698 / J3 +0.944 N·m apply everywhere (medians of 18
+  mid-workspace two-sided static holds from the 12-02 and 12-03 surveys, with the
+  drive ripple removed). Four `measured_bias_points` add local J2/J3 deviations at
+  the docking approach (aboveDock, dock hover) and near the fold (nearHome,
+  nearHome2), Gaussian-interpolated in J1–J3 (kernel 0.075 rad, prior 0.01) and
+  fading back to the constants, so unsurveyed poses no longer fall to zero J2
+  bias. Folded Home is a contact rest (the Park readings are servo preload
+  against the stop), so it is not a fitted point. Each value and the per-joint
+  total are bounded to ±1.5 N·m, and every point needs a source. Slowly moving
+  J2 reads about −0.45 N·m everywhere, against the static −0.6 to −1.05; the
+  cause is untested. Not surveyed with a tool carried.
 - **Trace guard.** Trace export is blocked while powered (see above).
 - **Dock transfers.** Playback waits at the checked dock pose for up to 5 s for
   the latch to seat, keeping stiffness, gravity support and every check active;
@@ -168,6 +177,21 @@ taught slot).
   leaves ±1-2.6 mm structure, so calibration is unchanged. The holder registration
   was updated (+1.47 mm height, -0.86° tilt, slot centre +0.16 mm;
   `wingman-holder-registration-2026-12-03.json`). See `docs/hardware/workcell-probe-2026-12-03.json`.
+  The docked seat then moved with the holder: `wingman-dock-reference-2026-12-03.json`
+  is the earlier cycle seat moved by that correction (1.47 mm up, 0.85° tilt), and the
+  assets use the same registration re-expressed in that seat frame
+  (`wingman-holder-registration-2026-12-03-seat.json`; the holder does not move in the
+  base frame). Projects whose dock is the old cycle seat now show the holder at its
+  pre-calibration place relative to that seat. The calibrated cycles are
+  `projects/tool-change-cycle-calibrated-{plain,force}-2026-12-03.json`.
+  The operator then hand-guided a seated and a just-outside pose (21:07): the seat
+  agrees with the calibrated one within 0.7 mm, but the slot runs 7.7° from the
+  model's slot axis (yaw was not re-probed; the 12-01/02 gravity pose pair gives
+  8.5°). The taught seated pose is now the dock datum
+  (`wingman-dock-reference-2026-12-03-taught.json`), the holder is turned about it
+  to match (`wingman-holder-registration-2026-12-03-taught.json`, the asset build
+  source), and the cycles on those poses are
+  `projects/tool-change-cycle-taught-{plain,force}-2026-12-03.json`.
 - **Model reference.** The Nov 28 home fit leaves a 2.23 mm J4/J2 gap and about
   0.74° docked-face tilt; it is not validated encoder accuracy.
 - The holder CAD registration and the v2 adapter are provisional prototypes;
@@ -194,18 +218,79 @@ hardware profile and the execution flag.
    endpoint with free orientation.
 2. Add saved poses to **Sequence**. Drag the numbered grip to reorder steps;
    the insertion marker shows the destination and cards animate into place.
-   Numbers update automatically. A move stores a snapshot of its pose and tool.
-   **Add logic** offers **Delta XYZ**, **Joint movement**, **Timed pause**,
+   Numbers update automatically. Throughout Motion Studio a **pose** is a place
+   (absolute joint angles) and a **move** is relative (X/Y/Z distances from
+   wherever the previous step left the arm); a move is never tied to a pose.
+   A **Go to pose** step stores a snapshot (copy) of its pose and tool; it is not
+   linked to the pose library.
+   **Add logic** offers **Go to pose**, **Move (relative XYZ)**, **Force move**, **Timed pause**,
    **Repeat block**, and **Gripper action** only when the gripper is selected.
-   Delta XYZ takes relative X/Y/Z distances in millimeters along robot-base axes,
+   A Move takes relative X/Y/Z distances in millimeters along robot-base axes,
    starting at the preceding step’s endpoint (or the plan’s live/editor start for
    the first step), with tool orientation fixed. Repeats apply the delta again
    from each new endpoint. Enter a nonzero displacement, then plan to check the
    complete straight path; unreachable or colliding paths are rejected without
-   substituting a joint detour. Joint movement starts as a copy of the editor
-   pose; expand **Edit joint target** to enter J1–J6 targets, displayed relative
+   substituting a joint detour. Go to pose starts as a copy of the editor
+   pose; expand **Edit pose** to enter J1–J6 targets, displayed relative
    to measured Home for Wingman. Gripper projects also expose finger travel.
-   These edits change only the sequence. Both movement types save their own
+   **Force move** is a Move (at most 100 mm) with a planned force, for pushing through
+   resistance, for example pulling the Wingman out of its holder or pushing it
+   back in, where the holder drives the latch levers (TripleA: about 30–40 N
+   resistance; robot force must stay ≤ 100 N). Its peak tool speed is capped at
+   20 mm/s, TripleA's default tool-change speed. The stroke waits for the tool:
+   while the TCP lags the commanded stroke by more than 1.5 mm, plan time slows,
+   and at 3 mm it stops, so the command never stretches the arm's servo spring
+   far ahead of a stuck tool (at the dock that spring is only ~1.9 N/mm along the
+   slot, and each newton of lag tilts the tool ~0.15°). A tool that breaks free
+   and runs more than 1 mm ahead pulls the command up to it at up to twice the
+   stroke speed rather than being pulled back.
+   The set force (1–100 N, default 35 N) is an assist: it targets zero at 0.5 mm
+   of lag and the full force at 2 mm, rising over 0.4 s and easing off over
+   0.15 s (full scale). A force move ends only at its end point: plan time stays
+   there, the assist keeps building while the tool is short, and once the tool is
+   within 0.7 mm for 0.3 s the assist fades over 0.5 s. If the tool springs back
+   more than 1 mm while it fades or for 0.2 s after, the tool is not seated (the
+   latch was not actuated) and the run ends in a powered hold. So does a stroke
+   held back for 4 s without 0.5 mm of progress, or one still short of its end
+   after 4 s.
+   **Press to seat** (for pushing a tool into its holder) ends the stroke on
+   force and contact instead of the taught end point. **Auto** (the default)
+   turns it on when the force move ends where the tool is next returned to its
+   holder (each joint within 0.02 rad of the return transfer, with no other
+   force move or transfer between); **On** and **Off** override that. The plan
+   segment shows `press: "auto"` when it was turned on automatically. At the end the full set
+   force is applied along the stroke whatever the lag, plus 10 N downward (each
+   ramped in over 0.4 s), for at least 0.7 s. The tool is seated once it has
+   stopped (less than 0.1 mm deeper in 0.3 s) at least as deep as the latched
+   tool measured when this run picked it up at the same dock, less 0.3 mm
+   (without a pickup in the run: within 0.7 mm of the end). The press then fades
+   over 0.5 s, and spring-back of more than 1 mm from the pressed depth means the
+   latch did not release the tool: powered hold. Running 2.5 mm past the end
+   without meeting the holder stop, or staying short of the required depth for
+   4.7 s, also ends in a powered hold, and the message gives both depths.
+   An optional **Press force** sets the force for the final press only (blank:
+   the stroke's Force). During the press, gravity plus press torque may exceed
+   J4's 5 N·m rating up to 8 N·m (RS00 peak 14 N·m; drive `limitTorque` 14),
+   with J1–J3 at 11 and J5–J6 at 5 N·m (operator approval 2026-12-03). Time
+   above any rating is limited to 1.5 s per press: if the tool has not seated by
+   then, the press ends in a powered hold. Traces record `over_rated_s` and the
+   peak press torques per joint. A tool transfer after a force move also requires the TCP within
+   1 mm of the dock along that stroke's axis; otherwise the dock wait ends in a
+   powered hold after 5 s. The first straight-line step after a tool return
+   (the lift away) is gated the same way with no force: if it is held back for 1.5 s, the tool is probably still latched and
+   the arm holds instead of dragging the holder. A joint move after a return
+   is not guarded, and neither is the pull-out after a pickup. The planner converts the force at the TCP into per-joint
+   torques (Jacobian transpose) and rejects a stroke that needs more than the
+   motors' rated torque (11 N·m on the RS06 J1–J3, 5 N·m on the RS00 J4–J6;
+   reseller summary of the RobStride spec). About 35 N along the holder slot
+   needs roughly 4.3 N·m on J4, so J4 caps that stroke near 40 N. The assist is
+   added to sent commands only; holds and stops never carry it, and it is dropped
+   for the rest of the step if gravity plus force exceeds rated motor torque.
+   Traces record it as `force_nm`, and `force_moves.strokes` gives each stroke's
+   result, maximum lag and lead, held and seat time, peak assist and spring-back;
+   `dock_waits` records the axis error. Trajectory time lags wall time while a
+   stroke waits.
+   These edits change only the sequence. All movement types save their own
    tool/load selection and support a step-speed override. A timed pause holds the preceding pose for
    0.05–30 seconds, then continues. Drag moves or pauses inside a repeat block
    and choose 2–20 total runs; drag them back out to remove them from the block.
@@ -218,7 +303,7 @@ hardware profile and the execution flag.
 4. Choose **Motion speed** and **Motion ramps**, then **Plan sequence**. When
    connected, the server reads a fresh robot start pose. Otherwise it uses the
    editor pose. Changing the editor does not move the physical robot.
-   For a joint or Delta XYZ move, check **Step speed** to override only that
+   For a joint, Delta XYZ or Force move, check **Step speed** to override only that
    arm movement. Uncheck it to inherit the global speed; ramps remain global.
 5. Play, pause, or scrub the preview at 1×, 2×, 4×, or 8×. Export the project to retain poses, steps,
    and obstacles; export the trajectory for calculations. Editing or importing
@@ -343,6 +428,158 @@ Useful shortcuts: **⌘Z / Ctrl+Z** undo; **⇧⌘Z / Ctrl+Shift+Z** redo; **C**
 lock; **L** selected joint orientation lock; **E** numeric editor; **1/2/3**
 camera views; **?** shortcut list. **Escape** pauses preview and requests Stop
 if physical control is active. Joint locks clear when loading a pose or preview.
+
+### Live sequencing (Live tab)
+
+The **Live** tab (right panel, beside **Sequence**) builds a sequence on the
+powered arm instead of planning it first. **Sequence** remains the place for
+collision-checked, planned programs, tool changes and force moves.
+
+**No collision checking.** By operator decision (2026-12-03), live moves skip
+scene boxes, self-collision and the RRT planner. Joint limits, lease and
+heartbeat, the drive watchdog, tracking tolerance, temperature, drive-fault
+handling and the timing-overrun powered hold all still apply. Check clearance
+yourself. Live sessions require the Wingman with gravity support, because the
+force guard below is the only contact protection and it needs the gravity model.
+
+**The tape.** `doc.live` stores up to 60 steps. Each step is either a **pose**
+or a **move**:
+- A **pose** is a place: joint angles (Home-relative angles are shown), reached
+  by **Joint** (a smooth septic move) or **Line** (straight tool path with
+  orientation interpolated; it is refused if IK would change arm configuration).
+- A **move** is relative: X/Y/Z distances (up to 1000 mm per axis) along
+  robot-base axes with the tool orientation held. It runs as a straight line
+  from wherever the arm is when the step starts, so the same move taught at one
+  place runs the same way anywhere else. It is never converted into a pose.
+
+Every step also has:
+- **Speed** 5–100 %. Speed scales joint velocity, acceleration and jerk
+  linearly within the jog caps (45°/s, 1.5 rad/s², 16 rad/s³; tool 0.1 m/s on
+  lines). The minimum move time is 0.25 s.
+- **Force limit**, 3–100 N at the tool; 15 N by default.
+- **Dwell**, 0–30 s at the step before the next one.
+
+The tape can be edited while the session runs. Clicking a step selects it, and
+**▶ Go** runs it now: a pose goes there, a move runs from where the arm is.
+Back and Retry need a known start: they retrace the last movement when it
+provably ended at the current step; otherwise they go to the nearest pose at or
+before the step's start and run the moves after it. At the end of a move, Back
+runs the same distances reversed. A move with no pose before it cannot be
+retried (there is no known start). Touch up applies to poses only; edit a move's
+distances in its settings.
+
+**Adding steps.** **Record pose** (M) adds the measured pose after the current
+step; in a session it waits for a settled hold (or a still hand in gravity
+mode). **Add from project** lists **Pose library** poses, **Sequence · poses**
+(Go to pose steps) and **Sequence · moves** (Move and Force move steps) and
+inserts the chosen one after the current step; consecutive adds keep their
+order, so Next reaches the first one. Poses stay poses and moves stay moves:
+nothing is resolved into an end pose. A Force move's planned force (or its
+final press, if larger) becomes the live move's force limit; no planned push
+force is applied live. **New move** adds a move from typed X/Y/Z distances.
+**Add whole Sequence** inserts every pose and move in planner order (repeat
+blocks expanded), adds each wait to the preceding step's dwell (max 30 s) and
+skips gripper steps. In a session, the picker's **▶ Go** runs the chosen pose
+or move without adding it (an off-tape step: the current step is unchanged).
+Poses saved for the other robot tool are refused; moves suit any tool. Live
+steps carry no tool snapshot; the session's installed tool and load are used
+for gravity and the force guard. **Copy to Sequence** appends poses as Go to
+pose steps and moves as Move steps.
+
+**Session.** **Start live session** enables the motors at the measured pose
+(confirmation as for any execution). While it runs, the page sends a keepalive
+every 100 ms. If keepalives stop for 0.35 s (tab hidden, network or browser
+stall), motion takes its bounded stop. **Halt** or **Esc** holds the commanded
+pose at once and keeps the session live. The floating **Pause & hold** stays the
+hard stop into a fixed powered hold. **Release** still needs the arm supported.
+
+| Key | Action |
+| --- | --- |
+| Space / Shift+Space | Next step / run to the end of the tape |
+| Backspace | Back: retrace the last movement exactly if it started at a known step; at the end of a move, run it reversed; otherwise reach the previous step through its nearest pose |
+| R | Retry the current step (retrace, or reach its start through the nearest pose, then run it) |
+| M / U | Record the measured pose as a new pose step after the current one / touch up the current pose to it |
+| G | Gravity mode (hand-guiding) on/off inside the session, no torque cycling |
+| ← → ↓ ↑ PgDn PgUp | Nudge −X +X −Y +Y −Z +Z by 0.1, 1 or 5 mm along robot-base axes, orientation held |
+
+Live keys work only on the Live tab, with no text field focused. Space on a
+focused button activates that button. After a force trip, a held arrow key does
+not resume nudging until it is released and pressed again.
+
+**Gravity mode** (hand-guiding) switches the running session to the teaching
+gains with gravity support. With no session, the **Gravity mode** button starts
+one (motors on, holding the measured pose) and then switches to gravity mode;
+the G key and the controller only toggle it inside a session. Turning it off, halting, losing keepalives or reaching the profile's
+teaching time holds the measured pose with the commissioned gains, without
+cycling torque. Hand motion cannot be retraced, so jog history is cleared.
+
+**Controller.** **Connect controller** in the Live tab reads the same USB
+controller and mapping as the Controller jog dialog (the dialog takes it over
+when opened). In a session the sticks and D-pad jog continuously (no collision
+checking; the force guard runs with the model baseline and the 15 N default).
+While connected, every 40 ms poll sends one jog input, the direction or an
+empty keepalive, so the 0.35 s input deadman stops the arm if polling stalls;
+a reply slower than 250 ms, a hidden or unfocused page, or a focused text
+field counts as neutral. The stick is ignored while a live run, back-off or
+gravity mode is active, and outside the Live tab. After a force trip every
+input must return to neutral; only a fresh deflection acknowledges the trip.
+Default buttons: A or Capture records a pose (after the arm settles), B or Home
+halts, − rewinds and + redoes the last movement, L1/R1/ZL/ZR and the right
+stick jog joints, the left-stick press toggles gravity mode and the
+right-stick press goes to the next step. GL/GR change the jog speed. Mappings
+edited in the Controller jog dialog apply after reconnecting.
+
+**Force guard.** While a goto, move, nudge, controller jog, retrace or back-off runs, each control
+tick computes the external torque: reported torque minus unslewed model gravity
+(including the measured bias), moving friction and drive ripple. The isolated
+gravity worker supplies a damped Jacobian map (0.04 m damping, which caps
+amplification near folded Home and singular poses) that turns this into a tool
+force. The guard trips after three consecutive filtered ticks over any of:
+- the step's tool force;
+- a per-joint floor (model J1–J6: 1.5, 3.0, 2.5, 1.2, 0.8, 0.8 N·m);
+- the rated torque, 11 N·m on J1–J3 and 5 N·m on J4–J6.
+
+Thresholds double for 0.3 s at the start of a goto or move and after a joint reverses.
+Nudges get no start grace. Between moves, in holds and while guiding, only the
+rated ceiling applies. A rated exceedance at rest latches one hold at the
+commanded pose; it does not yield step by step.
+
+**Recorded passes.** The first clean pass of a forward goto or move step records its
+residual profile against path progress (64 bins). The browser stores it on the
+step, and later passes compare against it with tighter floors. A recorded
+baseline is used only when all of these match exactly:
+- start and end poses, mode and speed (so a move's recording applies only when
+  it runs from the same start again);
+- tool identity;
+- gravity profile hash;
+- hardware identity (signs, zero, gains, ripple, friction).
+
+The model guard at max(force, 15 N) still runs as a ceiling, so a recording can
+only tighten the guard. Otherwise the step falls back to the model baseline and
+the panel says why.
+
+**On a trip** the arm first holds the **measured** pose. This unloads the servo
+spring that was pressing the contact; a reading inside the limit noise band past
+a recorded stop holds the stop itself. The arm then backs off along the path it
+just executed, by the tape's back-off distance (1–20 mm, default 5). The
+distance is measured as tool travel, where rotation counts as the travel of a
+point 50 mm from the tool. The back-off keeps the servo deflection, never walks
+past the last direction reversal, and runs at most 20 mm/s. The arm then holds
+until you give an explicit command: Retry, Back, a step, a nudge, Guide or
+**Acknowledge**. A trip during the back-off stops motion with no further
+back-off. Timing overruns, drive faults, lost feedback or heartbeat and watchdog
+problems keep their existing fixed powered hold; nothing moves on its own after
+those.
+
+API (all require the live lease): `POST /api/jog/prepare {…, live: true}`,
+`/api/live/run {lease, sequence, items, jog_speed, backoff_mm?}` (items: `goto`
+to a pose `q`, `move` or `nudge` by `delta_m` from the arm's rest pose, or
+`rewind`), `/api/live/halt`,
+`/api/live/guide {on}`, `/api/live/recording {id}`. `status().live` reports the
+mode (hold, moving, dwell, backoff, halted, guide), queue, trip latch, guard
+readout, completions with serials, history depth and recorded ids. The trace
+records `guard_force_n`, `guard_ratio`, `guard_baseline_nm` and `live_progress`.
+Return Home is not offered in live sessions.
 
 ### Jog with a Nintendo Switch 2 Pro Controller
 
@@ -790,10 +1027,11 @@ J1 at kp 150 / kd 8.3 and J4–J6 at kp 100 (kd scaled by √2) since 2026-12-02
 The gravity profile may also carry `measured_bias_nm` (six values within ±1.5 N·m)
 with a required `measured_bias_source`. It is added to model gravity everywhere
 support is computed, including holds and teaching, and is still subject to
-`max_effort_nm` and the slew limit. The installed value (J3 +0.74 N·m; J2 0)
-comes from a 2026-12-02 two-direction static torque survey with the bare adapter
-carried; measured-minus-model torque was pose-independent across eight poses at J1 = −0.6 rad. J2 showed −0.80 N·m there but over-corrected at the docking side, so its offset depends on J1 and is left at zero. It
-has not been surveyed with a picked-up tool; repeat the survey for that load.
+`max_effort_nm` and the slew limit. The installed values (J2 −0.698, J3 +0.944
+N·m) and the four local `measured_bias_points` come from the 2026-12-04 refit of
+the 12-02 and 12-03 two-direction static surveys with the bare adapter carried
+(see Control and tuning state). It has not been surveyed with a picked-up tool;
+repeat the survey for that load.
 After release, the retained measurement is labeled **Previous run**; it is not
 an accuracy result for a newly edited or failed plan. Relative Delta XYZ moves
 start at the previous planned endpoint. A saved joint pose, including Home,

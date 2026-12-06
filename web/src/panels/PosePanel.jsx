@@ -105,7 +105,7 @@ export default function PosePanel({
                   aria-expanded={expanded} aria-controls={`pose-editor-${p.id}`} onClick={() => openPosition(p)}><PoseIcon kind="edit" /></button>
                 <button className="pose-action" disabled={locked || sequenceSize(doc.steps) >= MAX_SEQUENCE_STEPS}
                   aria-label={isHome ? 'Add default Home to sequence' : `Add ${p.name} to sequence`}
-                  title={`Add ${p.name} to sequence`} onClick={() => addMove(isHome ? { ...p, name: 'Home' } : p)}><PoseIcon kind="plus" /></button>
+                  title={`Add a Go to pose step for ${p.name} to the sequence`} onClick={() => addMove(isHome ? { ...p, name: 'Home' } : p)}><PoseIcon kind="plus" /></button>
               </div>
             </div>
             <div className="pose-card-footer">

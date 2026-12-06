@@ -181,7 +181,11 @@ class ToolTeachingTests(unittest.TestCase):
                 send(pos, vel, kp, kd, tau)
                 if motor.index == 0:
                     commands.append((clock.now, pos, vel, kp, kd))
-                    if 101.1 <= clock.now and (scenario not in ('delayed', 'frozen') or clock.now < 103.):
+                    if scenario.startswith('axis'):
+                        # Within the 15 mrad joint tolerance, but short along the slot.
+                        if 101.1 <= clock.now:
+                            motor.pos = min(pos, dock_motor - (.008 if scenario == 'axis_short' else .003))
+                    elif 101.1 <= clock.now and (scenario not in ('delayed', 'frozen') or clock.now < 103.):
                         motor.pos = min(pos, dock_motor - .03)
             motor.send_mit = resisted
             snapshot = motor.get_state_snapshot
@@ -224,7 +228,10 @@ class ToolTeachingTests(unittest.TestCase):
                 {'start': 0., 'end': .5, 'q0': start, 'q1': DOCK},
                 {'start': .5, 'end': 1.5, 'q0': DOCK, 'q1': DOCK},
                 {'start': 1.5, 'end': 2., 'q0': DOCK, 'q1': end}],
-            'tool_changes': [{'start': .5, 'end': 1.5, 'q': DOCK, 'tool_scene': loaded}]})
+            'tool_changes': [{'start': .5, 'end': 1.5, 'q': DOCK, 'tool_scene': loaded,
+                              # 0.2 m of slot travel per rad of J1 (model coordinates).
+                              **({'axis': [1., 0., 0.], 'axis_tolerance_m': .001,
+                                  'axis_unit': [.2, 0., 0., 0., 0., 0.]} if scenario.startswith('axis') else {})}]})
         with patch('rebot_planner.hardware.CollisionMonitor', Monitor), \
              patch('rebot_planner.hardware.time', clock), \
              patch('rebot_planner.hardware.wait_control_deadline', wait):
@@ -267,6 +274,22 @@ class ToolTeachingTests(unittest.TestCase):
                 self.assertEqual(hw.trace.metadata['dock_waits'][0]['status'], 'timed_out')
                 self.assertEqual(hw.status()['tool_context']['tool_scene']['attachment'], 'docked')
                 self.assertLessEqual(max(c[1] for c in commands), hw.to_motor(DOCK)[0] + 1e-10)
+
+    def test_transfer_after_a_force_move_requires_the_tool_at_the_dock_along_the_slot(self):
+        hw, selected, commands, holds = self.run_dock_contact('axis_short')
+        self.assertFalse(selected, 'A tool 1.6 mm short along the slot is not docked')
+        self.assertEqual(len(holds), 1)
+        self.assertIn('1.6 mm from the dock along the slot', holds[0]['reason'])
+        self.assertTrue(all(holds[0]['enabled']))
+        self.assertFalse(holds[0]['disabled'])
+        event = hw.trace.metadata['dock_waits'][0]
+        self.assertEqual(event['status'], 'timed_out')
+        self.assertAlmostEqual(abs(event['axis_error_m']), .0016, places=6)
+        self.assertEqual(hw.status()['tool_context']['tool_scene']['attachment'], 'docked')
+        hw, selected, commands, holds = self.run_dock_contact('axis_ok')
+        self.assertFalse(holds)
+        self.assertEqual(len(selected), 1)
+        self.assertAlmostEqual(abs(hw.trace.metadata['dock_waits'][0]['axis_error_m']), .0006, places=6)
 
     def test_dock_wait_keeps_stop_tracking_feedback_temperature_and_collision_checks(self):
         for scenario, reason in [('stop', 'Stopped by operator'), ('tracking', 'Tracking error'),
@@ -323,7 +346,8 @@ class ToolTeachingTests(unittest.TestCase):
         # robot-side and tool-side mating meshes may contact the holder.
         blocked = list(DOCK); blocked[2] -= .15
         result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': selected, 'q': blocked, 'obstacles': []})
-        self.assertIn('link4 / tool_holder', result['collision'])
+        # Which holder-assembly part is reported first depends on the holder registration.
+        self.assertRegex(result['collision'], r'link4 / (tool_holder|wingman_tool_side)')
         self.assertEqual(selected, before)
         self.assertIsNone(hw.tool_scene)
         result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': estimated_scene('adapter'), 'q': DOCK})

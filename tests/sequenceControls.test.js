@@ -12,11 +12,23 @@ test('sequence movement options expose millimeter deltas and Home-relative joint
     const q=homePose('wingman');
     const doc={...defaultDocument(),tool:'wingman',q,steps:[
       {id:'joints',kind:'move',name:'Joint movement',q,tool_context:{tool:'wingman',tool_scene:null}},
-      {id:'delta',kind:'delta_xyz',name:'Lift',delta_xyz:[.01,-.02,.03],speed:12,tool_context:{tool:'wingman',tool_scene:null}}]};
+      {id:'delta',kind:'delta_xyz',name:'Lift',delta_xyz:[.01,-.02,.03],speed:12,tool_context:{tool:'wingman',tool_scene:null}},
+      {id:'pull',kind:'force_xyz',name:'Pull out',delta_xyz:[0,.05,0],force_n:35,tool_context:{tool:'wingman',tool_scene:null}}]};
     const html=renderToStaticMarkup(React.createElement(SequencePanel,{doc,q,online:true,ready:true,hardware:{phase:'disconnected'}}));
-    assert.match(html,/<option value="delta_xyz">Delta XYZ<\/option>/);
-    assert.match(html,/<option value="move">Joint movement<\/option>/);
-    assert.match(html,/Edit joint target · from Home/);
+    assert.match(html,/<option value="delta_xyz">Move \(relative XYZ\)<\/option>/);
+    assert.match(html,/<option value="move">Go to pose<\/option>/);
+    assert.match(html,/GO TO POSE/);
+    assert.match(html,/MOVE · RELATIVE XYZ/);
+    assert.match(html,/<option value="force_xyz">Force move<\/option>/);
+    assert.match(html,/FORCE MOVE/);
+    assert.match(html,/aria-label="Step 3 force newtons"[^>]*value="35"/);
+    assert.match(html,/<select aria-label="Step 3 press to seat"/);
+    assert.match(html,/aria-label="Step 3 press force newtons"[^>]*placeholder="35"[^>]*value=""/);
+    assert.match(html,/<option value="auto" selected="">Auto \(when returning the tool\)<\/option>/);
+    assert.doesNotMatch(html,/Step 2 press to seat/);
+    assert.match(html,/aria-label="Step 3 delta Y millimeters"[^>]*max="100"[^>]*value="50"/);
+    assert.match(html,/aria-label="Tool for step 3"/);
+    assert.match(html,/Edit pose · from Home/);
     for(let i=1;i<=6;i++) assert.match(html,new RegExp(`aria-label="Step 1 joint ${i} degrees"[^>]*value="0"`));
     assert.doesNotMatch(html,/Step 1 finger millimeters|Gripper action/);
     for(const [axis,value] of [['X',10],['Y',-20],['Z',30]])
