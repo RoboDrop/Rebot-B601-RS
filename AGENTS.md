@@ -62,7 +62,7 @@ background services without a new explicit request.
   not widen guard thresholds, grace or the back-off without new measured traces
   and operator direction. Keep guard work in the CAN thread to small numpy;
   finalize recordings off it.
-- Command rate: 50/100/200 Hz per server session; Live sessions are refused
+- Command rate: 50/100/200/400 Hz per server session; Live sessions are refused
   above `LIVE_MAX_CONTROL_HZ` (100) because the force guard counts ticks. Do not
   raise that without re-measuring the guard. `ControlTiming` owns the session's
   GIL switch interval; restore it on every exit path.

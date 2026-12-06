@@ -83,7 +83,8 @@ export default function HardwarePanel({
           <option value="50">50 Hz</option>
           <option value="100">100 Hz · evaluation</option>
           <option value="200">200 Hz · evaluation, not for Live</option>
-          {hardware.control_hz && ![50, 100, 200].includes(hardware.control_hz) &&
+          <option value="400">400 Hz · evaluation, not for Live</option>
+          {hardware.control_hz && ![50, 100, 200, 400].includes(hardware.control_hz) &&
             <option value={hardware.control_hz}>{hardware.control_hz} Hz · loaded profile</option>}
         </select>
       </label>

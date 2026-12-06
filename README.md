@@ -1133,8 +1133,8 @@ server, and launch again. Startup never enables torque. `/api/status` reports
 loaded source/profile hashes, gains, mapping, adapter identity, and command rate;
 compare these with the intended files before physical execution.
 
-**Settings → Command updates** selects 50, 100 or 200 Hz for this server session.
-200 Hz is for evaluation and is refused for Live sessions: the live force guard
+**Settings → Command updates** selects 50, 100, 200 or 400 Hz for this server session.
+200 and 400 Hz are for evaluation and are refused for Live sessions: the live force guard
 smooths and debounces per tick (alpha 0.3, three ticks) and was measured at
 50 Hz, so a faster loop would make it trip about four times sooner. Every other
 part of the powered loop is timed in seconds.

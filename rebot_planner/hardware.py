@@ -244,10 +244,12 @@ def wait_control_deadline(abort, deadline, clock=None, sleep=None):
 # sampling, overrun, gravity slew, holds), except the live force guard, which
 # smooths and debounces per tick (EWMA alpha 0.3, three consecutive ticks) and was
 # measured at 50 Hz. At 200 Hz those would act 4x faster, so live sessions stay at
-# <=100 Hz until the guard is re-measured. 200 Hz is an evaluation rate: one tick
-# is 5 ms, against ~1.6 ms of CAN traffic for seven MIT frames and their replies at
-# 1 Mbit/s. Loop timing is recorded in every trace (control_stages, deadline_lateness).
-CONTROL_RATES_HZ = (50, 100, 200)
+# <=100 Hz until the guard is re-measured. 200 and 400 Hz are evaluation rates.
+# Measured 2026-12-06 on the arm: one tick takes ~2.3-2.5 ms (p99 2.8 ms), ~1.9 ms of
+# it six blocking MIT sends through the USB adapter, so 400 Hz (2.5 ms) skips late
+# ticks rather than bursting. Loop timing is in every trace (control_stages,
+# deadline_lateness, skipped_ticks).
+CONTROL_RATES_HZ = (50, 100, 200, 400)
 LIVE_MAX_CONTROL_HZ = 100
 
 # Live sessions (operator decisions 2026-12-03): force guard and recorded passes.
@@ -982,7 +984,7 @@ class Hardware:
     def set_control_rate(self, hz):
         """Apply to the next worker only; never write motor or profile settings."""
         if type(hz) not in (int, float) or hz not in CONTROL_RATES_HZ:
-            raise ValueError("Command update rate must be 50, 100 or 200 Hz")
+            raise ValueError("Command update rate must be 50, 100, 200 or 400 Hz")
         with self.lock:
             if (self.phase != "ready" or not self.controller or self.recording_active
                     or (self.worker and self.worker.is_alive())):
