@@ -82,16 +82,19 @@ export function validateLiveTape(live, makeId = newId) {
     const kind = s.kind ?? "pose"; // tapes saved before moves existed hold poses only
     const step = { speed: tape.speed, force_n: DEFAULT_FORCE_N, dwell_s: 0, ...s };
     if (!within(step.speed, LIVE_SPEED) || !within(step.force_n, LIVE_FORCE_N) || !within(step.dwell_s, LIVE_DWELL_S)) fail();
+    if (step.stiff !== undefined && typeof step.stiff !== "boolean") fail();
+    const stiff = step.stiff ? { stiff: true } : {};
     const baseline = validBaseline(step.baseline) ? compactBaseline(step.baseline) : null;
     if (kind === "move") {
       if (!deltaOk(s.delta_m)) fail();
       return { id: makeId(), kind, name: step.name, delta_m: [...s.delta_m], speed: step.speed, force_n: step.force_n,
-        dwell_s: step.dwell_s, baseline };
+        dwell_s: step.dwell_s, baseline, ...stiff };
     }
     if (kind !== "pose" || !qOk(s.q)) fail();
     const mode = step.mode ?? "joint";
     if (!["joint", "line"].includes(mode)) fail();
-    return { ...step, kind, mode, id: makeId(), q: [...step.q], baseline };
+    const { stiff: _stiff, ...pose } = step;
+    return { ...pose, kind, mode, id: makeId(), q: [...step.q], baseline, ...stiff };
   });
   return { ...tape, steps };
 }
@@ -116,7 +119,8 @@ export function updateLiveStep(tape, id, update) {
     if (s.id !== id) return s;
     const next = { ...s, ...(typeof update === "function" ? update(s) : update) };
     const target = isMove(s) ? qDiffers(next.delta_m, s.delta_m, 0, 3) : qDiffers(next.q, s.q, 0);
-    return next.mode !== s.mode || next.speed !== s.speed || target ? { ...next, baseline: null } : next;
+    return next.mode !== s.mode || next.speed !== s.speed || Boolean(next.stiff) !== Boolean(s.stiff) || target
+      ? { ...next, baseline: null } : next;
   }) };
 }
 export const removeLiveStep = (tape, id) => ({ ...tape, steps: tape.steps.filter(s => s.id !== id) });
@@ -201,11 +205,12 @@ export function liveSources(doc) {
   const sequence = sequenceEntries(doc?.steps ?? []).flatMap(({ step, number }) => {
     const name = String(step?.name ?? "").trim() || `Sequence ${number}`;
     const common = { key: `step:${step.id}`, step_id: step.id, name, label: `${number} · ${name}` };
+    const stiff = step.stiff === true ? { stiff: true } : {};
     if ((step.kind ?? "move") === "move" && qOk(step.q))
-      return [{ ...common, type: "pose", group: "sequence-pose", q: [...step.q], tool_context: step.tool_context ?? null }];
+      return [{ ...common, type: "pose", group: "sequence-pose", q: [...step.q], tool_context: step.tool_context ?? null, ...stiff }];
     if (STROKE_KINDS.includes(step.kind) && deltaOk(step.delta_xyz))
       return [{ ...common, type: "move", group: "sequence-move", delta_m: [...step.delta_xyz], force_n: strokeForce(step),
-        force_move: step.kind === "force_xyz" }];
+        force_move: step.kind === "force_xyz", ...stiff }];
     return [];
   });
   return [...library, ...sequence];
@@ -220,9 +225,10 @@ export function liveSourceProblem(source, tool) {
 export function liveStepFromSource(source, tape, tool) {
   const problem = liveSourceProblem(source, tool);
   if (problem) throw Error(problem);
-  return source.type === "move"
+  const step = source.type === "move"
     ? newLiveMove(source.delta_m, { name: source.name, speed: tape.speed, force_n: source.force_n })
     : newLiveStep(sourceQ(source.q, tool), { name: source.name, speed: tape.speed });
+  return source.stiff ? { ...step, stiff: true } : step;
 }
 // Sequence entries in the order the planner runs them (repeat blocks expanded).
 function* plannerOrder(steps) {
@@ -270,15 +276,16 @@ export function sourceItem(source, tape, tool, force_n = DEFAULT_FORCE_N) {
   const problem = liveSourceProblem(source, tool);
   if (problem) throw Error(problem);
   const id = `go:${source.key}`.slice(0, ID_MAX);
+  const stiff = source.stiff ? { stiff: true } : {};
   return source.type === "move"
-    ? { kind: "move", id, delta_m: [...source.delta_m], speed: tape.speed, force_n: source.force_n, dwell_s: 0, baseline: null }
-    : { kind: "goto", id, q: sourceQ(source.q, tool), mode: "joint", speed: tape.speed, force_n, dwell_s: 0, baseline: null };
+    ? { kind: "move", id, delta_m: [...source.delta_m], speed: tape.speed, force_n: source.force_n, dwell_s: 0, baseline: null, ...stiff }
+    : { kind: "goto", id, q: sourceQ(source.q, tool), mode: "joint", speed: tape.speed, force_n, dwell_s: 0, baseline: null, ...stiff };
 }
 
 export const gotoItem = step => ({ kind: "goto", id: step.id, q: [...step.q], mode: step.mode, speed: step.speed,
-  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null });
+  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null, ...(step.stiff ? { stiff: true } : {}) });
 export const moveItem = step => ({ kind: "move", id: step.id, delta_m: [...step.delta_m], speed: step.speed,
-  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null });
+  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null, ...(step.stiff ? { stiff: true } : {}) });
 export const stepItem = step => isMove(step) ? moveItem(step) : gotoItem(step);
 export const NUDGE_AXES = { x: 0, y: 1, z: 2 };
 export function nudgeItem(axis, sign, mm, { speed = .3, force_n = DEFAULT_FORCE_N, id = `nudge-${newId().slice(0, 8)}` } = {}) {

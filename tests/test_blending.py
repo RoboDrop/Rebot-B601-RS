@@ -7,7 +7,7 @@ import numpy as np
 from rebot_planner.model import HOME
 from rebot_planner.motion import (PEAKS, blend_junction_velocity, blended_septic, derivatives, motion_limits,
                                   septic)
-from rebot_planner.planning import plan_sequence, sample_plan, sample_plan_derivatives, soft_wrist_weight
+from rebot_planner.planning import plan_sequence, sample_plan, sample_plan_derivatives, soft_wrist_weight, stiff_weight
 
 
 class Clear:
@@ -195,6 +195,31 @@ class SoftWristPlanTests(unittest.TestCase):
         for segment in (wait, grip):
             for t in np.linspace(segment['start'], segment['end'], 9):
                 self.assertEqual(soft_wrist_weight(plan, t), 0.)
+
+
+class StiffPlanTests(unittest.TestCase):
+    def test_weight_is_full_through_each_stiff_step_and_ramps_outside_it(self):
+        plan = {'stiff': {'intervals': [[0., 1.], [2., 3.], [3.4, 4.]], 'ramp_s': .3}}
+        for t, expected in ((0., 0.), (.15, .5), (.3, 1.), (1., 1.), (1.15, .5), (1.3, 0.), (1.5, 0.),
+                            (1.85, .5), (2., 1.), (3., 1.), (3.2, 1 / 3), (3.25, .5), (3.4, 1.), (4.3, 0.), (9., 0.)):
+            self.assertAlmostEqual(stiff_weight(plan, t), expected, msg=t)
+        self.assertEqual(stiff_weight({}, 2.), 0.)
+
+    def test_only_steps_marked_stiff_are_stiff_and_never_soft(self):
+        b, c, d = pose(j1=.3), pose(j1=.6), pose(j1=.7)
+        steps = [{'q': b}, {'q': c, 'stiff': True}, {'kind': 'wait', 'seconds': 1.}, {'q': d}]
+        self.assertNotIn('stiff', plan_sequence({'start': HOME, 'steps': [{'q': b}]}, Clear()))
+        for bad, message in (([{'q': b, 'stiff': 1}], 'true or false'),
+                             ([{'kind': 'wait', 'seconds': .5, 'stiff': True}], 'Go-to-pose, Move and Force')):
+            with self.assertRaisesRegex(ValueError, message):
+                plan_sequence({'start': HOME, 'steps': bad}, Clear())
+        plan = plan_sequence({'start': HOME, 'steps': steps, 'soft_wrist': True}, Clear())
+        moves = [g for g in plan['segments'] if g['method'] == 'Direct']
+        self.assertEqual(plan['stiff']['intervals'], [[moves[1]['start'], moves[1]['end']]])
+        self.assertEqual(plan['soft_wrist']['intervals'],
+                         [[moves[0]['start'], moves[0]['end']], [moves[2]['start'], moves[2]['end']]])
+        wait = plan['segments'][2]
+        self.assertEqual(stiff_weight(plan, (wait['start'] + wait['end']) / 2), 0.)
 
 
 if __name__ == '__main__':

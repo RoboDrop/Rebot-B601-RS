@@ -51,7 +51,10 @@ def live_items(items, tool):
             force_n = None  # A rewind defaults to the retraced move's own force (_live_advance).
         else:
             force_n = _number(raw.get('force_n', LIVE_DEFAULT_FORCE_N), 3, 100, f'Item {index} force')
-        item = {'kind': kind, 'id': identifier, 'force_n': force_n,
+        stiff = raw.get('stiff', False)
+        if not isinstance(stiff, bool) or (stiff and kind not in ('goto', 'move')):
+            raise ValueError(f'Live item {index} stiff must be true or false, and only on a pose or move')
+        item = {'kind': kind, 'id': identifier, 'force_n': force_n, 'stiff': stiff,
                 'dwell_s': _number(raw.get('dwell_s', 0), 0, 30, f'Item {index} dwell')}
         if kind == 'goto':
             q = raw.get('q')
@@ -460,7 +463,8 @@ class JogStream:
         replay['reported'] = True
         self.completed.append({'move_id': meta['move_id'], 'item_id': meta['item_id'], 'kind': meta['kind'],
                                'clean': clean, 'key': {'q0': meta['q0'], 'q1': meta['q1'], 'mode': meta['mode'],
-                                                       'speed': meta['speed'], 'direction': meta['direction']}})
+                                                       'speed': meta['speed'], 'direction': meta['direction'],
+                                                       'stiff': meta.get('stiff', False)}})
         if clean and meta['kind'] in ('goto', 'move', 'nudge') and meta['item_id']:
             if meta['item_id'] in self.completed_ids:
                 self.completed_ids.remove(meta['item_id'])
@@ -494,9 +498,9 @@ class JogStream:
             self.trip.update(backoff_done=True, backoff_result='failed: ' + reason)
         self.live_mode = 'hold'
 
-    def _meta(self, kind, item_id, *, q0, q1, mode, speed, force_n, baseline=None, direction=1):
+    def _meta(self, kind, item_id, *, q0, q1, mode, speed, force_n, baseline=None, direction=1, stiff=False):
         return {'item_id': item_id, 'kind': kind, 'move_id': next(self._move_ids), 'direction': direction,
-                'force_n': force_n, 'baseline': baseline, 'started_at': None,
+                'force_n': force_n, 'baseline': baseline, 'started_at': None, 'stiff': stiff,
                 'q0': [float(v) for v in q0], 'q1': [float(v) for v in q1], 'mode': mode, 'speed': speed}
 
     def _live_advance(self, now):
@@ -530,7 +534,8 @@ class JogStream:
             self.history_meta = self._meta(
                 'rewind', item['id'] or source.get('item_id'), q0=source.get('q0', move['start']),
                 q1=source.get('q1', move['end']), mode=source.get('mode', 'jog'),
-                speed=source.get('speed', move['speed']), force_n=force_n, direction=-1)
+                speed=source.get('speed', move['speed']), force_n=force_n, direction=-1,
+                stiff=source.get('stiff', False))
             live['phase'] = 'moving'
             return None
         spec = ({'kind': 'goto', 'q': item['q'], 'mode': item['mode'], 'speed': item['speed']}
@@ -546,7 +551,8 @@ class JogStream:
                               speed=BACKOFF_SPEED, force_n=item['force_n'])
         else:
             meta = self._meta(item['kind'], item['id'], q0=move['start'], q1=move['end'], mode=item['mode'],
-                              speed=item['speed'], force_n=item['force_n'], baseline=item['baseline'])
+                              speed=item['speed'], force_n=item['force_n'], baseline=item['baseline'],
+                              stiff=item.get('stiff', False))
             meta['baseline_note'] = item.get('baseline_note')
         meta['started_at'] = began
         self.replay = {'move': move, 'rate': 1., 'began': began, 'ends': began + move['duration'],

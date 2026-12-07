@@ -70,7 +70,11 @@ background services without a new explicit request.
   refused above `LIVE_MAX_CONTROL_HZ` (200). Keep guard filter/debounce changes
   tied to new measured live traces.
 - Soft free-space wrist (`soft_wrist`, profile `free_space_wrist`) is opt-in and
-  measured worse for tracking; never let it apply outside Go-to-pose runs. `ControlTiming` owns the session's
+  measured worse for tracking; never let it apply outside Go-to-pose runs.
+  Stiff steps (per-step `stiff`, profile `stiff_gains`, operator request
+  2026-12-06) apply only to steps the operator marks, never to holds, waits,
+  teaching or Guide; `stiff_gains` stays between the commissioned gains and
+  twice them, inside each drive's MIT range. `ControlTiming` owns the session's
   GIL switch interval; restore it on every exit path.
 - Sequence blending (`blend`, off by default) never retimes: it only adds end
   velocities to Go-to-pose edges inside the bounds proven in `motion.py`, and

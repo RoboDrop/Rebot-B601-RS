@@ -99,10 +99,12 @@ class LiveSessionTests(unittest.TestCase):
     def setUpClass(cls):
         Model.get()
 
-    def make(self, wingman=True, teaching_seconds=120):
+    def make(self, wingman=True, teaching_seconds=120, stiff_gains=None):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         config = json.loads((ROOT / 'config/hardware.example.json').read_text())
         config.update(calibration_verified=True, profile_verified=True, tool='wingman' if wingman else 'gripper')
+        if stiff_gains:
+            config['stiff_gains'] = stiff_gains
         path = folder / 'hardware.json'
         path.write_text(json.dumps(config))
         data = profile(config)
@@ -785,6 +787,33 @@ class LiveSessionTests(unittest.TestCase):
         state = self.pump(hw, lease, lambda s: 'm' in s['live']['recorded_ids'])
         baseline = app.post('/api/live/recording', {'lease': lease, 'id': 'm'})
         self.assertEqual(baseline['key']['mode'], 'line')
+        self.release(hw)
+
+    def test_a_stiff_step_raises_the_gains_only_while_it_runs(self):
+        stiff = {'kp': [100, 300, 300, 100, 100, 100], 'kd': [6, 20, 20, 5, 5, 5], 'source': 'test'}
+        hw, app = self.make()
+        lease = self.start(hw, app)
+        with self.assertRaisesRegex(ValueError, 'stiff_gains'):
+            self.live_run(app, lease, [self.goto('a', [.15], stiff=True)])
+        self.release(hw)
+        hw, app = self.make(stiff_gains=stiff)
+        lease = self.start(hw, app)
+        self.live_run(app, lease, [self.goto('a', [.15], stiff=True)])
+        self.pump(hw, lease, lambda s: self.idle(s, 1))
+        self.pump(hw, lease, lambda s: False if hw.trace.snapshot()['samples'][-1]['stiff_weight'] else True)
+        self.live_run(app, lease, [self.goto('b', [.05])])
+        state = self.pump(hw, lease, lambda s: self.idle(s, 1))
+        self.assertIsNone(state['live']['trip'])
+        rows = hw.trace.snapshot()['samples']
+        full = [r for r in rows if r['stiff_weight'] == 1.]
+        self.assertTrue(full)
+        for r in full:
+            np.testing.assert_allclose([c[2] for c in r['motor_commands'][:6]], stiff['kp'])
+            np.testing.assert_allclose([c[3] for c in r['motor_commands'][:6]], stiff['kd'])
+        weights = [r['stiff_weight'] for r in rows]
+        self.assertEqual(weights[-1], 0.)  # step b and the hold after it run at commissioned gains
+        self.assertTrue(any(0. < w < 1. for w in weights))  # blended in and out, never switched
+        self.assertEqual([c[2] for c in rows[-1]['motor_commands'][:6]], hw.config['kp'][:6])
         self.release(hw)
 
     def test_status_and_trace_stay_json_after_a_long_straight_line_goto(self):

@@ -103,6 +103,9 @@ function StepSettings({ step, number, tool, locked, edit, actions, identity, iss
         <NumberInput aria-label={label("dwell seconds")} min={LIVE_DWELL_S.min} max={LIVE_DWELL_S.max} step=".5" disabled={locked}
           value={step.dwell_s} onChange={e => { const n = Number(e.target.value);
             if (e.target.value !== "" && n >= LIVE_DWELL_S.min && n <= LIVE_DWELL_S.max) change({ dwell_s: n }); }} /></label>
+      <label className="live-field" title="Run this step with the hardware profile's stiffer gains (all joints), blended in over 0.3 s. Use it for docking strokes; holds keep the normal gains. Changing it drops the recorded baseline.">Stiff
+        <input type="checkbox" aria-label={label("stiff gains")} checked={step.stiff === true} disabled={locked}
+          onChange={e => change({ stiff: e.target.checked })} /></label>
     </div>
     <p className="live-baseline">{step.baseline && !baselineCurrent(step.baseline, identity)
       ? "Recorded baseline is from another gravity profile, tool or hardware setup; the model baseline is used until a new clean pass is recorded."
@@ -276,7 +279,7 @@ export default function LivePanel({
             onClick={() => actions.selectStep(s.id)}>
             <span className="live-step-index">{String(number).padStart(2, "0")}</span>
             <span className="live-step-text"><span>{s.name || "Untitled"}</span>
-              <small>{isMove(s) ? `MOVE ${deltaText(s.delta_m)}` : `POSE · ${s.mode === "line" ? "LINE" : "JOINT"}`} · {percent(s.speed)}% · {s.force_n} N{s.dwell_s ? ` · ${s.dwell_s} s` : ""}{s.baseline ? (baselineCurrent(s.baseline, identity) ? " · REC" : " · REC (stale)") : ""}{issues[s.id] ? " · NOT RECORDED" : ""}</small></span>
+              <small>{isMove(s) ? `MOVE ${deltaText(s.delta_m)}` : `POSE · ${s.mode === "line" ? "LINE" : "JOINT"}`} · {percent(s.speed)}% · {s.force_n} N{s.dwell_s ? ` · ${s.dwell_s} s` : ""}{s.stiff ? " · STIFF" : ""}{s.baseline ? (baselineCurrent(s.baseline, identity) ? " · REC" : " · REC (stale)") : ""}{issues[s.id] ? " · NOT RECORDED" : ""}</small></span>
           </button>
           {marker && <span className={`live-marker ${marker.toLowerCase()}`}>{marker}</span>}
           <div className="live-step-actions">

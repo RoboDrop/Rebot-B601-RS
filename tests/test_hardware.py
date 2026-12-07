@@ -248,6 +248,56 @@ class HardwareTests(unittest.TestCase):
         hw.stop()
         hw.worker.join(1)
 
+    STIFF = {'kp': [100, 300, 300, 100, 100, 100], 'kd': [6, 20, 20, 5, 5, 5], 'source': 'test'}
+
+    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
+    def test_stiff_steps_raise_every_joint_gain_only_inside_their_intervals(self):
+        self.config['stiff_gains'] = dict(self.STIFF)
+        hw = self.make()
+        hw.connect()
+        plan = {**self.plan(), 'duration': 1.2, 'interpolation': 'septic',
+                'pieces': [{'start': 0., 'end': 1.2, 'q0': list(HOME), 'q1': list(HOME)}],
+                'stiff': {'intervals': [[.4, .7]], 'ramp_s': .3}}
+        hw.execute(plan)
+        deadline = time.monotonic() + 8
+        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
+            hw.heartbeat(hw.lease)
+            time.sleep(.01)
+        self.assertEqual(hw.phase, "holding", hw.error)
+        rows = [r for r in hw.motion_trace()["samples"] if r["phase"] == "motion"]
+        kp, kd = hw.config['kp'], hw.config['kd']
+        middle = [r for r in rows if .42 < r["trajectory_time"] < .68]
+        outside = [r for r in rows if r["trajectory_time"] < .08]
+        self.assertTrue(middle and outside)
+        for r in middle:
+            np.testing.assert_allclose([c[2] for c in r["motor_commands"][:6]], self.STIFF['kp'])
+            np.testing.assert_allclose([c[3] for c in r["motor_commands"][:6]], self.STIFF['kd'])
+            self.assertEqual(r["stiff_weight"], 1.)
+        for r in outside:
+            self.assertEqual([c[2] for c in r["motor_commands"][:6]], kp[:6])
+            self.assertEqual(r["stiff_weight"], 0.)
+        self.assertEqual([c[2] for c in hw.hold_commands], kp[:hw.motor_count])  # holds stay commissioned
+        self.assertEqual([c[3] for c in hw.hold_commands], kd[:hw.motor_count])
+        self.assertEqual(hw.motion_trace()["hardware"]["stiff_gains"]["kp"], self.STIFF['kp'])
+        hw.stop()
+        hw.worker.join(1)
+
+    def test_stiff_gains_can_only_stiffen_within_bounds_and_are_required_by_stiff_plans(self):
+        for bad in ({**self.STIFF, 'kp': [40, 300, 300, 100, 100, 100]},    # softer than commissioned J1
+                    {**self.STIFF, 'kp': [101, 300, 300, 100, 100, 100]},   # more than double J1
+                    {**self.STIFF, 'kd': [6, 20, 20, 5, 5.5, 5]},           # RS00 kd cap
+                    {**self.STIFF, 'kp': [100, 300, 300]},
+                    {'kp': self.STIFF['kp'], 'kd': self.STIFF['kd']}):
+            self.config['stiff_gains'] = bad
+            with self.assertRaises(ValueError):
+                self.make()
+        self.config.pop('stiff_gains')
+        hw = self.make()
+        hw.connect()
+        with self.assertRaisesRegex(ValueError, "no stiff_gains"):
+            hw.execute({**self.plan(), 'stiff': {'intervals': [[0., .05]], 'ramp_s': .3}})
+        self.assertEqual(hw.phase, "ready")
+
     def test_profile_gains_must_fit_each_drive_mit_range(self):
         # motorbridge silently clamps RS00 (J4-J7) kd to 5; a profile above it would not run as written.
         kd = list(self.config['kd'])

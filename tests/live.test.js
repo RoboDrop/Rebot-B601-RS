@@ -698,3 +698,28 @@ test('a whole Sequence imports in planner order: poses as poses, moves as moves,
   assert.deepEqual([strokeForce({ kind: 'force_xyz', force_n: 35 }), strokeForce({ kind: 'force_xyz', force_n: 140 }),
     strokeForce({ kind: 'force_xyz', force_n: 1 }), strokeForce({ kind: 'delta_xyz' })], [35, 100, 3, 15]);
 });
+test('the Stiff flag rides from Sequence steps and tape steps onto live items, and drops a stale baseline', () => {
+  const t = tape(2);
+  const stiffTape = updateLiveStep(t, 's1', { stiff: true });
+  assert.equal(stiffTape.steps[0].stiff, true);
+  assert.equal(gotoItem(stiffTape.steps[0]).stiff, true);
+  assert.equal('stiff' in gotoItem(t.steps[0]), false);  // unstiff items keep their old form
+  const recorded = { ...t, steps: [{ ...t.steps[0], baseline: baseline(t.steps[0]) }, t.steps[1]] };
+  assert.equal(updateLiveStep(recorded, 's1', { stiff: true }).steps[0].baseline, null);
+  assert.equal(validateLiveTape(stiffTape).steps[0].stiff, true);
+  assert.equal('stiff' in validateLiveTape(t).steps[0], false);
+  assert.throws(() => validateLiveTape({ ...t, steps: [{ ...t.steps[0], stiff: 1 }] }));
+  const move = newLiveMove([0, 0, -.01], { id: 'm' });
+  assert.equal(moveItem({ ...move, stiff: true }).stiff, true);
+  const doc = { ...defaultDocument(), steps: [
+    { id: 'a', kind: 'delta_xyz', name: 'Slide in', delta_xyz: [0, .02, 0], stiff: true },
+    { id: 'b', kind: 'move', name: 'Dock', q: q(.1), stiff: true },
+    { id: 'c', kind: 'delta_xyz', name: 'Plain', delta_xyz: [0, .01, 0] }] };
+  const [slide, dock, plain] = liveSources(doc).filter(s => s.group !== 'library');
+  assert.equal(slide.stiff, true);
+  assert.equal(dock.stiff, true);
+  assert.equal(plain.stiff, undefined);
+  assert.equal(liveStepFromSource(slide, defaultLiveTape(), 'wingman').stiff, true);
+  assert.equal(sourceItem(dock, defaultLiveTape(), 'wingman').stiff, true);
+  assert.equal('stiff' in sourceItem(plain, defaultLiveTape(), 'wingman'), false);
+});

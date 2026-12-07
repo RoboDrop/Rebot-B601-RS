@@ -784,6 +784,29 @@ BLEND_CHECK_SAMPLES = 256  # per blended piece: monotonicity and limit verificat
 SOFT_WRIST_RAMP_S = 0.3
 
 
+# Stiff steps (a step's ``stiff`` flag on Go-to-pose, Move and Force steps): every joint
+# blends from the commissioned gains to the profile's stiff_gains over this time before
+# the step starts (never before plan time 0) and back over the same time after it ends,
+# so the whole stroke runs fully stiff. A tool transfer between two stiff steps stays
+# stiff. Holds and all other steps keep the commissioned gains.
+STIFF_RAMP_S = 0.3
+
+
+def stiff_weight(plan, seconds):
+    """0 (commissioned gains) .. 1 (profile stiff_gains) at plan time ``seconds``."""
+    stiff = plan.get("stiff")
+    if not stiff:
+        return 0.
+    intervals, ramp = stiff["intervals"], stiff["ramp_s"]
+    i = bisect_left(intervals, seconds - ramp, key=lambda interval: interval[1])
+    weight = 0.
+    for start, end in intervals[i:i + 2]:  # two intervals closer than 2 ramps can overlap here
+        rise = (seconds - max(0., start - ramp)) / ramp
+        fall = (end + ramp - seconds) / ramp
+        weight = max(weight, min(1., max(0., min(rise, fall))))
+    return float(weight)
+
+
 def soft_wrist_weight(plan, seconds):
     """0 (stiff) .. 1 (fully soft) for J4-J6 at plan time ``seconds``."""
     soft = plan.get("soft_wrist")
@@ -897,6 +920,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     if not isinstance(soft_wrist, bool):
         raise ValueError("Soft wrist must be true or false")
     free_space = []  # (start, end) of Go-to-pose arm edges: the soft-wrist candidates
+    stiff_spans = []  # (start, end) of arm pieces of steps marked stiff
     blend_candidates = {}  # piece index -> (model, limits, step index); see blend_joint_moves
     limits = motion_limits(speed, ramp)
     plan_limits = list(limits)
@@ -993,6 +1017,11 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             raise ValueError("Unknown step type")
         if "speed" in step and kind in ("wait", "gripper"):
             raise ValueError("Step speed applies to arm movements only")
+        stiff = step.get("stiff", False)
+        if not isinstance(stiff, bool):
+            raise ValueError("Step stiffness must be true or false")
+        if stiff and kind not in ("move", "delta_xyz", "force_xyz"):
+            raise ValueError("Stiff gains apply to Go-to-pose, Move and Force steps only")
         if "speed" in step and type(step["speed"]) not in (int, float):
             raise ValueError("Step speed must be numeric")
         step_speed = bounded(step.get("speed", speed), 0.05, MAX_SPEED, "Step speed")
@@ -1124,7 +1153,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                         "Sequence exceeds the five-minute limit; split it into smaller sequences"
                     )
                 piece.update(start=clock, end=clock + duration)
-                if (kind == "move" and "limiting" in piece
+                if stiff and piece["q0"] != piece["q1"]:
+                    stiff_spans.append([piece["start"], piece["end"]])
+                elif (kind == "move" and "limiting" in piece
                         and piece["q0"][6] == piece["q1"][6] and piece["q0"] != piece["q1"]):
                     # Arm-only joint edge of a Go-to-pose step (finger moves keep their stop).
                     if blend:
@@ -1311,6 +1342,23 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         force_moves[candidate["index"]] = move
         if "segment" in candidate:
             candidate["segment"]["press"] = "auto"
+    if stiff_spans:
+        intervals = []
+        for start, end in sorted(stiff_spans):
+            # Join touching stiff pieces, and two stiff steps around a tool transfer
+            # (the latch settles at the dock between them) into one stiff interval.
+            if intervals and (start - intervals[-1][1] <= 1e-9 or any(
+                    change["start"] >= intervals[-1][1] - 1e-9 and change["end"] <= start + 1e-9
+                    and start - intervals[-1][1] <= change["end"] - change["start"] + 1e-9
+                    for change in tool_changes)):
+                intervals[-1][1] = max(intervals[-1][1], end)
+            else:
+                intervals.append([start, end])
+        plan["stiff"] = {
+            "intervals": intervals, "ramp_s": STIFF_RAMP_S,
+            "note": "All joints use the hardware profile's stiff_gains inside these intervals (steps marked "
+                    f"stiff), blended over {STIFF_RAMP_S:g} s before and after; holds and other steps keep "
+                    "the commissioned gains."}
     if soft_wrist:
         intervals = []
         for start, end in free_space:

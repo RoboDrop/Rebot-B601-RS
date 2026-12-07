@@ -262,6 +262,9 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
               min={speedPercent(.05)} max="100" step="0.1" disabled={locked} value={Number(speedPercent(s.speed).toFixed(3))}
               onChange={e => { const speed = Number(e.target.value) * MAX_SPEED / 100;
                 if (Number.isFinite(speed) && speed >= .05 && speed <= MAX_SPEED) change(s.id, x => ({ ...x, speed })); }} /> %</label>}
+            <label title="Run this step with the hardware profile's stiffer gains (all joints), blended in over 0.3 s before it starts and out after it ends. Use it for docking and force strokes; holds and other steps keep the normal gains.">
+              <input type="checkbox" aria-label={`Step ${number} stiff gains`} checked={s.stiff === true} disabled={locked}
+                onChange={e => change(s.id, x => { const { stiff, ...rest } = x; return e.target.checked ? { ...rest, stiff: true } : rest; })} /> Stiff</label>
           </div>
         </>}
         {['wait', 'gripper'].includes(s.kind) && <label className="sequence-value">{s.kind === 'wait' ? 'Pause for' : 'Finger travel'}

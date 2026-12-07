@@ -157,6 +157,7 @@ export function validateDocument(d) {
     return ["move", "wait", "gripper", "delta_xyz", "force_xyz"].includes(s.kind) &&
         (s.speed === undefined || (["move", "delta_xyz", "force_xyz"].includes(s.kind) &&
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
+        (s.stiff === undefined || (typeof s.stiff === "boolean" && ["move", "delta_xyz", "force_xyz"].includes(s.kind))) &&
         (s.kind === "delta_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
           s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) :
           s.kind === "force_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&

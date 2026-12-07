@@ -17,7 +17,7 @@ _VECTOR_FIELDS = ("desired_position", "desired_velocity", "actual_position", "ac
     "guard_baseline_nm")
 _SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time", "command_interval",
     "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s", "process_cpu_s",
-    "guard_force_n", "guard_ratio", "live_progress")
+    "guard_force_n", "guard_ratio", "live_progress", "stiff_weight")
 _STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
            "commands_ready", "sends_done", "cycle_done", "trace_done")
 _PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold", "teaching_transition")
@@ -70,7 +70,7 @@ class MotionTrace:
             # or serialize/hash anything in the continuation's motor loop.
             "plan": {key: plan[key] for key in ("id", "start", "duration", "interpolation", "pieces", "segments",
                                                "speed", "ramp", "limits", "tool", "tool_offset", "obstacles", "tool_scene", "tool_context", "tool_identity", "tool_generation", "tool_changes", "end_tool_context",
-                                               "blending", "soft_wrist") if key in plan},
+                                               "blending", "soft_wrist", "stiff") if key in plan},
         }
 
     def append(self, row, *, timing_origin=None, clock=None):

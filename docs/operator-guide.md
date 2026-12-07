@@ -106,6 +106,9 @@ motion timing and physics. For what currently works and the open issues, see
    editor pose. Changing the editor does not move the physical robot.
    For a joint, Delta XYZ or Force move, check **Step speed** to override only that
    arm movement. Uncheck it to inherit the global speed; ramps remain global.
+   Check **Stiff** on the same kinds of step (docking slides, force strokes, the
+   approach to the dock) to run that step with the profile's stiffer gains; see
+   "Stiff steps" below.
 5. Play, pause, or scrub the preview at 1×, 2×, 4×, or 8×. Export the project to retain poses, steps,
    and obstacles; export the trajectory for calculations. Editing or importing
    a project invalidates its plan and requires replanning.
@@ -259,6 +262,10 @@ Every step also has:
   lines). The minimum move time is 0.25 s.
 - **Force limit**, 3–100 N at the tool; 15 N by default.
 - **Dwell**, 0–30 s at the step before the next one.
+- **Stiff** (poses and moves): run the step with the profile's stiffer gains,
+  blended in over 0.3 s as it starts and out over 0.3 s after it ends; the hold
+  after it is at the normal gains. Changing it drops the step's recorded baseline.
+  A Sequence step marked Stiff stays Stiff when it is added to the tape.
 
 The tape can be edited while the session runs. Clicking a step selects it, and
 **▶ Go** runs it now: a pose goes there, a move runs from where the arm is.
@@ -1010,6 +1017,18 @@ collision-checked again on its new curve at the normal joint resolution; a hit
 fails planning with the blended step named. The arm no longer settles at a
 passed-through pose, so its endpoint report there is a pass-by reading. Plans
 carry `blending.passes_through` and segments `blend_through`.
+
+**Stiff steps** (a per-step checkbox on Go-to-pose, Move and Force steps, off by
+default): every joint blends to the hardware profile's `stiff_gains` over 0.3 s
+before the step starts and back over 0.3 s after it ends, so the whole step runs
+fully stiff. Two stiff steps on either side of a tool pick-up or return stay stiff
+through the transfer. Holds, waits, teaching and Guide keep the commissioned gains.
+`stiff_gains` (kp/kd for J1–J6 plus a source) must be at least the commissioned
+gains, at most twice them and inside each drive's MIT range; a plan or Live step
+marked stiff is refused when the profile has none. Installed 2026-12-06: kp
+250/250/250/200/200/200, kd 10.7/12.9/12.9/5/5/5 (J1–J3 kd scaled by √(kp ratio) to
+keep the damping ratio; RS00 kd stays at its 5.0 cap). Plans carry `stiff.intervals`;
+trace rows carry `stiff_weight` (0 normal … 1 fully stiff).
 
 **Wrist in free space** (saved with the project, off by default): **Soft between
 poses** blends J4–J6 to the hardware profile's `free_space_wrist` gains (kp/kd per

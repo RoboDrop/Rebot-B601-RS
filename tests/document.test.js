@@ -43,6 +43,14 @@ test('soft wrist setting round trips, defaults off and must be boolean',()=>{
  const old={...d};delete old.soft_wrist;assert.equal(validateDocument(old).soft_wrist,false);
  for(const soft_wrist of [1,'soft',null]) assert.throws(()=>validateDocument({...d,soft_wrist}));
 });
+test('Stiff is an optional boolean on Go-to-pose, Move and Force steps only',()=>{
+ const d=defaultDocument();
+ const move={id:'m',kind:'delta_xyz',name:'Slide',delta_xyz:[0,.02,0]};
+ assert.equal(validateDocument({...d,steps:[{...move,stiff:true}]}).steps[0].stiff,true);
+ assert.equal(validateDocument({...d,steps:[move]}).steps[0].stiff,undefined);
+ for(const bad of [{...move,stiff:1},{id:'w',kind:'wait',name:'Wait',seconds:1,stiff:true}])
+  assert.throws(()=>validateDocument({...d,steps:[bad]}));
+});
 test('blend setting round trips, defaults off for old projects and must be boolean',()=>{
  const d=defaultDocument();
  assert.equal(d.blend,false);

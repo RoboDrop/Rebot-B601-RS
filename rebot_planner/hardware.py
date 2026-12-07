@@ -30,8 +30,8 @@ from .control_timing import ControlTiming
 from .command_limits import motor_position_window
 from .model import LOWER, ROOT, UPPER, PROFILE, bounded, vector, validate_limits, tool_name, TOOLS
 from .motion import MAX_VELOCITY
-from .planning import (ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state,
-                       soft_wrist_weight)
+from .planning import (STIFF_RAMP_S, ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state,
+                       soft_wrist_weight, stiff_weight)
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
@@ -215,6 +215,34 @@ def free_space_wrist_gains(config):
         raise ValueError('free_space_wrist kp/kd must be positive and no stiffer than the J4-J6 profile gains')
     if not isinstance(spec['source'], str) or not spec['source'].strip():
         raise ValueError('free_space_wrist needs a source')
+    return kp, kd
+
+
+STIFF_GAIN_MAX_RATIO = 2.  # stiff_gains may at most double a commissioned gain
+
+
+def stiff_gains(config):
+    """The profile's optional stiffer J1-J6 gains for steps marked stiff, or None.
+
+    ``stiff_gains``: {"kp": [6], "kd": [6], "source": str}. Each value must be at
+    least the commissioned gain of that joint (the option can only stiffen), at most
+    STIFF_GAIN_MAX_RATIO times it, and inside the drive's MIT range.
+    """
+    spec = (config or {}).get('stiff_gains')
+    if spec is None:
+        return None
+    if not isinstance(spec, dict) or set(spec) != {'kp', 'kd', 'source'}:
+        raise ValueError('stiff_gains needs kp, kd (six values each, J1-J6) and source')
+    kp, kd = (np.asarray(spec[key], dtype=float) for key in ('kp', 'kd'))
+    base_kp, base_kd = (np.asarray(config[key][:6], dtype=float) for key in ('kp', 'kd'))
+    if (kp.shape != (6,) or kd.shape != (6,) or not np.isfinite([kp, kd]).all()
+            or np.any(kp < base_kp) or np.any(kd < base_kd)
+            or np.any(kp > STIFF_GAIN_MAX_RATIO * base_kp) or np.any(kd > STIFF_GAIN_MAX_RATIO * base_kd)):
+        raise ValueError(f'stiff_gains kp/kd must be at least the J1-J6 profile gains and at most '
+                         f'{STIFF_GAIN_MAX_RATIO:g}x them')
+    check_mit_gains(kp, kd)
+    if not isinstance(spec['source'], str) or not spec['source'].strip():
+        raise ValueError('stiff_gains needs a source')
     return kp, kd
 
 
@@ -644,7 +672,7 @@ class Hardware:
             for x in c["kp"]:
                 bounded(x, 0, 200, "KP")
             for x in c["kd"]:
-                bounded(x, 0, 10, "KD")
+                bounded(x, 0, 20, "KD")
             check_mit_gains(c["kp"], c["kd"])
             reported_torque_offset(c)
             bounded(c.get("gripper_m_per_rad"), 0.0001, 0.05, "Gripper meters/radian")
@@ -652,6 +680,7 @@ class Hardware:
             bounded(c.get("watchdog_ms"), 100, 500, "CAN watchdog")
             bounded(c.get("max_temperature_c"), 20, 80, "Temperature cutoff")
             free_space_wrist_gains(c)
+            stiff_gains(c)
 
     @property
     def motor_count(self):
@@ -1655,13 +1684,19 @@ class Hardware:
         # The gravity profile file, not the code identity, so code updates keep baselines.
         return self.gravity_status.get('profile_sha256') if self.support_enabled else None
 
-    def _live_key(self, q0, q1, mode, speed):
-        """Recorded-pass key of a forward goto or move (force_guard.validate_baseline)."""
-        return {'q0': [float(v) for v in q0], 'q1': [float(v) for v in q1], 'mode': mode, 'speed': speed,
-                'tool_identity': self._tool_identity,
-                'gravity_sha': self._live_gravity_sha(),
-                'hardware_sha': self._live_hardware_sha,
-                'direction': 'forward'}
+    def _live_key(self, q0, q1, mode, speed, stiff=False):
+        """Recorded-pass key of a forward goto or move (force_guard.validate_baseline).
+
+        A stiff step records under its own key (servo torque differs); unstiff keys keep
+        their original form, so passes recorded before stiff steps existed still match."""
+        key = {'q0': [float(v) for v in q0], 'q1': [float(v) for v in q1], 'mode': mode, 'speed': speed,
+               'tool_identity': self._tool_identity,
+               'gravity_sha': self._live_gravity_sha(),
+               'hardware_sha': self._live_hardware_sha,
+               'direction': 'forward'}
+        if stiff:
+            key['stiff'] = True
+        return key
 
     def _live_hardware_identity(self):
         """Hash of the hardware values that shape measured torque against the model baseline.
@@ -1673,6 +1708,7 @@ class Hardware:
         cfg = self.config
         data = {'model_sign': list(cfg['model_sign'][:6]), 'model_offset': list(cfg['model_offset'][:6]),
                 'kp': list(cfg['kp'][:6]), 'kd': list(cfg['kd'][:6]), 'control_hz': self.control_hz,
+                'stiff_gains': ({k: cfg['stiff_gains'][k] for k in ('kp', 'kd')} if cfg.get('stiff_gains') else None),
                 'torque_ripple': cfg.get('torque_ripple') if self.ripple_spec is not None else None,
                 'reported_torque_offset': reported_torque_offset(cfg).tolist(),
                 'friction': {'coulomb': MOVING_FRICTION_NM[:6].tolist(),
@@ -1687,7 +1723,7 @@ class Hardware:
             return None, 'model baseline: recorded baselines apply to tape steps'
         # A move is relative, so its key (the exact planned start and end) matches its
         # recording only when it starts where that pass started; otherwise model baseline.
-        key = self._live_key(move['start'], move['end'], item['mode'], item['speed'])
+        key = self._live_key(move['start'], move['end'], item['mode'], item['speed'], item.get('stiff', False))
         try:
             # The key includes hardware_sha: a residual recorded under other
             # gains/zero/ripple/friction never applies.
@@ -1717,7 +1753,8 @@ class Hardware:
                 identifier = event['item_id']
                 if event['clean'] and identifier:
                     key = event['key']
-                    result = recorder.finalize(self._live_key(key['q0'], key['q1'], key['mode'], key['speed']))
+                    result = recorder.finalize(self._live_key(key['q0'], key['q1'], key['mode'], key['speed'],
+                                                              key.get('stiff', False)))
                     if result is not None:
                         self.live_recordings.pop(identifier, None)
                         self.live_recordings[identifier] = result
@@ -1750,6 +1787,9 @@ class Hardware:
             self._require_live(lease)
             if self.live_guide is not None or self._live_guide_request is not None:
                 raise ValueError('End guide mode before running live steps')
+            if (isinstance(items, list) and any(isinstance(i, dict) and i.get('stiff') is True for i in items)
+                    and stiff_gains(self.config) is None):
+                raise ValueError('Stiff steps need stiff_gains in the hardware profile')
             if self.jog_stream.live_run(items, speed, sequence):
                 self.jog_generation += 1
                 self.live_guide_error = ''
@@ -1860,6 +1900,9 @@ class Hardware:
             if plan.get('soft_wrist') and free_space_wrist_gains(self.config) is None:
                 raise ValueError('This plan softens the wrist in free space, but the hardware profile has no '
                                  'free_space_wrist gains. Replan with a stiff wrist or add them to the profile.')
+            if plan.get('stiff') and stiff_gains(self.config) is None:
+                raise ValueError('This plan has steps marked stiff, but the hardware profile has no stiff_gains. '
+                                 'Clear Stiff on those steps or add the gains to the profile.')
             if plan.get('live') and self.control_hz > LIVE_MAX_CONTROL_HZ:
                 raise ValueError(f'Live sessions run at up to {LIVE_MAX_CONTROL_HZ} Hz (the force guard runs at its '
                                  'measured 50 Hz cadence). Choose 50, 100 or 200 Hz before starting a live session.')
@@ -1958,7 +2001,7 @@ class Hardware:
                 key: self.config.get(key) for key in
                 ("tool", "profile_name", "kp", "kd", "model_sign", "model_offset", "gripper_m_per_rad",
                  "channel", "host_id", "adapter_usb", "watchdog_ms", "max_temperature_c", "free_space_wrist",
-                 "reported_torque_offset")
+                 "stiff_gains", "reported_torque_offset")
             }
             self.phase = "preparing"
             self.support_enabled = bool(self.gravity_status['ready'])
@@ -2366,6 +2409,10 @@ class Hardware:
                           if plan.get('soft_wrist') and not self.teaching_session and not self.jog_session else None)
             stiff_kp = [float(v) for v in self.config['kp']]
             stiff_kd = [float(v) for v in self.config['kd']]
+            # Steps marked stiff (sequence intervals, or the running Live step): all joints
+            # blend toward the profile's stiff_gains. Never while teaching or hand guiding.
+            raised_gains = stiff_gains(self.config) if not self.teaching_session else None
+            stiff_now = 0.
             trace_began = began
             tick = began
             self.phase = "running"
@@ -2515,6 +2562,8 @@ class Hardware:
                     elapsed = max(0.0, now - trajectory_began)
                     gain = 1.
                     stiffness = damping = None
+                    if jog_stream is None or self.returning_home:
+                        stiff_now = 0.  # Plans set it from their intervals below; Live slews it.
                     if accuracy is not None and now >= trajectory_began:
                         self.playback_accuracy = accuracy.update(elapsed, measured, hold_check['settled'])
                         self.trace.metadata['endpoint_accuracy'] = self.playback_accuracy
@@ -2583,6 +2632,12 @@ class Hardware:
                     elif jog_stream is not None and not self.returning_home:
                         (target, velocity, _, _), jog_stopped = jog_stream.sample(now, measured)
                         self.phase = 'holding' if jog_stopped else 'running'
+                        if raised_gains is not None:
+                            # The running Live step's flag; blend at the planned ramp rate both ways.
+                            context = jog_stream.live_context(now) if live is not None else None
+                            goal = 1. if context is not None and context.get('stiff') else 0.
+                            step = period / STIFF_RAMP_S
+                            stiff_now = min(goal, stiff_now + step) if goal > stiff_now else max(goal, stiff_now - step)
                     else:
                         target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
                         # Force-move progress gate: slow/stop plan time while the
@@ -2607,6 +2662,14 @@ class Hardware:
                             for k in range(3):
                                 stiffness[3 + k] += soft * (soft_gains[0][k] - stiff_kp[3 + k])
                                 damping[3 + k] += soft * (soft_gains[1][k] - stiff_kd[3 + k])
+                        stiff_now = (stiff_weight(plan, elapsed) if raised_gains is not None
+                                     and now >= trajectory_began and not self.deadline_expired else 0.)
+                    if stiff_now > 0. and guide is None:
+                        if stiffness is None:
+                            stiffness, damping = list(stiff_kp), list(stiff_kd)
+                        for k in range(6):
+                            stiffness[k] += stiff_now * (raised_gains[0][k] - stiffness[k])
+                            damping[k] += stiff_now * (raised_gains[1][k] - damping[k])
                     live_context = None
                     if live is not None:
                         tau = live.torque(self.torque_nm)
@@ -2649,6 +2712,7 @@ class Hardware:
                             jog_stream.freeze(now, hold, trip)
                             target, velocity = hold, np.zeros(7)
                             stiffness = damping = None
+                            stiff_now = 0.
                             jog_stopped = True
                             if guide is not None:
                                 guide = None
@@ -2732,6 +2796,7 @@ class Hardware:
                         "command_latency": command_at - now,
                         "send_duration": sent_at - command_at,
                         "deadline_lateness": max(0, now - tick),
+                        "stiff_weight": stiff_now if guide is None else 0.,
                     }
                     if live is not None:
                         readout = live.readout
