@@ -30,8 +30,9 @@ confirmed, and the server never enables torque on startup.
 | Straight Cartesian strokes | ±30 mm Y run, mean per stroke, 12-02 → 12-06 (200 Hz, refit ripple; before the 12-06 gravity refits): error vs plan 1.65 → 1.11 mm, sideways 1.19 → 1.03 mm, endpoint 1.09 → 0.86 mm, tool twist 0.49° → 0.37°, Z wobble 1.46 → 1.41 mm. The residual repeats every stroke (systematic): mostly J2 (0.31 mm of Z) and J4 (~0.2 mm sideways); J4 tracking RMS rose 0.11° → 0.15° | `.runtime/analysis/y-straightness-2026-12-02/results.md`, `.runtime/analysis/followups-2026-12-06/trace_y_mirrored.json` (`yrun.py`) |
 | Live tab (tape, nudges, force guard, back-off) | In use with Wingman and gravity support; no collision checking by operator decision | `tests/test_live_*.py` |
 | Live Guide / gravity teaching | J4 drift fixed (untouched J4 moved 0.04° in 10 s, was 16°). J2–J4 travel limit (45°, re-anchored at rest) stops runaway | `docs/hardware/gravity-distal-fit-2026-12-06.json`, `gravity-link3-fit-2026-12-06.json` |
+| Stiff steps (per-step **Stiff** on Go-to-pose, Move and Force steps; Live poses and moves) | Profile `stiff_gains` (kp 250 J1–J3 / 200 J4–J6, kd 10.7/12.9/12.9/5/5/5) blended over 0.3 s. Bare ±30 mm Y strokes, normal → stiff (12-06, 10 strokes each): error vs plan 1.47 → 1.00 mm, sideways 1.21 → 0.81 mm, Z wobble 1.55 → 1.07 mm, twist 0.42° → 0.28°, endpoint 0.91 → 0.60 mm; stroke torque noise unchanged, 0 overruns. Live stiff move verified (gains raised only while it ran) | `.runtime/analysis/wrist-tests-2026-12-06/` (`stiffrun.py`, `trace-ynormal/ystiff.json`, `live_stiff.py`) |
 | Switch 2 Pro Controller jogging, rewind and redo | Working | operator guide |
-| Test suite | 517 Python tests (parallel shards, ~65 s) + 118 JS tests, fake motors, no CAN | `npm test` |
+| Test suite | 523 Python tests (parallel shards, ~65 s) + 120 JS tests, fake motors, no CAN | `npm test` |
 
 ## Unverified: hardware checks owed
 
@@ -46,6 +47,10 @@ tests; see the J3 entry under Known issues.)
    limit barely binds, so the comparison must be at dock speed.
 2. **Gravity survey with a tool carried** (needs a pickup from the holder). All
    fits so far are bare-adapter.
+3. **Stiff steps on a real dock and undock** (adapter in the holder): mark the
+   slide and force strokes Stiff in the tool-change project and compare the
+   progress gate's lag and J1/J4 tracking with the 12-03 runs. Only bare free-air
+   strokes have been measured.
 
 The Y-straightness rerun was done 2026-12-06 (table above). It predates the
 commanded-torque gravity refit, so another run is optional, not owed.
@@ -99,15 +104,21 @@ commanded-torque gravity refit, so another run is optional, not owed.
     ≤ 0.29°). 0 overruns, 0 skipped ticks. J5 still sinks about 1° (see below).
   - Scripts and traces are in `.runtime/analysis/j3-torque-2026-12-06/` (`j3survey.py`, `j3load.py`, `shape_fit.py`,
     `j3guide.py`, `extract_cmd.py`, `fit_cmd.py`, `analyse_A.py`, traces `trace-j3A/B/B2.json`).
-- **A Live "go to" folded Home never reports completion.** Seen in both J3 Guide
-  runs: the arm reaches the folded rest, but the bumper stops J3 about 1.6° short of
-  the commanded Home angle. The queue never advances, so the scripted Home step timed
-  out and left the arm in a powered hold at Home, released by hand both times.
-  `j3guide.py` now treats Home as reached by distance. A Live tape step to Home
-  presumably stalls the same way; this is not yet checked in the UI.
+- **A Live "go to" folded Home trips the force guard as it lands (12-06).** It is
+  not a stalled queue: on arrival the folded rest takes some of the arm's weight,
+  J2/J3 read ~1.1–1.8 N·m below the model, and the guard sees ~16 N at the tool
+  (limit 15 N, mostly −X). It trips, backs off 5 mm along the path (J2/J3 end
+  ~1.3°/1.6° above Home: the "1.6° short" seen earlier) and drops the step, so
+  "home" never completes. Reproduced twice (`live_home.py`, `trace-live-home.json`;
+  `live_stiff.py`). Until this is handled, end a Live tape just above the fold, or
+  raise that step's force limit, and release there.
 - **J5 gravity residual** ±0.3 N·m, unexplained and asymmetric (J4 −43° vs +43°,
-  J5 ±46°), so no centre-of-mass term can fit it. J4/J5 drive ripple has never
-  been swept (sweeps cover J1–J3 only); that is the likely next test.
+  J5 ±46°), so no centre-of-mass term can fit it. **Not drive ripple:** the 12-06
+  slow J4/J5 sweep (`wrist-tests-2026-12-06/`, `analyse_sweep.py`) found RS00
+  ripple at 140 cycles/rev (RS06: 126), phase-stable on every pass, but only
+  ~0.17 N·m on J4 and ~0.08 N·m on J5. Cancelling it would need a per-joint cycle
+  count in the ripple feedforward; it would not remove the J5 residual. J5 still
+  sinks ~1° in untouched Guide.
 - **J2 moving vs static.** Slowly moving J2 reads about −0.45 N·m against the
   static constant; untested since the 12-06 refit.
 - **Gravity never surveyed with a tool carried.** All fits use the bare adapter.
@@ -163,6 +174,11 @@ commanded-torque gravity refit, so another run is optional, not owed.
   host feedback is already ~1 ms old at 200 Hz and jitter is unchanged at 400 Hz.
 - **No J2/J3 kp 150 → 175 trial**; the ripple refit, friction FF and 200 Hz cover
   the lag it targeted. No holding-only integral term (hunting risk; no peer uses one).
+- **J2/J3 kd stays 10.** A/B 12-06 (stop-and-go Home → P1–P4, 1.5 s holds,
+  speeds 10 and 20): post-stop overshoot is ~0.01° (one encoder count) at either
+  kd, while kd 14 raised at-rest torque noise ~45–55 % (J2 0.11 → 0.16, J3
+  0.16 → 0.24 N·m). The ~3 Hz ringing seen before the 12-06 refits is no longer
+  measurable (`analyse_kd.py`, `trace-kdA*/kdB*.json`).
 - **No absolute torque calibration** (known weight): gravity and feedforward are
   fitted in commanded torque, so nothing depends on the drives' true torque scale.
 - **Base tilt rejected** by the gravity fit; the pose-interpolated J2/J3 bias
@@ -183,6 +199,8 @@ changes) and `config/gravity.wingman.json`.
 | Moving friction FF (N·m) | 0.5 Coulomb | 0.07 + 1.2 N·m·s/rad viscous | 0.2 (+) / 0.4 (−) | – | – | – |
 | Ripple FF, 1st harmonic (N·m) | 0.41 | 0.44 | 0.23 | – | – | – |
 | Gravity slew (N·m/s) | 2 | 6 | 6 | 1 | 1 | 1 |
+| Stiff-step kp (steps marked Stiff) | 250 | 250 | 250 | 200 | 200 | 200 |
+| Stiff-step kd | 10.7 | 12.9 | 12.9 | 5.0 | 5.0 | 5.0 |
 
 - Command rate 200 Hz (50/100/200/400 selectable per session; Live ≤ 200 Hz; the
   force guard runs on its own 20 ms cadence).
@@ -193,6 +211,8 @@ changes) and `config/gravity.wingman.json`.
 - Gravity (fitted on commanded torque, 2026-12-06): link4 moment 0.046/0/0 kg·m,
   link3 0.018/−0.024/0 kg·m, J2/J3 constants +0.109/+0.225 N·m. Teaching gains kp 15 / kd 2.5.
 - J2/J3 torque reports differ from the command by a load-dependent amount (≈ −0.07 + 0.32·tanh(τ/w), w 2–3 N·m). The force guard currently removes a constant J3 +0.226 N·m (`reported_torque_offset`).
+- `stiff_gains` must lie between the commissioned gains and twice them, inside each
+  drive's MIT range; the commissioned kd sanity bound is 20.
 - RS00 drives cap kd at 5.0 and motorbridge clamps silently. The 12-01 change
   that set J4–J6 kd to 7.1/5.7/5.7 never took effect. hardware.py now rejects any
   gain outside a drive's range.
