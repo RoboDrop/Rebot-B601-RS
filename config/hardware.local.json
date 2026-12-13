@@ -175,74 +175,65 @@
       {
         "joint": 1,
         "unsigned_nm": [
-          -0.06884,
-          -0.41305,
-          0.02593,
-          0.01791,
-          0.00573,
-          0.01686
+          -0.06308,
+          -0.41566,
+          0.02766,
+          0.01684,
+          0.01333,
+          0.02032
         ],
         "signed_nm": [
-          0.02174,
-          -0.00321,
-          0.03199,
-          -0.00032,
-          -0.01971,
-          0.00952
+          -0.00628,
+          -0.00481,
+          0.01802,
+          -0.01032,
+          -0.02278,
+          0.00129
         ],
-        "holdout_r2": [
-          0.966,
-          0.976
-        ]
+        "holdout_r2": 0.967
       },
       {
         "joint": 2,
         "unsigned_nm": [
-          -0.06782,
-          -0.43749,
-          0.0111,
-          -0.00316,
-          0.00335,
-          -0.00494
+          -0.24618,
+          -0.39624,
+          -0.00367,
+          0.003,
+          -0.00085,
+          -0.00167
         ],
         "signed_nm": [
-          0.05888,
-          0.03422,
-          0.00129,
-          -0.00105,
-          -0.00197,
-          0.00142
+          -0.04318,
+          -0.0391,
+          -0.0209,
+          -0.02619,
+          -0.0141,
+          0.00237
         ],
-        "holdout_r2": [
-          0.903,
-          0.918
-        ]
+        "holdout_r2": 0.825
       },
       {
         "joint": 3,
         "unsigned_nm": [
-          -0.15646,
-          -0.22848,
-          -0.04903,
-          -0.01693,
-          -0.00834,
-          0.00821
+          -0.12675,
+          -0.23888,
+          -0.04932,
+          -0.017,
+          -0.00858,
+          0.0146
         ],
         "signed_nm": [
-          0.01034,
-          -0.00655,
-          0.00762,
-          -0.01944,
-          -0.00297,
-          0.01875
+          0.01259,
+          0.04132,
+          0.00462,
+          0.00705,
+          0.00279,
+          0.02128
         ],
-        "holdout_r2": [
-          0.836,
-          0.792
-        ]
+        "holdout_r2": 0.733
       }
     ],
-    "source": "2026-12-06 refit: mean of scripts/fit_torque_ripple.py fits of two 200 Hz runs of projects/drive-ripple-sweeps-2026-12-02.json (sweep A with the 2026-12-02 coefficients, sweep B with sweep A's); unsigned term consistent between runs (J1 0.41/0.43, J2 0.41/0.47, J3 0.29/0.26 N m), the small direction-signed term was not (averaged). Evidence: .runtime/analysis/metal-inspired-2026-12-06/."
+    "source": "2026-12-06 multi-joint refit (scripts/fit_torque_ripple.py --samples moving) of every moving stretch in nine 200 Hz runs with the previous coefficients: sweep C, J3 survey/load, stop-and-go kd A, two Live runs, Y strokes normal/stiff. J2's needed ripple phase was -99 deg in single-joint sweeps but -120..-130 deg whenever other joints moved (cause unknown); fit without the Y strokes, J2 ripple left for the servo in them fell 0.221 -> 0.132 N m (J3 0.124 -> 0.110), single-joint sweeps rose 0.132 -> 0.161. Previous (single-joint sweep) coefficients and evidence: docs/hardware/drive-torque-ripple-2026-12-06.json, docs/hardware/drive-torque-ripple-multijoint-2026-12-06.json."
   },
   "reported_torque_offset": {
     "nm": [

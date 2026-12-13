@@ -74,6 +74,23 @@ class FitTorqueRippleTests(unittest.TestCase):
                                       '--out', str(folder / 'out2')], capture_output=True, text=True, cwd=ROOT)
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn('ran with hardware profile', refused.stderr + refused.stdout)
+            # Moving samples need no named sweep segments, and traces may come from different profiles.
+            other = {**profile, 'kp': [1] * 7, 'torque_ripple': {**profile['torque_ripple'], 'joints': [
+                {'unsigned_nm': [0, .1, 0, 0, 0, 0], 'signed_nm': [0] * 6}] * 3}}
+            raw2 = json.dumps(other).encode()
+            (folder / 'other.json').write_bytes(raw2)
+            second = synthetic_trace(other, hashlib.sha256(raw2).hexdigest())
+            second['plan']['segments'] = [{**g, 'name': 'Delta XYZ'} for g in second['plan']['segments']]
+            (folder / 'second.json').write_text(json.dumps(second))
+            mixed = subprocess.run([sys.executable, str(ROOT / 'scripts/fit_torque_ripple.py'),
+                                    '--trace', str(folder / 'trace.json'), '--trace', str(folder / 'second.json'),
+                                    '--profile', str(folder / 'profile.json'), '--profile', str(folder / 'other.json'),
+                                    '--samples', 'moving', '--out', str(folder / 'out3')], capture_output=True, text=True, cwd=ROOT)
+            self.assertEqual(mixed.returncode, 0, mixed.stderr)
+            block = json.loads((folder / 'out3/torque_ripple.json').read_text())
+            for fitted, (unsigned, signed) in zip(block['joints'], TRUE):
+                np.testing.assert_allclose(fitted['unsigned_nm'][:2], unsigned[:2], atol=.01)
+                np.testing.assert_allclose(fitted['signed_nm'][:2], signed[:2], atol=.01)
 
 
 if __name__ == '__main__':

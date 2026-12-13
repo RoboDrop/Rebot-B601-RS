@@ -1,0 +1,272 @@
+{
+ "date": "2026-12-06",
+ "scope": "Bare arm, Wingman adapter, J1-J3 RS06 at 200 Hz, current gains (kp 150; stiff runs kp 250).",
+ "finding": "Z wobble on Y Delta XYZ strokes (1.5 mm p2p, repeated every stroke) comes from J2 (1.1 mm) and J3 (0.9 mm) tracking error; the 126/rev drive ripple explains 67 % of J2's and 38 % of J3's error there. The installed feedforward matched single-joint sweeps (J2 needed 0.47 N m @ -99 deg, sent 0.44 @ -99) but not multi-joint moves (J2 needed @ -120..-135 deg in every multi-joint run, including the transitions of the sweep run itself). Not explained by load (load-scaled term adds nothing), angle range, speed (phase flat 1.2-6 Hz), direction, or cross-coupling (a sweeping joint puts <= 0.003 N m into the others).",
+ "method": "scripts/fit_torque_ripple.py --samples moving over all moving stretches; hold-out = train without the Y-stroke and kd-14 runs, score on them.",
+ "holdout_left_for_servo_nm": {
+  "trace-ynormal": {
+   "J2": [
+    0.221,
+    0.132
+   ],
+   "J3": [
+    0.124,
+    0.11
+   ]
+  },
+  "trace-ystiff": {
+   "J2": [
+    0.176,
+    0.112
+   ],
+   "J3": [
+    0.108,
+    0.1
+   ]
+  },
+  "trace-kdB10": {
+   "J2": [
+    0.227,
+    0.117
+   ],
+   "J3": [
+    0.136,
+    0.128
+   ]
+  },
+  "trace-kdB20": {
+   "J2": [
+    0.219,
+    0.157
+   ],
+   "J3": [
+    0.172,
+    0.174
+   ]
+  },
+  "note": "[installed, refit] band RMS of the ripple torque left for the servo"
+ },
+ "tradeoff": {
+  "trace-sweepC single-joint J2": [
+   0.132,
+   0.161
+  ]
+ },
+ "previous_coefficients": {
+  "joints": [
+   {
+    "joint": 1,
+    "unsigned_nm": [
+     -0.06884,
+     -0.41305,
+     0.02593,
+     0.01791,
+     0.00573,
+     0.01686
+    ],
+    "signed_nm": [
+     0.02174,
+     -0.00321,
+     0.03199,
+     -0.00032,
+     -0.01971,
+     0.00952
+    ],
+    "holdout_r2": [
+     0.966,
+     0.976
+    ]
+   },
+   {
+    "joint": 2,
+    "unsigned_nm": [
+     -0.06782,
+     -0.43749,
+     0.0111,
+     -0.00316,
+     0.00335,
+     -0.00494
+    ],
+    "signed_nm": [
+     0.05888,
+     0.03422,
+     0.00129,
+     -0.00105,
+     -0.00197,
+     0.00142
+    ],
+    "holdout_r2": [
+     0.903,
+     0.918
+    ]
+   },
+   {
+    "joint": 3,
+    "unsigned_nm": [
+     -0.15646,
+     -0.22848,
+     -0.04903,
+     -0.01693,
+     -0.00834,
+     0.00821
+    ],
+    "signed_nm": [
+     0.01034,
+     -0.00655,
+     0.00762,
+     -0.01944,
+     -0.00297,
+     0.01875
+    ],
+    "holdout_r2": [
+     0.836,
+     0.792
+    ]
+   }
+  ],
+  "source": "2026-12-06 refit: mean of scripts/fit_torque_ripple.py fits of two 200 Hz runs of projects/drive-ripple-sweeps-2026-12-02.json (sweep A with the 2026-12-02 coefficients, sweep B with sweep A's); unsigned term consistent between runs (J1 0.41/0.43, J2 0.41/0.47, J3 0.29/0.26 N m), the small direction-signed term was not (averaged). Evidence: .runtime/analysis/metal-inspired-2026-12-06/."
+ },
+ "fit_report": {
+  "traces": [
+   ".runtime/analysis/metal-inspired-2026-12-06/trace-sweepC.json",
+   ".runtime/analysis/j3-torque-2026-12-06/trace-j3A.json",
+   ".runtime/analysis/j3-torque-2026-12-06/trace-j3L.json",
+   ".runtime/analysis/wrist-tests-2026-12-06/trace-kdA1.json",
+   ".runtime/analysis/wrist-tests-2026-12-06/trace-kdA20.json",
+   ".runtime/analysis/wrist-tests-2026-12-06/trace-live-stiff.json",
+   ".runtime/analysis/wrist-tests-2026-12-06/trace-live-home.json",
+   ".runtime/analysis/wrist-tests-2026-12-06/trace-ynormal.json",
+   ".runtime/analysis/wrist-tests-2026-12-06/trace-ystiff.json"
+  ],
+  "profile_sha256": [
+   "1fadfae43895202aa32a2cc1a921964bdbe63261bf6d3b94cc28477f154af5c6",
+   "7dd07b82dca73a17de118b168f9d939da0c5c0244b9215056a7cec744cf4efbf",
+   "e509c706c29e10e4eb6c50e9efae710f7a1341bf16eeb335ef5de927d4e27c11",
+   "0d883e4ec5e57659364468cad177d359549fe4579a97ff699bc7148e5e9b6c4c"
+  ],
+  "samples": "moving",
+  "control_hz": [
+   200
+  ],
+  "joints": [
+   {
+    "joint": 1,
+    "samples": 15268,
+    "fit_r2": 0.974,
+    "holdout_r2_second_half": 0.967,
+    "first_harmonic_nm": {
+     "unsigned": 0.42,
+     "signed": 0.008
+    },
+    "ripple_needed_rms_nm": 0.2913,
+    "servo_band_rms_nm": 0.0559,
+    "installed_explains_r2": 0.966,
+    "left_with_installed_rms_nm": 0.0546,
+    "left_with_fit_rms_nm": 0.0492
+   },
+   {
+    "joint": 2,
+    "samples": 24108,
+    "fit_r2": 0.842,
+    "holdout_r2_second_half": 0.825,
+    "first_harmonic_nm": {
+     "unsigned": 0.466,
+     "signed": 0.058
+    },
+    "ripple_needed_rms_nm": 0.3216,
+    "servo_band_rms_nm": 0.2128,
+    "installed_explains_r2": 0.633,
+    "left_with_installed_rms_nm": 0.2126,
+    "left_with_fit_rms_nm": 0.1401
+   },
+   {
+    "joint": 3,
+    "samples": 26060,
+    "fit_r2": 0.727,
+    "holdout_r2_second_half": 0.733,
+    "first_harmonic_nm": {
+     "unsigned": 0.27,
+     "signed": 0.043
+    },
+    "ripple_needed_rms_nm": 0.1867,
+    "servo_band_rms_nm": 0.1224,
+    "installed_explains_r2": 0.69,
+    "left_with_installed_rms_nm": 0.122,
+    "left_with_fit_rms_nm": 0.1144
+   }
+  ]
+ },
+ "installed_block": {
+  "cycles_per_rev": 126,
+  "harmonics": 3,
+  "model_offset": [
+   0.04175836453214288,
+   -0.016745958069805056,
+   -0.010865688309422694
+  ],
+  "joints": [
+   {
+    "joint": 1,
+    "unsigned_nm": [
+     -0.06308,
+     -0.41566,
+     0.02766,
+     0.01684,
+     0.01333,
+     0.02032
+    ],
+    "signed_nm": [
+     -0.00628,
+     -0.00481,
+     0.01802,
+     -0.01032,
+     -0.02278,
+     0.00129
+    ],
+    "holdout_r2": 0.967
+   },
+   {
+    "joint": 2,
+    "unsigned_nm": [
+     -0.24618,
+     -0.39624,
+     -0.00367,
+     0.003,
+     -0.00085,
+     -0.00167
+    ],
+    "signed_nm": [
+     -0.04318,
+     -0.0391,
+     -0.0209,
+     -0.02619,
+     -0.0141,
+     0.00237
+    ],
+    "holdout_r2": 0.825
+   },
+   {
+    "joint": 3,
+    "unsigned_nm": [
+     -0.12675,
+     -0.23888,
+     -0.04932,
+     -0.017,
+     -0.00858,
+     0.0146
+    ],
+    "signed_nm": [
+     0.01259,
+     0.04132,
+     0.00462,
+     0.00705,
+     0.00279,
+     0.02128
+    ],
+    "holdout_r2": 0.733
+   }
+  ],
+  "source": "2026-12-06 multi-joint refit (scripts/fit_torque_ripple.py --samples moving) of every moving stretch in nine 200 Hz runs with the previous coefficients: sweep C, J3 survey/load, stop-and-go kd A, two Live runs, Y strokes normal/stiff. J2's needed ripple phase was -99 deg in single-joint sweeps but -120..-130 deg whenever other joints moved (cause unknown); fit without the Y strokes, J2 ripple left for the servo in them fell 0.221 -> 0.132 N m (J3 0.124 -> 0.110), single-joint sweeps rose 0.132 -> 0.161. Previous (single-joint sweep) coefficients and evidence: docs/hardware/drive-torque-ripple-2026-12-06.json, docs/hardware/drive-torque-ripple-multijoint-2026-12-06.json."
+ },
+ "traces": ".runtime/analysis/{metal-inspired,j3-torque,wrist-tests}-2026-12-06/; scripts in .runtime/analysis/ripple-refit-2026-12-06/ and wrist-tests-2026-12-06/ (zwobble.py, zcause.py, ripmulti.py, ripplecross.py, ripload2.py)"
+}

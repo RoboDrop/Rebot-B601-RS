@@ -16,15 +16,23 @@ repeatable and rate-independent):
   it on synthetic data, as the 2026-12-02 fit did) plus 3 harmonics of 126
   cycles/rev of the commanded angle, unsigned and direction-signed (the controller's
   ripple_feedforward basis).
-- Hold-out: fitted on the first half of each joint's sweep segments, scored on the
-  second; the exported coefficients use all of them.
+- --samples moving (2026-12-06) uses every stretch where the joint moves instead of
+  only its sweep segments, so ordinary multi-joint runs can be fitted: J2's needed
+  ripple phase was -99 deg in single-joint sweeps but -120 to -130 deg whenever other
+  joints moved with it (cause not identified; not load, angle, speed or coupling).
+- Several traces may come from different hardware profiles: give each profile with
+  --profile; every trace must match one of them by SHA-256, and its sent feedforward
+  is rebuilt from that profile. All profiles must share the ripple model_offset.
+- Hold-out: fitted on the first half of each joint's segments (per trace), scored on
+  the second; the exported coefficients use all of them.
 - Remaining ripple: RMS of the band-passed servo correction alone, the torque the
   feedforward left for the servo to fight (lower is better cancellation).
 
 Writes report.json and torque_ripple.json (a drop-in `torque_ripple` block) to --out;
 never edits a hardware profile.
 
-Usage: ./scripts/python.sh scripts/fit_torque_ripple.py --trace T.json --profile P.json [--out DIR]
+Usage: ./scripts/python.sh scripts/fit_torque_ripple.py --trace T.json [--trace ...] --profile P.json [--profile ...]
+       [--samples sweeps|moving] [--out DIR]
 """
 import argparse
 import hashlib
@@ -47,8 +55,15 @@ FIT_RIPPLE_HZ = (1.2, 8.)  # ripple frequency (speed x 126/rev) kept clear of th
 COEFFICIENT_LIMIT_NM = RIPPLE_COEFFICIENT_LIMIT_NM
 
 
-def joint_samples(trace, spec, joint):
-    """Uniformly resampled rows of one joint's sweep segments: dict of arrays and a segment index."""
+def moving_segments(grid, velocity):
+    """(start, end) of each stretch where the commanded joint speed is non-zero."""
+    moving = np.abs(velocity) > 1e-4
+    edges = np.flatnonzero(np.diff(np.r_[0, moving.astype(int), 0]))
+    return [{'start': grid[a], 'end': grid[b - 1]} for a, b in zip(edges[::2], edges[1::2])]
+
+
+def joint_samples(trace, spec, joint, samples='sweeps'):
+    """Uniformly resampled rows of one joint's sweep (or moving) segments: dict of arrays and a segment index."""
     rate = float(trace['control_hz'])
     rows = [r for r in trace['samples'] if r.get('phase') == 'motion']
     t = np.array([r['trajectory_time'] for r in rows])
@@ -69,7 +84,10 @@ def joint_samples(trace, spec, joint):
     sent = np.array([ripple_feedforward(spec, q, v)[joint] for q, v in zip(qd, vd)]) if spec else np.zeros(len(grid))
     acceleration = np.gradient(vd[:, joint], grid)
     segment = np.full(len(grid), -1)
-    sweeps = [g for g in trace['plan']['segments'] if g['name'].startswith(f'J{joint + 1} sweep')]
+    if samples == 'moving':
+        sweeps = moving_segments(grid, vd[:, joint])
+    else:
+        sweeps = [g for g in trace['plan']['segments'] if g['name'].startswith(f'J{joint + 1} sweep')]
     for n, g in enumerate(sweeps):
         segment[(grid >= g['start'] + TRIM_S) & (grid <= g['end'] - TRIM_S)] = n
     frequency = np.abs(vd[:, joint]) * CYCLES / (2 * np.pi)
@@ -101,28 +119,38 @@ def concat(parts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--trace', type=Path, action='append', required=True)
-    parser.add_argument('--profile', type=Path, required=True,
-                        help='hardware profile the traces ran with (its SHA-256 must match the traces)')
+    parser.add_argument('--profile', type=Path, action='append', required=True,
+                        help='hardware profile(s) the traces ran with (each trace must match one by SHA-256)')
+    parser.add_argument('--samples', choices=('sweeps', 'moving'), default='sweeps',
+                        help="'sweeps': only 'J<n> sweep' segments; 'moving': every stretch the joint moves")
     parser.add_argument('--out', type=Path, default=ROOT / '.runtime/analysis/torque-ripple-fit')
     args = parser.parse_args()
-    raw = args.profile.read_bytes()
-    profile = json.loads(raw)
-    spec = torque_ripple_spec(profile)
+    profiles = {}
+    for path in args.profile:
+        raw = path.read_bytes()
+        profiles[hashlib.sha256(raw).hexdigest()] = json.loads(raw)
+    profile = next(iter(profiles.values()))
+    offsets = {tuple(p['model_offset'][:3]) for p in profiles.values()}
+    if len(offsets) > 1:
+        raise SystemExit(f'The profiles disagree on the J1-J3 model_offset {sorted(offsets)}; the ripple phase is tied to it')
     traces = [json.loads(p.read_text()) for p in args.trace]
-    digest = hashlib.sha256(raw).hexdigest()
+    specs = []
     for path, trace in zip(args.trace, traces):
         recorded = trace.get('software', {}).get('hardware_config_sha256')
-        if recorded != digest:
-            raise SystemExit(f'{path}: ran with hardware profile {recorded}, not {args.profile} ({digest})')
+        if recorded not in profiles:
+            raise SystemExit(f'{path}: ran with hardware profile {recorded}, not any of '
+                             f'{", ".join(f"{p} ({d})" for p, d in zip(args.profile, profiles))}')
+        specs.append(torque_ripple_spec(profiles[recorded]))
+    spec = specs[0]
 
-    report = {'traces': [str(p) for p in args.trace], 'profile_sha256': digest,
+    report = {'traces': [str(p) for p in args.trace], 'profile_sha256': list(profiles), 'samples': args.samples,
               'control_hz': sorted({t['control_hz'] for t in traces}), 'joints': []}
     block = {'cycles_per_rev': CYCLES, 'harmonics': HARMONICS, 'model_offset': profile['model_offset'][:3], 'joints': []}
     for joint in range(3):
-        parts = [joint_samples(t, spec, joint) for t in traces]
+        parts = [joint_samples(t, s, joint, args.samples) for t, s in zip(traces, specs)]
         data = concat(parts)
         if not len(data['total']):
-            raise SystemExit(f'No J{joint + 1} sweep samples in the traces')
+            raise SystemExit(f'No J{joint + 1} {args.samples} samples in the traces')
         x, y = data['x'], data['total']
         half = np.concatenate([p['segment'] < max(1, p['segments'] // 2) for p in parts])
         coefficients_half, *_ = np.linalg.lstsq(x[half], y[half], rcond=None)
@@ -131,7 +159,7 @@ def main():
         signed = [float(v) for h in range(HARMONICS) for v in coefficients[3 + 4 * h:5 + 4 * h]]
         if max(map(abs, unsigned + signed)) > COEFFICIENT_LIMIT_NM:
             raise SystemExit(f'J{joint + 1}: a coefficient exceeds ±{COEFFICIENT_LIMIT_NM} N·m; not exported')
-        installed = None
+        installed = None  # the first profile's coefficients
         if spec is not None:
             unsigned_now, signed_now = spec['rows'][joint]
             current = np.zeros(1 + 4 * HARMONICS)
@@ -149,12 +177,15 @@ def main():
             'ripple_needed_rms_nm': round(float(np.sqrt(np.mean(ripple_only ** 2))), 4),
             'servo_band_rms_nm': round(float(np.sqrt(np.mean(data['servo'] ** 2))), 4),
             'installed_explains_r2': round(r2(y, installed), 3) if installed is not None else None,
+            # Ripple the servo would still fight (band RMS) with the installed or this fit's feedforward.
+            'left_with_installed_rms_nm': round(float(np.std(y - installed)), 4) if installed is not None else None,
+            'left_with_fit_rms_nm': round(float(np.std(y - ripple_only)), 4),
         }
         report['joints'].append(result)
         block['joints'].append({'joint': joint + 1, 'unsigned_nm': [round(v, 5) for v in unsigned],
                                 'signed_nm': [round(v, 5) for v in signed],
                                 'sweep_r2': result['fit_r2'], 'holdout_r2': result['holdout_r2_second_half']})
-    block['source'] = (f"{', '.join(p.name for p in args.trace)} at {report['control_hz']} Hz; "
+    block['source'] = (f"{', '.join(p.name for p in args.trace)} at {report['control_hz']} Hz, {args.samples} samples; "
                        "scripts/fit_torque_ripple.py: servo correction plus the sent ripple feedforward, "
                        "0.8-10 Hz, inertia + 3 harmonics of 126/rev unsigned and signed.")
     torque_ripple_spec({**profile, 'torque_ripple': block})  # the controller must accept it
