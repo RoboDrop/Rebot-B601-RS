@@ -1,0 +1,95 @@
+{
+  "scope": "CuraEngine CLI reference path generation only. MK3S definition, 0.2 mm, 0.4 nozzle, supports enabled. Bounds are XY extrusion endpoints after start code. Estimates use layer elapsed time and summed absolute filament at E resets plus final E. No machine instructions supplied. Repeat in your own slicer.",
+  "plates": {
+    "00_CHECK_DONOR": {
+      "sha256": "8135cc8377b72c79fe5341e1d9ef187429e06af4519e7b49b80a872f172a2b98",
+      "h_est": 2.74,
+      "m_est": 9.51,
+      "cm3_est": 22.9,
+      "x_mm": [
+        47.2,
+        202.8
+      ],
+      "y_mm": [
+        62.2,
+        149.3
+      ],
+      "layers": 216
+    },
+    "01_MOUNT": {
+      "sha256": "ea3a96628af5a4ae3c6f3224454e9f9663c6489fce604a5c347f452961ef8c8b",
+      "h_est": 10.04,
+      "m_est": 36.33,
+      "cm3_est": 87.4,
+      "x_mm": [
+        15.13,
+        225.93
+      ],
+      "y_mm": [
+        33.17,
+        157.73
+      ],
+      "layers": 133
+    },
+    "02_PARK_CHECK": {
+      "sha256": "df13c1dbf79b91bcd1e8ba825286b7679cf90dbcd59b5ba25c028ec1c30eb5d6",
+      "h_est": 3.29,
+      "m_est": 12.47,
+      "cm3_est": 30.0,
+      "x_mm": [
+        12.7,
+        237.3
+      ],
+      "y_mm": [
+        8.7,
+        192.3
+      ],
+      "layers": 15
+    },
+    "03_CHASSIS": {
+      "sha256": "553ebfa00196b542af4e4a44482ce99b162ed50d4cfad62e6900b2ecb9f618fa",
+      "h_est": 15.5,
+      "m_est": 57.33,
+      "cm3_est": 137.9,
+      "x_mm": [
+        12.7,
+        237.3
+      ],
+      "y_mm": [
+        13.2,
+        186.35
+      ],
+      "layers": 211
+    },
+    "04_DRIVES": {
+      "sha256": "9af9bb7e1379dc84eacd28821ca36bbd3c50a8d07acfa254545ac2476033fb7a",
+      "h_est": 8.21,
+      "m_est": 28.2,
+      "cm3_est": 67.8,
+      "x_mm": [
+        33.11,
+        201.89
+      ],
+      "y_mm": [
+        69.39,
+        138.8
+      ],
+      "layers": 265
+    },
+    "05_COVER": {
+      "sha256": "9c4afe75122ef00c7724b37cf873292d868ec0d155f459d120b3d40584445211",
+      "h_est": 18.13,
+      "m_est": 63.75,
+      "cm3_est": 153.3,
+      "x_mm": [
+        10.51,
+        237.3
+      ],
+      "y_mm": [
+        55.85,
+        153.55
+      ],
+      "layers": 335
+    }
+  }
+}

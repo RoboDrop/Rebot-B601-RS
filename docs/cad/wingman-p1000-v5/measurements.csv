@@ -1,0 +1,17 @@
+diagram,code,dimension_mm,value_mm,notes
+measure-barrel,A,male thread OD,15,reported across crests
+measure-barrel,B,shoulder to thread end,6,reported
+check-C,C,shoulder to end of white pusher,83,reported as shown in photo with handle removed. Verify repeatable rest after seating
+check-C,D1,black ring OD,13.5,corrected D. No separate tube diameter reported
+check-C,D2,large spring OD,13.5,approximately the same as D1 per operator
+measure-barrel,E,span of four pitches,6,reported as four intervals. 1.5 mm pitch if counted crest to crest over four intervals
+measure-ejector,F,rod width,7.2,reported
+measure-ejector,G,thickness near tip,3,reported at narrow end. Web under catch unknown
+measure-ejector,H,aperture length,3.5,along rod
+measure-ejector,I,aperture width,1.5,across rod
+measure-ejector,J,end to near edge of aperture,5,sets hole center 6.75 from end. Location relative to shoulder unmeasured
+measure-clearance,K,first stop stroke,,1000 setting
+measure-clearance,L,total depressed stroke,,1000 setting
+measure-clearance,M,tip ejection travel,,first release and safe limit separately
+measure-clearance,N,wood setback,,nearest obstruction
+measure-clearance,O,wood bottom depth,,from tool face

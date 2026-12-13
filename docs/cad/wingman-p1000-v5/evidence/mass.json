@@ -1,0 +1,111 @@
+{
+  "scope": "Estimate for empty assembly, no disposable tip. Verify scale, balance, cable forces and load independently. Tool face coordinates, mm, grams.",
+  "items": [
+    [
+      "03_receiver 06_finger 05_ram",
+      54,
+      [
+        -67.11,
+        8.46,
+        76.33
+      ]
+    ],
+    [
+      "01_mount 02_spine 04_bridge",
+      119,
+      [
+        -2.56,
+        -0.32,
+        39.92
+      ]
+    ],
+    [
+      "07_cover",
+      117,
+      [
+        -2.69,
+        -0.61,
+        97.91
+      ]
+    ],
+    [
+      "11N motors incl. screws",
+      244,
+      [
+        30.0,
+        -1.5,
+        79.0
+      ]
+    ],
+    [
+      "Wingman tool part",
+      156,
+      [
+        0.0,
+        0.0,
+        -11.56
+      ]
+    ],
+    [
+      "M8 module placement allowance",
+      24,
+      [
+        0.0,
+        -40.0,
+        -6.0
+      ]
+    ],
+    [
+      "Pigtail, perfboard, modules and wiring",
+      55,
+      [
+        8.0,
+        0.0,
+        102.0
+      ]
+    ],
+    [
+      "Rods and bushings",
+      22,
+      [
+        -28.0,
+        9.0,
+        79.0
+      ]
+    ],
+    [
+      "M6 screws with washers",
+      38,
+      [
+        0.0,
+        0.0,
+        7.0
+      ]
+    ],
+    [
+      "Remaining hardware",
+      24,
+      [
+        0.0,
+        0.0,
+        57.0
+      ]
+    ],
+    [
+      "Donor carried parts allowance",
+      38,
+      [
+        -128.0,
+        14.0,
+        79.0
+      ]
+    ]
+  ],
+  "total_g": 891,
+  "com_mm": [
+    -2.2,
+    -0.28,
+    55.71
+  ],
+  "gravity_moment_upper_Nm_at_face": 0.487
+}

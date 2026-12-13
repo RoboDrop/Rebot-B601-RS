@@ -1,0 +1,45 @@
+{
+  "scope": "Fit model only. Rigid solids at 0.5 mm intervals. Excludes wiring, physical tolerances, screw heads, electrical modules, flex, loads and the tip itself. The cartridge is an assumption.",
+  "volume_screen_threshold_mm3": 0.002,
+  "carriage_samples": 61,
+  "worst_overlap_mm3_and_stroke_mm": {},
+  "closed_meshes_and_reimported_steps_mm": {
+    "01_coupler": [
+      68.0,
+      67.98,
+      22.5
+    ],
+    "02_upper": [
+      222.0,
+      58.0,
+      52.0
+    ],
+    "03_lower": [
+      222.0,
+      58.0,
+      30.0
+    ],
+    "04_motor_seat": [
+      36.0,
+      51.8,
+      14.0
+    ],
+    "05_pusher": [
+      28.0,
+      48.0,
+      12.0
+    ],
+    "06_rocker": [
+      9.0,
+      32.0,
+      10.0
+    ],
+    "07_eject_fork": [
+      132.0,
+      24.6,
+      34.4
+    ]
+  },
+  "tool_side_step_intersection_mm3": 0,
+  "summed_print_solid_cm3": 270.14
+}

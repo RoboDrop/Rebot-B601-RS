@@ -1,0 +1,11 @@
+{
+  "donor": "United Scientific PMP1000, nominal 130 mm",
+  "motor": "StepperOnline 11N13S0754AA4-100RS",
+  "estimate_body_start": -75,
+  "estimate_body_end": -32,
+  "estimate_handle_diameter": 20,
+  "estimate_seated_rim_x": -118,
+  "estimate_cone_od_at_ring": 8.0,
+  "ring_id": 8.8,
+  "yaw_deg": -8.64
+}

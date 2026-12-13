@@ -1,0 +1,4 @@
+plate,layer_mm,layers,elapsed_h_est,filament_m_est,plastic_cm3_est,min_x,max_x,min_y,max_y
+01_receiver,0.15,320,6.41,17.60,42.3,24.20,218.80,82.20,127.80
+02_structure,0.2,268,11.18,38.83,93.4,35.70,214.30,20.20,182.83
+03_cover,0.2,320,10.98,38.15,91.7,35.70,214.30,66.20,143.80

@@ -1,0 +1,20 @@
+{
+  "scope": "Static only. Folded Home visual surfaces vs parked untipped assembly envelopes. Excludes wiring, electrical modules, bolts, wood, motion, calibration error and flex. Base datum is not a table survey.",
+  "dock_coupling_mm": [
+    159.145,
+    -166.542,
+    154.578
+  ],
+  "folded_upper_arm_azimuth_deg": 3.342,
+  "parked_axis_azimuth_deg": 3.341,
+  "parked_axis_elevation_deg": -0.014,
+  "min_pairwise_separating_plane_gap_mm": 23.5,
+  "closest_pair": [
+    "base_link/base_link.STL",
+    "03_lower"
+  ],
+  "projected_separation_mm": 23.5,
+  "limiting_link": "base_link",
+  "limiting_tool_envelope": "03_lower",
+  "low_point_above_base_datum_mm": 26.03
+}

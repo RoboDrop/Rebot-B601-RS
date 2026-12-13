@@ -1,0 +1,52 @@
+Wingman V4  /  ONiLAB 100–1,000 µL  /  Original Prusa i3 MK3S
+
+These ten jobs contain all 14 permanent V4 printed parts. Print each job once.
+Skip the original grouped V4 plates if using this set. Job numbers here are
+different from the part numbers and plate numbers in the original guide.
+
+The 3MF files contain geometry only. Import in millimeters at 100% scale,
+keep the supplied orientations and select your MK3S, 0.4 mm nozzle and PETG
+profile. Check the sliced preview before starting a job.
+
+01_FRONT_CLAMP   /   about 1 h 27 min   /   about 6.5 m filament
+02_HOOK_STOPS    /   about 21 min       /   about 1.4 m filament
+05_REAR_CLAMP    /   same geometry as the front clamp
+
+For these three jobs use 0.25 mm layers, 0.20 mm first layer, 5 perimeters,
+5 top and bottom layers, 35% gyroid and supports off. The estimates for 01
+and 02 are from CuraEngine at 45 mm/s nominal. Your slicer may differ.
+
+Start with the front clamp for a part you can install on the bench.
+Face the grooves toward one another around the fixed handle. The nominal
+center is 138 mm toward the nozzle from the unpressed plunger face. Use
+two M3 x 65 mm bolts with washers and nuts, or two lengths of M3 threaded
+rod with washers and nuts on both ends. Adjust length to your grip.
+Tighten evenly by hand, using thin firm rubber liners if needed. Stop if
+the handle deforms, the jaws bottom out without gripping, or anything binds.
+Keep moving parts free. The grip and position were estimated. Physical fit
+has not been confirmed. Check this before starting the larger parts.
+The rear clamp centers about 75 mm from the same face. For final mounting
+both clamps use M3 studs in the deck inserts, nominally 67 mm long.
+
+The two hook stops fit on either side of the stationary finger rest to keep
+the pipette from sliding along the deck. Each takes one 5 mm long M3 heat-set
+insert sized for the 4.2 mm pilot. Fit each stop with an M3 x 12 mm screw
+and a 1 mm washer through its deck slot. These parts need the deck to work.
+
+Other jobs use 0.20 mm layers, 5 perimeters, 6 top and bottom layers and
+35% gyroid. Review supports separately on each of these jobs.
+
+03_WINGMAN_FLANGE         Support the underside overhang from the bed.
+04_NECK                   Keep the broad face down.
+06_PISTON_AND_EJECTOR     Two slides. Keep the bearing bores clear.
+07_DRIVE_CAGE             Support the large horizontal openings.
+08_ELECTRONICS_CARRIER    Check the inside roof and horizontal passages.
+09_DECK                   Keep the 225 mm dimension along the bed's X axis.
+10_COVER                  Opening up. Check supports at the aperture and window.
+
+For final assembly refer to the V4 bench assembly section in
+wingman-p1000-v4/README.md and the hardware list in wingman-p1000-v4/BUY.md.
+Keep the arm powered off while checking actual fit, clearance to the timber,
+cables and latch with the assembly supported by hand. Check clearance with
+the cover installed before powered use. These prints alone do not automate
+the pipette.

@@ -1,0 +1,103 @@
+{
+  "scope": "Model only, sampled independent strokes. Uses operator measurements A\u2013J. Excludes actual mating thread, unknown hook and spring geometry, harness, compliance and contact physics. SPACE solids are envelopes.",
+  "interface_checks": {
+    "pitch_input_mm": 1.5,
+    "thread_depth_mm": 6.6,
+    "ram_to_seat_mm": 83.0,
+    "ring_and_spring_clearance_envelope_OD_mm": 13.5,
+    "guide_clearance_total_width_thickness_mm": [
+      0.806,
+      1.005
+    ],
+    "thread_sections_depth_minor_major_diameter_mm": [
+      [
+        1.05,
+        14.0967,
+        15.4
+      ],
+      [
+        3.2,
+        14.0967,
+        15.4
+      ],
+      [
+        5.9,
+        14.0967,
+        15.4
+      ]
+    ],
+    "entry_check": {
+      "ring_and_spring_OD_mm": [
+        13.5,
+        13.5
+      ],
+      "CAD_crest_diameter_mm": 14.1,
+      "STL_full_path_mm": 14.09603,
+      "plate_full_path_mm": 14.09603,
+      "plate_axis_XY_mm": [
+        46.0,
+        109.0
+      ],
+      "diametral_margin_mm": 0.59603,
+      "radial_margin_mm": 0.29802,
+      "nominal_radial_thread_overlap_mm": 0.45,
+      "status": "Concentric CAD clearance only. Check printed passage, thread seating and return by hand."
+    },
+    "stl_pitch_median_mm": 1.4999,
+    "stl_window_H_I_J_mm": [
+      3.5,
+      1.5,
+      5.0
+    ],
+    "stl_blade_F_G_mm": [
+      7.2,
+      3.0
+    ],
+    "reimported_STEP_seat_to_ram_mm": 83.0
+  },
+  "assembly_step_solid_count": 74,
+  "named_objects": 74,
+  "volume_screen_threshold_mm3": 0.002,
+  "independent_carriage_combinations": 1551,
+  "distinct_pair_offsets_checked": 34525,
+  "worst_overlap_mm3_and_stroke_mm": {},
+  "closed_meshes_and_reimported_steps_mm": {
+    "01_mount": [
+      65.99,
+      66.0,
+      53.5
+    ],
+    "02_spine": [
+      179.0,
+      78.0,
+      19.0
+    ],
+    "03_receiver": [
+      38.0,
+      46.0,
+      48.0
+    ],
+    "04_bridge": [
+      39.0,
+      65.0,
+      10.0
+    ],
+    "05_ram": [
+      16.0,
+      25.25,
+      19.0
+    ],
+    "06_finger": [
+      111.75,
+      16.0,
+      25.05
+    ],
+    "07_cover": [
+      179.0,
+      78.0,
+      64.0
+    ]
+  },
+  "tool_side_step_intersection_mm3": 0,
+  "summed_print_solid_cm3": 302.48
+}

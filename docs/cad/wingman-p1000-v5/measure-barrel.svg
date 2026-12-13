@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="608" viewBox="0 0 1050 456">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="#06756e"/></marker></defs>
+<style>text{font-family:Helvetica,Arial,sans-serif;fill:#183747;font-size:20px} .g{fill:#06756e;font-weight:bold;font-size:21px} .x,.d{stroke:#06756e;stroke-width:2;fill:none}.d{marker-start:url(#a);marker-end:url(#a)}.h{font-weight:bold;font-size:24px}</style>
+<rect width="1050" height="456" fill="white"/>
+<rect x="512" y="0" width="538" height="456" fill="#eef4f6"/>
+<text x="30" y="45" class="h">A + B   /   Black barrel thread</text>
+<g fill="#223441">
+<path d="M31 182H92V151H149V112H177V382H149V344H92V310H31Z"/>
+<path d="M177 145l8 -10h7l7 10 8 -10h7l7 10 8 -10h7l7 10 8 -10h7l7 10V349l-7 10h-7l-8 -10 -7 10h-7l-8 -10 -7 10h-7l-8 -10 -7 10h-7l-8 -10Z"/>
+</g>
+<path d="M190 143L184 352M212 143L206 352M234 143L228 352M256 143L250 352" fill="none" stroke="#536470" stroke-width="4"/>
+<path class="x" d="M177 80V145 M265 80V146 M252 135H354 M252 359H354"/>
+<path class="d" d="M179 93H263 M330 137V357"/>
+<text x="285" y="99" class="g">B   6 mm</text><text x="348" y="252" class="g">A   Ø15 mm</text>
+<text x="30" y="426">B starts at the flat shoulder beside the thread.</text>
+<text x="545" y="45" class="h">E   /   How pitch was interpreted</text>
+<path d="M555 262L585 201H595L625 262H655L685 201H695L725 262H755L785 201H795L825 262H855L885 201H895L925 262H955L985 201H995L1025 262V302H555Z" fill="#223441"/>
+<path d="M590 201V109 M690 201V138 M790 201V138 M890 201V138 M990 201V109" class="x" stroke-dasharray="5 4"/>
+<path class="d" d="M592 120H988"/>
+<text class="g" x="790" y="98" text-anchor="middle">6 mm across 4 intervals</text>
+<g class="g" text-anchor="middle"><text x="640" y="173">1</text><text x="740" y="173">2</text><text x="840" y="173">3</text><text x="940" y="173">4</text></g>
+<text x="545" y="347" class="g">6 ÷ 4 = 1.5 mm pitch</text>
+<text x="545" y="386">Four peaks alone span three intervals.</text>
+<text x="545" y="420">This sketch shows the counting method only.</text>
+</svg>

@@ -1,0 +1,13 @@
+[
+  {
+    "part": "body",
+    "triangles": 9590,
+    "max_coordinate_delta_before_placement_mm": 0.0,
+    "position_mm": [
+      121.07499980926514,
+      108.14999961853027,
+      -0.0
+    ],
+    "closed": true
+  }
+]

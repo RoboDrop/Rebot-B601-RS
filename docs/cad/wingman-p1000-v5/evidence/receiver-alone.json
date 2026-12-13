@@ -1,0 +1,14 @@
+{
+  "scope": "03 receiver alone, reference slice, 0.15 mm with 0.20 first layer. Assumes 0.45 mm bead width across the outer wall. Estimates only. No printer shrinkage, sag, strings, seam bulge, coil bow, positional error or tolerance included.",
+  "source": "CuraEngine \u00b7 prusa_i3_mk3.def.json",
+  "axis_XY_mm": [
+    128,
+    109
+  ],
+  "checked_layers": 320,
+  "method": "Minimum XY distance to a positive-extrusion line segment over all layers, twice this radius less nominal line width.",
+  "estimated_opening_mm": 14.028,
+  "nominal_radial_margin_at_13_5_mm": 0.264,
+  "elapsed_s": 16407.1,
+  "filament_m": 12.765
+}

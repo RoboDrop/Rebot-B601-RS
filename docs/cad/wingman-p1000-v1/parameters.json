@@ -1,0 +1,31 @@
+{
+  "units": "mm",
+  "fixed": {
+    "motor": "11N13S0754AA4-100RS",
+    "motor_max_width": 28.2, "motor_length": 34, "motor_hole_pitch": 23,
+    "screw_length": 100, "screw_lead": 2,
+    "donor": "Gilson PIPETMAN Classic F123602",
+    "catalogue_length": 284, "catalogue_mass_g": 120
+  },
+  "layout": {
+    "yaw_deg": -8.64, "rail_x_min": -100, "rail_x_max": 140,
+    "rail_top": 22, "plunger_z": 74, "motor_spacing": 30,
+    "plunger_rest_x": 60, "park_gap": 1.5,
+    "piston_max_sweep": 26, "eject_max_sweep": 14
+  },
+  "donor_estimates_replace_after_dry_fit": {
+    "clamp_stations_from_button": [137, 85],
+    "fixed_body_diameters": [26, 30],
+    "radial_liner_allowance": 1,
+    "hook_rear_from_button": 33,
+    "hook_reach_above_axis": 26,
+    "ejector_setback_from_button": 37,
+    "ejector_drop_below_axis": 21,
+    "tip_projection_beyond_nozzle": 80
+  },
+  "wood_scenarios": {
+    "edge_offsets_in_holder_frame": [35,45,55,65],
+    "beam_depth": 40, "coupling_to_table": [135,155],
+    "holder_yaw_deg": 4.525762
+  }
+}

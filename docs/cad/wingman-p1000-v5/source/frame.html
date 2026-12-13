@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wingman V5.2 · assembly explorer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f6;color:#163344;font:15px system-ui,sans-serif;height:100dvh;display:grid;grid-template-rows:auto 1fr auto}
+header,footer,nav,.row,.set{display:flex;align-items:center;gap:13px}header,footer{padding:18px 3vw;justify-content:space-between;flex-wrap:wrap;background:white}
+header{border-bottom:1px solid #d2dde2}h1{font-size:21px;margin:0;letter-spacing:-.7px}b{color:#00847e;font-variant-numeric:tabular-nums}small,footer{font-size:13px}button,select{border:1px solid #c7d4d9;background:white;color:inherit;border-radius:7px;font:inherit;padding:8px 13px;cursor:pointer}button.on{color:white;background:#123b46;border-color:#123b46}
+main{position:relative;min-height:0;background:radial-gradient(ellipse at center,#fff,#e9f0f3)}
+#stage{position:absolute;inset:0;overflow:hidden}canvas{display:block}#name,#status{position:absolute;left:3vw;font-size:13px;color:#426275;pointer-events:none}#name{bottom:17px}#status{top:16px}
+footer{border-top:1px solid #cfdbdf;gap:14px}.set{display:grid;gap:4px;min-width:155px;flex:1}.row{justify-content:space-between}input[type=range]{width:100%}input{accent-color:#00847e}#finger{accent-color:#df691f}#fingerv{color:#c35b12}
+aside{font-size:12px;color:#4e6371;width:100%;padding-top:9px;border-top:1px solid #e4ecee}
+@media(max-width:720px){header,footer{padding:10px 14px;gap:9px}button,select{font-size:12px;padding:6px 9px}h1{font-size:17px}nav{gap:6px}.set{min-width:112px}.row{gap:4px}#name{font-size:11px}main{min-height:240px}}
+</style>
+<header><h1>Wingman <b>V5.2</b>　<small>ONiLAB · P1000</small></h1>
+<nav><button id="assembly">Assembly</button><button id="drive">Inside</button><button id="explode">Exploded</button></nav>
+<select id="part" aria-label="Isolate a part"><option value="">All components</option></select></header>
+<main><div id="stage"></div><div id="status">Opening model…</div><div id="name">Drag to rotate · scroll to zoom · right drag to pan</div></main>
+<footer>
+<label class="set"><span class="row">Separation <b id="splitv"></b></span><input id="split" type="range" min="0" max="100"></label>
+<label class="set"><span class="row">Piston <b id="ramv"></b></span><input id="ram" type="range" min="0" max="23" step=".5"></label>
+<label class="set"><span class="row">Ejector <b id="fingerv"></b></span><input id="finger" type="range" min="0" max="16" step=".5"></label>
+<label><input type="checkbox" id="case" checked> Cover + board</label><label><input type="checkbox" id="donor" checked> Donor envelopes</label>
+<aside>Bench design · The blue and grey donor surfaces reserve space. Travel sliders show geometric checks only. The metal changer, cables, disposable tip and donor internals are omitted.</aside>
+</footer>
+<script>window.bytes='__BYTES__';window.layout=__LAYOUT__;</script><script>__CODE__</script></html>

@@ -1,0 +1,143 @@
+{
+  "scope": "Prototype geometry only. Reference solids are envelopes. Fasteners except as noted, cables, loaded flex, actual donor, latch, robot and electronics fit not proven.",
+  "validated_prints": {
+    "01_flange": {
+      "print_xyz_mm": [
+        68.0,
+        68.0,
+        24.5
+      ],
+      "solid_cm3": 44.82
+    },
+    "02_saddle_1": {
+      "print_xyz_mm": [
+        30.5,
+        56.0,
+        18.0
+      ],
+      "solid_cm3": 16.97
+    },
+    "03_strap_1": {
+      "print_xyz_mm": [
+        24.5,
+        56.0,
+        18.0
+      ],
+      "solid_cm3": 15.98
+    },
+    "04_saddle_2": {
+      "print_xyz_mm": [
+        30.5,
+        56.0,
+        18.0
+      ],
+      "solid_cm3": 15.55
+    },
+    "05_strap_2": {
+      "print_xyz_mm": [
+        24.5,
+        56.0,
+        18.0
+      ],
+      "solid_cm3": 14.95
+    },
+    "06_hook_stop": {
+      "print_xyz_mm": [
+        18.0,
+        19.0,
+        19.0
+      ],
+      "solid_cm3": 5.17
+    },
+    "07_motor_bridge": {
+      "print_xyz_mm": [
+        76.0,
+        55.0,
+        78.0
+      ],
+      "solid_cm3": 38.07
+    },
+    "08_plunger_slide": {
+      "print_xyz_mm": [
+        16.0,
+        50.0,
+        14.0
+      ],
+      "solid_cm3": 10.51
+    },
+    "09_eject_slide": {
+      "print_xyz_mm": [
+        51.0,
+        50.0,
+        21.0
+      ],
+      "solid_cm3": 16.06
+    },
+    "10_board_tray": {
+      "print_xyz_mm": [
+        108.0,
+        62.0,
+        24.0
+      ],
+      "solid_cm3": 26.24
+    },
+    "gauge_nose": {
+      "print_xyz_mm": [
+        58.0,
+        56.0,
+        18.0
+      ],
+      "solid_cm3": 7.0
+    },
+    "gauge_drive": {
+      "print_xyz_mm": [
+        78.0,
+        62.0,
+        18.0
+      ],
+      "solid_cm3": 8.13
+    }
+  },
+  "total_printed_solid_cm3_excluding_gauges": 204.32,
+  "parked_overlaps_mm3": [],
+  "swept_bounds": {
+    "08_plunger_slide": {
+      "travel_including_gap_mm": 26,
+      "interference_mm3": {
+        "07_motor_bridge": 0
+      },
+      "min_screw_beyond_motor_mm": 12.5,
+      "min_guide_past_slide_mm": 5.5
+    },
+    "09_eject_slide": {
+      "travel_including_gap_mm": 14,
+      "interference_mm3": {
+        "07_motor_bridge": 0
+      },
+      "min_screw_beyond_motor_mm": 24.5,
+      "min_guide_past_slide_mm": 17.5
+    }
+  },
+  "tool_side_8412_vs_flange_mm3": 0,
+  "M6_key_to_rail_min_mm": 1.821,
+  "wood": {
+    "depth_mm": 40,
+    "max_outreach_mm": {
+      "01_flange": 34.0,
+      "10_board_tray": 11.45,
+      "rail": 32.51
+    },
+    "nominal_gap_mm_by_edge_offset": {
+      "35": 1.0,
+      "45": 11.0,
+      "55": 21.0,
+      "65": 31.0
+    }
+  },
+  "deepest_below_coupling_mm": 126.0,
+  "nominal_table_gap_mm_by_coupling_height": {
+    "135": 9.0,
+    "155": 29.0
+  },
+  "zero_overlap_pass": true
+}

@@ -1,0 +1,18 @@
+{
+  "donor":"ONiLAB 7010101014, single channel 100-1000 uL, ASIN B07HPJQD5H",
+  "motor":"11N13S0754AA4-100RS",
+  "yaw_deg":-8.64,
+  "free_face_X":107,
+  "nominal_length":260,
+  "hook_setback":33,
+  "eject_setback":28,
+  "eject_axis_drop":18,
+  "grip_centres_X":[-31,32],
+  "reference_grip_radius":12.7,
+  "radial_bearing_allowance":0.08,
+  "gap":1.5,
+  "P_clearance_sweep":25,
+  "E_clearance_sweep":16,
+  "heatset_M3_bore":4.2,
+  "heatset_M4_bore":5.7
+}

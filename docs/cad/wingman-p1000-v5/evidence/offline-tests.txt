@@ -1,0 +1,12 @@
+test_repeatability (test_calibration.TestWater.test_repeatability) ... ok
+test_cannot_skip_tip_evidence (test_disposal.TestDisposal.test_cannot_skip_tip_evidence) ... ok
+test_fault_epoch_replay_and_hold_loss (test_disposal.TestDisposal.test_fault_epoch_replay_and_hold_loss) ... ok
+test_hold (test_disposal.TestDisposal.test_hold) ... ok
+test_air_and_reserve (test_flow.Timing.test_air_and_reserve) ... ok
+test_area_and_crossings (test_flow.Timing.test_area_and_crossings) ... ok
+test_no_silent_substitution (test_flow.Timing.test_no_silent_substitution) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.011s
+
+OK

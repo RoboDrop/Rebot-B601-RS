@@ -1,0 +1,12 @@
+{
+ "target": "ONiLAB 7010101014, ASIN B07HPJQD5H",
+ "motor": "11N13S0754AA4-100RS",
+ "yaw_deg": -8.64,
+ "estimate_length": 260,
+ "estimate_seat_centers_from_button": [132,94],
+ "estimate_seat_diameters": [26,30],
+ "estimate_eject_button_setback": 37,
+ "estimate_eject_button_drop": 22,
+ "estimate_hook_back_from_button": 35,
+ "radial_shim_space": 0.8
+}

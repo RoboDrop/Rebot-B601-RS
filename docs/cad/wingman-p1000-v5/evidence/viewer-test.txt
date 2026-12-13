@@ -1,0 +1,7 @@
+Explorer · 74 bodies  /  mm
+explode view and separation OK
+drive view and separation OK
+assembly view and separation OK
+P holds at 23 mm during E sweep to 16 mm in viewer only
+7 part selections OK
+Local only · no browser errors

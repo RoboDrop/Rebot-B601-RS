@@ -1,0 +1,20 @@
+{
+ "revision": "V5.2",
+ "yaw_deg": 171.36, "nose_datum_X": -92, "deck_Z": 51, "axis_Z": 79,
+ "P_axis_Y": 14, "axis_pitch": 31,
+ "reported_mm": {
+   "A_thread_OD":15.0, "B_thread_length":6.0, "C_seat_to_pusher":83.0,
+   "D1_ring_OD":13.5, "D2_spring_OD":13.5, "E_span":6.0, "E_pitches":4,
+   "F_rod_width":7.2, "G_tip_thickness":3.0,
+   "H_window_axial":3.5, "I_window_across":1.5, "J_end_to_window":5.0
+ },
+ "thread": {"untrimmed_profile_engagement":0.625,"ring_radial_clearance":0.30,"radial_root_clearance":0.20,"end_clearance":0.60,"entry_chamfer":0.85},
+ "return_bore_radius":9.003, "channel_offset":14.2005,"channel_z_offset":0.10,
+ "channel_depth":4.005,"channel_height":8.006,
+ "P_contact_station":65,"slide_travel_screen_P":23,"slide_travel_screen_E":16,
+ "unverified":{
+    "window_center_from_seat":-6.0,"web":1.20,"side_rim":1.0,
+    "nozzle_space_budget":110,"sleeve_length_budget":96
+ },
+ "rod_bore":4.15,"bearing_bore":8.16,"insert_M3":4.2,"insert_M4":5.7
+}

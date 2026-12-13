@@ -1,0 +1,107 @@
+{
+  "scope": "Fit model only. Rigid solids at 0.5 mm intervals. Excludes wiring, physical tolerances, screw heads, electrical modules, flex, loads and the tip itself. The cartridge and full collar travel are estimates, internal donor linkage omitted.",
+  "volume_screen_threshold_mm3": 0.002,
+  "independent_carriage_combinations": 1683,
+  "distinct_pair_offsets_checked": 26039,
+  "worst_overlap_mm3_and_stroke_mm": {},
+  "closed_meshes_and_reimported_steps_mm": {
+    "01_flange": [
+      68.0,
+      67.98,
+      26.5
+    ],
+    "02_neck": [
+      74.0,
+      32.0,
+      25.0
+    ],
+    "03_deck": [
+      225.0,
+      96.0,
+      6.0
+    ],
+    "04_saddle_front": [
+      27.0,
+      45.0,
+      14.0
+    ],
+    "05_cap_front": [
+      20.0,
+      45.0,
+      14.0
+    ],
+    "04_saddle_rear": [
+      27.0,
+      45.0,
+      14.0
+    ],
+    "05_cap_rear": [
+      20.0,
+      45.0,
+      14.0
+    ],
+    "06_hook_front": [
+      8.0,
+      18.0,
+      15.0
+    ],
+    "07_hook_rear": [
+      8.0,
+      18.0,
+      15.0
+    ],
+    "08_drive_cage": [
+      78.0,
+      64.0,
+      53.0
+    ],
+    "09_plunger": [
+      28.0,
+      68.0,
+      16.0
+    ],
+    "10_ejector": [
+      16.0,
+      68.0,
+      16.0
+    ],
+    "11_carrier": [
+      56.3,
+      63.0,
+      42.1
+    ],
+    "12_guard": [
+      225.0,
+      96.0,
+      67.0
+    ]
+  },
+  "tool_side_step_intersection_mm3": 0,
+  "summed_print_solid_cm3": 516.12,
+  "estimated_beam_gap_mm": {
+    "40": {
+      "35": 1.0,
+      "45": 9.0,
+      "55": 9.0,
+      "65": 10.44
+    },
+    "45": {
+      "35": 1.0,
+      "45": 4.0,
+      "55": 4.0,
+      "65": 6.63
+    },
+    "50": {
+      "35": 0.0,
+      "45": 0.0,
+      "55": 0.0,
+      "65": 5.29
+    },
+    "55": {
+      "35": 0.0,
+      "45": 0.0,
+      "55": 0.0,
+      "65": 5.29
+    }
+  }
+}

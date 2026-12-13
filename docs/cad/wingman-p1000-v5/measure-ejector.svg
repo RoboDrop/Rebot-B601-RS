@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="704" viewBox="0 0 1050 528">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="#06756e"/></marker></defs>
+<style>text{font-family:Helvetica,Arial,sans-serif;fill:#183747;font-size:20px} .g{fill:#06756e;font-weight:bold;font-size:21px} .x,.d{stroke:#06756e;stroke-width:2;fill:none}.d{marker-start:url(#a);marker-end:url(#a)}.h{font-weight:bold;font-size:24px}</style>
+<rect width="1050" height="528" fill="white"/>
+<rect x="713" width="337" height="528" fill="#eef4f6"/>
+<text x="32" y="46" class="h">06   /   Wide face of the printed finger</text>
+<text x="32" y="86">← Toward nozzle</text><text x="680" y="86" text-anchor="end">Toward motor →</text>
+<path d="M153 172H654V388H153Z M303 257.5H408V302.5H303Z" fill="#e6a56a" fill-rule="evenodd"/>
+<rect x="303" y="257.5" width="105" height="45" fill="#fff" stroke="#7c3d12" stroke-width="2"/>
+<path class="x" d="M153 172H65 M153 388H65 M303 257V136 M408 257V136 M408 257.5H489 M408 302.5H489 M153 388V451 M303 303V451"/>
+<path class="d" d="M84 174V386M305 151H406 M470 259V301 M155 432H301"/>
+<text x="87" y="148" class="g" text-anchor="middle">F   7.2</text><text x="355" y="130" text-anchor="middle" class="g">H   3.5</text>
+<text x="485" y="287" class="g">I   1.5</text><text x="228" y="468" text-anchor="middle" class="g">J   5.0</text>
+<text x="32" y="506">All values in mm. J ends at the first edge of the opening.</text>
+<text x="743" y="46" class="h">End view</text>
+<text x="743" y="86">Through the opening</text>
+<path d="M752 210H1004V315H969V252H904V210H852V252H787V315H752Z" fill="#e6a56a"/>
+<path class="x" d="M1004 210H1034M1004 315H1034"/>
+<path class="d" d="M1021 212V313"/>
+<text x="875" y="181" class="g" text-anchor="middle">G   3.0 overall</text>
+<path d="M819 233V362H945" fill="none" stroke="#a14316" stroke-width="2.5"/><circle cx="819" cy="233" r="5" fill="#a14316"/>
+<text x="742" y="394" style="font-weight:bold;fill:#a14316">1.2 mm web assumed</text>
+<text x="742" y="436">Check that the sleeve hook</text><text x="742" y="465">latches without forcing it.</text>
+</svg>

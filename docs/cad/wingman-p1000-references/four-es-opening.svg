@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="596" viewBox="0 0 1060 596">
+<title>FOUR E’S P1000 split fit gauge, front view</title>
+<desc>Profile from mooseahhh, ModularLiquidHandler-Ender3, CC BY 4.0. Opening width 33.73 mm and height 26.58 mm. Gauge thickness 3 mm.</desc>
+<rect x="0" y="0" width="1060" height="596" fill="#fbfcfb"/>
+<text x="42" y="38" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#007875" text-anchor="start">WINGMAN    /    P1000                                      FIT CHECK     •     DIMENSIONS IN MM</text>
+<text x="42" y="82" font-family="Arial, sans-serif" font-size="35" font-weight="700" fill="#163549" text-anchor="start">FOUR E’S  P1000     /     Clamp opening</text>
+<path d="M 42 103 L 1018 103" stroke="#9bb0b6" stroke-width="1" />
+<polygon points="505.326,518.000 505.326,152.157 68.000,152.157 68.000,335.693 118.000,335.693 118.603,328.043 119.820,320.408 121.646,312.788 124.070,305.184 127.081,297.595 130.667,290.020 134.813,282.459 139.507,274.912 144.735,267.379 150.484,259.858 156.743,252.351 163.501,244.856 170.749,237.374 178.481,229.904 186.692,222.446 195.378,215.000 285.230,202.157 421.320,265.334 428.911,275.062 435.622,284.749 441.427,294.394 443.980,299.200 446.291,303.995 448.354,308.778 450.163,313.550 451.711,318.309 452.992,323.056 453.999,327.791 454.727,332.512 455.170,337.220 455.326,341.915 455.194,346.596 454.773,351.264 454.065,355.919 453.077,360.560 451.811,365.189 450.274,369.805 448.473,374.409 446.413,379.000 444.102,383.581 441.546,388.149 435.718,397.253 428.968,406.315 421.320,415.334 364.029,439.648 283.041,468.000 195.378,468.000 187.579,460.904 180.161,453.817 173.124,446.740 166.473,439.673 160.211,432.616 154.346,425.568 148.883,418.531 143.830,411.505 139.197,404.488 134.993,397.483 131.228,390.489 127.912,383.506 125.054,376.535 122.665,369.576 120.754,362.628 119.329,355.693 68.000,355.693 68.000,518.000" fill="#163549"/>
+<polyline points="119.329,355.693 120.754,362.628 122.665,369.576 125.054,376.535 127.911,383.506 131.228,390.489 134.993,397.483 139.197,404.488 143.830,411.505 148.883,418.531 154.345,425.568 160.211,432.616 166.473,439.673 173.124,446.740 180.161,453.817 187.579,460.904 195.378,468.000 283.041,468.000 364.029,439.648 421.320,415.334 428.968,406.315 435.718,397.253 441.546,388.149 444.102,383.581 446.413,379.000 448.473,374.409 450.274,369.805 451.811,365.189 453.077,360.560 454.065,355.919 454.773,351.264 455.194,346.596 455.326,341.915 455.170,337.220 454.727,332.512 453.999,327.791 452.992,323.056 451.711,318.309 450.163,313.550 448.354,308.778 446.290,303.995 443.980,299.200 441.427,294.394 435.622,284.749 428.911,275.062 421.320,265.334 285.230,202.157 195.378,215.000 186.692,222.446 178.481,229.904 170.749,237.374 163.501,244.856 156.743,252.351 150.484,259.858 144.735,267.379 139.507,274.912 134.813,282.459 130.667,290.020 127.081,297.595 124.070,305.184 121.646,312.788 119.820,320.408 118.603,328.043 118.000,335.693" stroke="#17b8aa" stroke-width="3" fill="none"/>
+<path d="M 118 117 L 118 152.1572" stroke="#405e70" stroke-width="1" />
+<path d="M 118 152.1572 L 118 335.6933" stroke="#96dbd1" stroke-width="1.4" stroke-dasharray="5 5"/>
+<path d="M118 128 l10 4 l0 -8 Z" fill="#007875"/>
+<path d="M 455.32640000000004 117 L 455.32640000000004 152.1572" stroke="#405e70" stroke-width="1" />
+<path d="M 455.32640000000004 152.1572 L 455.32640000000004 341.9149" stroke="#96dbd1" stroke-width="1.4" stroke-dasharray="5 5"/>
+<path d="M455.32640000000004 128 l-10 -4 l0 8 Z" fill="#007875"/>
+<path d="M 118 128 L 455.32640000000004 128" stroke="#007875" stroke-width="1.6" />
+<rect x="243.66320000000002" y="113" width="86" height="30" fill="#fbfcfb"/>
+<text x="286.6632" y="135" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#007875" text-anchor="middle">33.73</text>
+<path d="M 285.2301 202.1572 L 505.32640000000004 202.1572" stroke="#96dbd1" stroke-width="1.4" stroke-dasharray="5 5"/>
+<path d="M 505.32640000000004 202.1572 L 560 202.1572" stroke="#405e70" stroke-width="1" />
+<path d="M549 202.1572 l-4 10 l8 0 Z" fill="#007875"/>
+<path d="M 283.0413 468 L 505.32640000000004 468" stroke="#96dbd1" stroke-width="1.4" stroke-dasharray="5 5"/>
+<path d="M 505.32640000000004 468 L 560 468" stroke="#405e70" stroke-width="1" />
+<path d="M549 468 l4 -10 l-8 0 Z" fill="#007875"/>
+<path d="M 549 202.1572 L 549 468" stroke="#007875" stroke-width="1.6" />
+<rect x="511" y="319.0786" width="76" height="33" fill="#fbfcfb"/>
+<text x="549" y="343.0786" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#007875" text-anchor="middle">26.58</text>
+<path d="M 34 335.6933 L 67 335.6933" stroke="#405e70" stroke-width="1" />
+<path d="M 45 335.6933 L 45 307.6933" stroke="#007875" stroke-width="1.6" />
+<path d="M45 335.6933 l4 -10 l-8 0 Z" fill="#007875"/>
+<path d="M 34 355.6933 L 67 355.6933" stroke="#405e70" stroke-width="1" />
+<path d="M 45 355.6933 L 45 383.6933" stroke="#007875" stroke-width="1.6" />
+<path d="M45 355.6933 l-4 10 l8 0 Z" fill="#007875"/>
+<text x="44" y="404.6933" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#007875" text-anchor="middle">2.00</text>
+<text x="286" y="328" font-family="Arial, sans-serif" font-size="21" font-weight="700" fill="#163549" text-anchor="middle">Handle opening</text>
+<text x="286" y="356" font-family="Arial, sans-serif" font-size="17" font-weight="400" fill="#405e70" text-anchor="middle">Split at left</text>
+<path d="M 602 135 L 602 517" stroke="#c9d5d7" stroke-width="1" />
+<text x="642" y="162" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#007875" text-anchor="start">PRINTABLE GAUGE</text>
+<text x="642" y="204" font-family="Arial, sans-serif" font-size="29" font-weight="700" fill="#163549" text-anchor="start">43.73 × 36.58 × 3.00</text>
+<text x="642" y="236" font-family="Arial, sans-serif" font-size="19" font-weight="400" fill="#405e70" text-anchor="start">Print flat at 100% scale.</text>
+<text x="642" y="263" font-family="Arial, sans-serif" font-size="19" font-weight="400" fill="#405e70" text-anchor="start">Slide on from the bare nozzle end.</text>
+<path d="M 642 295 L 1018 295" stroke="#c9d5d7" stroke-width="1" />
+<text x="642" y="336" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#007875" text-anchor="start">SOURCE CLAMP</text>
+<text x="642" y="377" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#163549" text-anchor="start">35.30 mm deep</text>
+<text x="642" y="411" font-family="Arial, sans-serif" font-size="19" font-weight="400" fill="#405e70" text-anchor="start">The opening includes any clearance</text>
+<text x="642" y="438" font-family="Arial, sans-serif" font-size="19" font-weight="400" fill="#405e70" text-anchor="start">the builder allowed. The handle may</text>
+<text x="642" y="465" font-family="Arial, sans-serif" font-size="19" font-weight="400" fill="#405e70" text-anchor="start">taper along its length.</text>
+<path d="M 42 547 L 1018 547" stroke="#9bb0b6" stroke-width="1" />
+<text x="42" y="575" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#405e70" text-anchor="start">Adapted from mooseahhh  /  ModularLiquidHandler-Ender3  /  CC BY 4.0</text>
+<text x="1018" y="575" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#405e70" text-anchor="end">Use the STL for printing</text>
+</svg>

@@ -1,0 +1,122 @@
+{
+  "folded_vs_parked": {
+    "scope": "Static only. Folded Home visual surfaces vs parked untipped assembly envelopes. Excludes wiring, electrical modules, wood, motion, calibration error and flex. Base datum is not a table survey.",
+    "dock_coupling_mm": [
+      159.145,
+      -166.542,
+      154.578
+    ],
+    "folded_upper_arm_azimuth_deg": 3.342,
+    "parked_axis_azimuth_deg": -176.659,
+    "parked_axis_elevation_deg": 0.014,
+    "min_pairwise_separating_plane_gap_mm": 31.51,
+    "closest_pair": [
+      "base_link/base_link.STL",
+      "07_cover"
+    ],
+    "projected_separation_mm": 31.51,
+    "limiting_link": "base_link",
+    "limiting_tool_envelope": "07_cover",
+    "low_point_above_base_datum_mm": 27.13
+  },
+  "holder_highest_z_coupling_mm": -3.528,
+  "z_gap_for_added_parts_including_M6_tips_mm": 4.528,
+  "scope": "For a slide in coupling XY only. Does not include the mating metal pair, M8 bodies or bends. Wood plane is a user-measurement scenario.",
+  "0": {
+    "folded_plane_gap_mm": 31.51,
+    "local_beam_axis_max_y_mm": 56.88,
+    "beam_gap_lower_bound_by_depth_then_setback_mm": {
+      "40": {
+        "35": 2.0,
+        "45": 11.0,
+        "55": 11.0,
+        "65": 13.67,
+        "80": 25.6
+      },
+      "45": {
+        "35": 2.0,
+        "45": 6.0,
+        "55": 6.0,
+        "65": 10.1,
+        "80": 23.89
+      },
+      "50": {
+        "35": 1.0,
+        "45": 1.0,
+        "55": 1.0,
+        "65": 8.18,
+        "80": 23.14
+      },
+      "55": {
+        "35": 0.0,
+        "45": 0.0,
+        "55": 0.0,
+        "65": 8.12,
+        "80": 23.12
+      },
+      "75": {
+        "35": 0.0,
+        "45": 0.0,
+        "55": 0.0,
+        "65": 8.12,
+        "80": 23.12
+      },
+      "100": {
+        "35": 0.0,
+        "45": 0.0,
+        "55": 0.0,
+        "65": 8.12,
+        "80": 23.12
+      }
+    }
+  },
+  "180": {
+    "folded_plane_gap_mm": 31.51,
+    "local_beam_axis_max_y_mm": 73.48,
+    "beam_gap_lower_bound_by_depth_then_setback_mm": {
+      "40": {
+        "35": 2.0,
+        "45": 11.0,
+        "55": 11.0,
+        "65": 12.15,
+        "80": 22.97
+      },
+      "45": {
+        "35": 2.0,
+        "45": 6.0,
+        "55": 6.0,
+        "65": 7.91,
+        "80": 21.03
+      },
+      "50": {
+        "35": 1.0,
+        "45": 1.0,
+        "55": 1.0,
+        "65": 5.26,
+        "80": 20.01
+      },
+      "55": {
+        "35": 0.0,
+        "45": 0.0,
+        "55": 0.0,
+        "65": 5.16,
+        "80": 15.44
+      },
+      "75": {
+        "35": 0.0,
+        "45": 0.0,
+        "55": 0.0,
+        "65": 0.0,
+        "80": 6.52
+      },
+      "100": {
+        "35": 0.0,
+        "45": 0.0,
+        "55": 0.0,
+        "65": 0.0,
+        "80": 6.52
+      }
+    }
+  },
+  "0_is_selected_yaw_deg": 171.36
+}
