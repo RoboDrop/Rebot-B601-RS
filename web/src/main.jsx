@@ -523,6 +523,10 @@ function App() {
         blend: Boolean(doc.blend),
         soft_wrist: Boolean(doc.soft_wrist),
         obstacles: doc.obstacles,
+      }).catch(error => {
+        if (/saved docking pose|fixed holder reference/.test(error.message))
+          throw Error(`${error.message}. If the holder moved, select its taught pose in Scene → Tool holder and click Set holder.`);
+        throw error;
       });
       if (current !== revision.current) return;
       setPlan(result);
@@ -1284,7 +1288,7 @@ function App() {
               startProblem={liveStartProblem(hardware, doc.tool, { online, locked })} captureProblem={liveCaptureIssue}
               commandProblem={liveCommandIssue} tapeLocked={liveTapeLocked} actions={liveActions}
               sources={liveSources} controller={liveController} />}
-            {tab === "scene" && <ScenePanel {...{ doc, edit, locked, hardware, transferTool }} />}
+            {tab === "scene" && <ScenePanel {...{ doc, edit, locked, hardware, transferTool, message }} />}
             {tab === "settings" && <>
               <div className="settings-actions">
                 <button onClick={() => setShowHotkeys(true)}>Hotkeys</button>

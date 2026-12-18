@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-06. This page says where Motion Studio stands: what works on
+Last updated 2026-12-17. This page says where Motion Studio stands: what works on
 the real arm, what is unverified or broken, the known issues, and the hardware
 checks still owed. Update it when one of those changes. Setup and architecture
 are in the [README](../README.md); day-to-day operation is in the
@@ -23,7 +23,7 @@ confirmed, and the server never enables torque on startup.
 | --- | --- | --- |
 | Telemetry, supervised execution, powered hold, fault holds | In daily use; fault and timing holds latch a fixed powered hold with gravity support | `tests/test_hardware.py`, `test_studio_safety.py`; arm sessions 11-26 to 12-06 |
 | Planning: direct, RRT detours, straight Cartesian, force moves | Working. Docking sequence plan time 74 s → 24 s (parallel collision helpers, same density and margins) | `.runtime/analysis/perf-2026-12-01/` |
-| Tool change at the holder (taught poses, force moves, press to seat) | Cycles run 2026-12-03; current project `projects/tool-change-cycle-taught-force-v4-2026-12-03.json`. Latch is not sensed | `.runtime/analysis/undock-2026-12-03/` |
+| Tool change at the holder (taught poses, force moves, press to seat) | Cycles run 2026-12-03 with `projects/tool-change-cycle-taught-force-v4-2026-12-03.json`. Latch is not sensed | `.runtime/analysis/undock-2026-12-03/` |
 | 200 Hz command rate | 0 skipped ticks, 0 overruns, lateness ≤ 0.43 ms; J2 tracking RMS −15 % vs 50 Hz | `.runtime/analysis/metal-inspired-2026-12-06/` |
 | Flow-through blending of Go-to-pose moves (opt-in) | Passes through poses at commanded speed; stopped time 3.96 → 1.46 s on Home → P1–P4 | same |
 | Drive torque-ripple feedforward (J1–J3) | 2026-12-06 refit: ripple left for the servo −65/−54/−21 %, 0.8–10 Hz wobble −48/−49/−11 % (J1/J2/J3) | `docs/hardware/drive-torque-ripple-2026-12-06.json` |
@@ -32,7 +32,15 @@ confirmed, and the server never enables torque on startup.
 | Live Guide / gravity teaching | J4 drift fixed (untouched J4 moved 0.04° in 10 s, was 16°). J2–J4 travel limit (45°, re-anchored at rest) stops runaway | `docs/hardware/gravity-distal-fit-2026-12-06.json`, `gravity-link3-fit-2026-12-06.json` |
 | Stiff steps (per-step **Stiff** on Go-to-pose, Move and Force steps; Live poses and moves) | Profile `stiff_gains` (kp 250 J1–J3 / 200 J4–J6, kd 10.7/12.9/12.9/5/5/5) blended over 0.3 s. Bare ±30 mm Y strokes, normal → stiff (12-06, 10 strokes each): error vs plan 1.47 → 1.00 mm, sideways 1.21 → 0.81 mm, Z wobble 1.55 → 1.07 mm, twist 0.42° → 0.28°, endpoint 0.91 → 0.60 mm; stroke torque noise unchanged, 0 overruns. Live stiff move verified (gains raised only while it ran) | `.runtime/analysis/wrist-tests-2026-12-06/` (`stiffrun.py`, `trace-ynormal/ystiff.json`, `live_stiff.py`) |
 | Switch 2 Pro Controller jogging, rewind and redo | Working | operator guide |
-| Test suite | 523 Python tests (parallel shards, ~65 s) + 120 JS tests, fake motors, no CAN | `npm test` |
+| Test suite | 523 Python tests (parallel shards) + 123 JS tests, fake motors, no CAN | `npm test` |
+
+## Project holder location
+
+**Scene → Tool holder → Set holder** takes a snapshot of a saved Wingman pose
+or Go to pose step. One undoable edit updates the scene, pose library, sequence
+(including repeats) and Home. The planner still checks the coupling position,
+orientation and collision geometry on both sides of a transfer. The new
+location has no physical latch verification.
 
 ## Unverified: hardware checks owed
 
@@ -140,8 +148,8 @@ commanded-torque gravity refit, so another run is optional, not owed.
 - **Workcell and model calibration.** The Nov 28 home fit leaves a 2.23 mm J4/J2
   gap and ~0.74° docked-face tilt. Probing (12-03) found the model-frame table
   dropping ~2.4 mm per 100 mm of reach; a −1.9° J2 offset only halves it, so
-  calibration is unchanged. The holder is registered to a hand-taught seat
-  (`docs/hardware/wingman-*-2026-12-03-taught.json`). A least-squares kinematic
+  calibration is unchanged. Each project stores its own taught holder location.
+  The December 3 seat measurements are historical evidence. A least-squares kinematic
   calibration from many poses would replace these hand fits.
 - **Folded-Home rest contact.** Released at Home the J4 motor rests on J2. Only
   that pair has a 0.7 mm overlap allowance (all others 0.5 mm) until a new

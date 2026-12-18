@@ -136,7 +136,8 @@ export default function PosePanel({
               </div>
             </Expansion>}
             {toolEditingId === p.id && <Expansion id={`pose-tool-${p.id}`}>
-              <PoseToolEditor {...{ doc, locked, edit, message }} pose={p} close={() => setToolEditingId(null)}
+              <PoseToolEditor key={JSON.stringify([p.tool_context, doc.tool_scene?.dock])}
+                {...{ doc, locked, edit, message }} pose={p} close={() => setToolEditingId(null)}
                 saveTool={isHome ? context => edit(d => withProjectHomeTool(d, context)) : undefined} />
             </Expansion>}
             {renaming?.id === p.id && <Expansion id={`pose-rename-${p.id}`}>

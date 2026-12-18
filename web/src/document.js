@@ -1,5 +1,5 @@
 import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
-import { validateToolScene, initialToolScene, validateToolContext } from './toolScene.js';
+import { validateToolScene, initialToolScene, toolSceneAt, validateToolContext } from './toolScene.js';
 import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT, FORCE_MOVE_MAX_FORCE_N, FORCE_MOVE_MAX_STROKE_M } from './sequence.js';
 import { defaultLiveTape, validateLiveTape } from './live.js';
 export const TOOLS = { gripper: "Parallel gripper · 7 motors", wingman: "Wingman v2 + robot side · 6 motors" };
@@ -36,6 +36,33 @@ export function setJointLimits(limits) {
     throw Error("Invalid joint limits from Motion Studio");
   LOW.splice(0, 7, ...limits.lower);
   HIGH.splice(0, 7, ...limits.upper);
+}
+// A holder is part of the workcell. Take one independent snapshot for each
+// place a tool scene can be restored from, without retargeting any movements.
+export function withProjectDock(doc, pose) {
+  if (doc.tool !== 'wingman' || !pose || (pose.kind && pose.kind !== 'move') ||
+      (pose.tool_context && pose.tool_context.tool !== 'wingman') ||
+      !pose.name?.trim() || pose.name.length > 80)
+    throw Error('Choose a named Wingman pose or Go to pose step.');
+  if (!Array.isArray(pose.q) || pose.q.length !== 7 || pose.q[6] !== 0 ||
+      !pose.q.slice(0, 6).every((v, i) => Number.isFinite(v) && v >= LOW[i] && v <= HIGH[i]))
+    throw Error('Choose a Wingman pose within the recorded joint limits. The holder has not moved.');
+  const dock = { name: pose.name.trim(), q: [...pose.q] };
+  const scene = doc.tool_scene ? { ...doc.tool_scene, dock } : toolSceneAt(dock);
+  function relocate(context) {
+    if (context?.tool !== 'wingman') return context;
+    // Legacy bare wrists have no scene. Keep the wrist empty and include
+    // the stationary holder when loading those poses or starting from Home.
+    const saved = context.tool_scene ?? { ...structuredClone(scene), attachment: 'docked', loads: {} };
+    return { ...context, tool_scene: { ...saved, dock: structuredClone(dock) } };
+  }
+  function update(item) {
+    if (item.kind === 'loop') return { ...item, steps: item.steps.map(update) };
+    return item.tool_context ? { ...item, tool_context: relocate(item.tool_context) } : item;
+  }
+  const homes = doc.home_tool_contexts;
+  return { ...doc, tool_scene: scene, poses: doc.poses.map(update), steps: doc.steps.map(update),
+    ...(homes?.wingman && { home_tool_contexts: { ...homes, wingman: relocate(homes.wingman) } }) };
 }
 // Retain saved poses even when a new recording narrows travel. Active limits
 // are enforced when editing/planning, never by silently dropping user projects.

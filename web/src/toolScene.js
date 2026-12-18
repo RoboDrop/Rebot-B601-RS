@@ -60,21 +60,25 @@ export function poseToolContext(doc, saved, choice) {
   if (tool === 'gripper' && choice === 'gripper') return { tool, tool_scene: null };
   if (tool !== 'wingman' || !['none', 'adapter', 'pipette'].includes(choice))
     throw Error('Choose a tool for this pose’s robot configuration.');
-  const scene = saved?.tool_scene ?? doc.tool_scene ?? initialToolScene(doc.poses);
+  const scene = saved?.tool_scene ?? doc.tool_scene;
   if (choice === 'none') return toolContext({ tool, tool_scene: scene ? { ...scene, attachment: 'docked' } : null });
-  if (!scene) throw Error('Place the holder from a saved “docked” pose in Scene before assigning an assembly.');
+  if (!scene) throw Error('Set the holder location in Scene → Tool holder before assigning an assembly.');
   const savedScene = saved?.tool_scene;
   const load = savedScene?.loads[choice] ?? doc.tool_scene?.loads[choice] ?? estimatedLoads()[choice];
   const tipScene = [savedScene, doc.tool_scene].find(s => s?.configuration === choice);
   return validateToolContext({ tool, tool_scene: { ...scene, configuration: choice, attachment: 'attached',
     loads: { [choice]: load }, tcp_m: tipScene?.tcp_m ?? catalogue.configurations[choice].tcp_m } });
 }
+export function toolSceneAt(dock) {
+  return { configuration: 'adapter', attachment: 'docked',
+    dock: structuredClone(dock),
+    loads: estimatedLoads(), tcp_m: [...catalogue.configurations.adapter.tcp_m] };
+}
+// Compatibility for old project files that predate the tool_scene field.
 export function initialToolScene(poses) {
   const matches = poses.filter(p => p.name.trim().toLowerCase() === 'docked');
   if (matches.length !== 1) return null;
-  return { configuration: 'adapter', attachment: 'docked',
-    dock: { name: matches[0].name, q: [...matches[0].q.slice(0, 6), 0] },
-    loads: estimatedLoads(), tcp_m: [...catalogue.configurations.adapter.tcp_m] };
+  return toolSceneAt({ name: matches[0].name, q: [...matches[0].q.slice(0, 6), 0] });
 }
 export function validateToolScene(scene, tool) {
   if (scene == null) return null;

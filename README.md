@@ -14,6 +14,11 @@ still supported). It does four things:
 **How to operate it:** [docs/operator-guide.md](docs/operator-guide.md).
 **Rules for changing the code:** [AGENTS.md](AGENTS.md).
 
+When the Wingman holder moves, open **Scene → Tool holder**, choose the newly
+taught pose or Go to pose step, and click **Set holder**. This updates the
+[project's holder location](docs/operator-guide.md#removable-wingman-tools-and-taught-poses)
+and keeps all joint targets and tool selections. Replan before playback.
+
 The repository lives at `~/Code/Rebot-B601-RS`. It was moved off iCloud on
 2026-12-01; absolute `~/Documents/ChatGPT/...` paths that remain in calibration
 receipts and CAD metadata are historical records, not paths the code reads.

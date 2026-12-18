@@ -8,7 +8,9 @@ import { URDFRobot, URDFJoint } from 'urdf-loader/src/URDFClasses.js';
 import { applyPose } from '../web/src/poseInteraction.js';
 import { applyJointProfile } from '../web/src/jointProfile.js';
 import { catalogue, initialToolScene, validateToolScene, toolContext, sameToolContext, installedTool, sameInstalledTool, toolContextLabel, poseToolChoice, poseToolContext, visualSceneKey } from '../web/src/toolScene.js';
-import { validateDocument, defaultDocument } from '../web/src/document.js';
+import { validateDocument, defaultDocument, withProjectDock, projectHomeTool, HIGH } from '../web/src/document.js';
+import { sequenceStartContext } from '../web/src/sequence.js';
+import { createHistory } from '../web/src/history.js';
 
 const dock = JSON.parse(readFileSync(new URL('../docs/hardware/wingman-dock-reference-2026-11-30.json', import.meta.url)));
 test('installed tool comparison agrees with Python while preserving pose and scene snapshots', () => {
@@ -110,6 +112,69 @@ test('saved dock is frozen', () => {
   assert.equal(initialToolScene([]), null);
   assert.equal(initialToolScene([...poses,...poses]), null);
   assert.throws(() => validateToolScene(scene,'gripper'));
+});
+test('a new holder location updates every scene in one edit and leaves all targets and loads intact', () => {
+  const scene = initialToolScene([{name:'Docked', q:dock.q}]);
+  const doc = { ...defaultDocument(), tool:'wingman', tool_scene:scene };
+  const empty = poseToolContext(doc,null,'none');
+  const loaded = poseToolContext(doc,null,'adapter');
+  loaded.tool_scene.loads.adapter.mass_kg = .201;
+  loaded.tool_scene.tcp_m = [.012, .002, -.007];
+  loaded.tool_scene.effort_envelope = {limit_nm:[8,8,8,4,4,4],source:'Test fixture'};
+  const q = [...dock.q]; q[0] += .023;
+  const seat = {name:'New seat', q, tool_context:empty};
+  const pickup = {...seat,kind:'move',tool_context:loaded,stiff:true,speed:2};
+  const move = {kind:'delta_xyz',name:'Slide',delta_xyz:[0,.01,0],tool_context:loaded};
+  const force = {...move,kind:'force_xyz',force_n:30,delta_xyz:[0,-.01,0]};
+  const original = validateDocument({...doc, poses:[seat,{...seat,q:dock.q,tool_context:loaded}],
+    steps:[{kind:'wait',name:'Wait',seconds:1},{kind:'loop',name:'Cycle',count:2,
+      steps:[{...seat,kind:'move'},pickup,move,force,{...seat,kind:'move'}]}],
+    home_tool_contexts:{wingman:empty,gripper:{tool:'gripper',tool_scene:null}}});
+  const before = structuredClone(original);
+  const history = createHistory();
+  history.record(original);
+  const updated = withProjectDock(original, original.poses[0]);
+  const expected = {name:'New seat',q:[...q]};
+  assert.deepEqual(updated, withProjectDock(original,original.steps[1].steps[1]));
+  assert.deepEqual(original,before);
+  const withoutDock = doc => JSON.stringify(doc,(k,v)=>k==='dock'?undefined:v);
+  assert.equal(withoutDock(updated),withoutDock(before));
+  assert.deepEqual(history.undo(updated),before);
+  assert.deepEqual(history.redo(before),updated);
+  for (const d of [updated, validateDocument(JSON.parse(JSON.stringify(updated)))]) {
+    const snapshots = [d.tool_scene,projectHomeTool(d).tool_scene,sequenceStartContext(d).tool_scene,
+      ...[...d.poses,...d.steps[1].steps].map(p=>p.tool_context.tool_scene)];
+    for (const s of snapshots) assert.deepEqual(s.dock,expected);
+    assert.equal(new Set(snapshots.map(s=>s.dock.q)).size,snapshots.length);
+    assert.equal(sequenceStartContext(d).tool_scene.attachment,'docked');
+  }
+  updated.poses[0].q[0] += .01;
+  assert.deepEqual(updated.tool_scene.dock,expected);
+});
+test('placing a holder keeps bare wrists empty, unassigned poses unassigned and gripper poses independent', () => {
+  const bare = {tool:'wingman',tool_scene:null};
+  const gripper = {tool:'gripper',tool_scene:null};
+  const pose = {name:'A new location', q:[...dock.q]};
+  const doc = validateDocument({...defaultDocument(),tool:'wingman',tool_scene:null,
+    poses:[pose,{...pose,tool_context:gripper},{...pose,tool_context:bare}],home_tool_contexts:{wingman:bare}});
+  const updated = withProjectDock(doc,doc.poses[0]);
+  assert.deepEqual(updated.tool_scene.dock,pose);
+  const named = {...doc,poses:[{...pose,name:'Docked'}]};
+  assert.throws(()=>poseToolContext(named,null,'adapter'),/Set the holder/);
+  assert.deepEqual(poseToolContext(updated,null,'adapter').tool_scene.dock,pose);
+  assert.equal(updated.poses[0].tool_context,null);
+  assert.deepEqual(updated.poses[1].tool_context,gripper);
+  for (const context of [updated.poses[2].tool_context, projectHomeTool(updated)]) {
+    assert.ok(sameInstalledTool(context,bare));
+    assert.equal(context.tool_scene.attachment,'docked');
+    assert.deepEqual(context.tool_scene.dock,pose);
+    assert.deepEqual(context.tool_scene.loads,{});
+  }
+  assert.throws(()=>withProjectDock({...doc,tool:'gripper'},pose),/Wingman/);
+  for (const bad of [doc.poses[1],{...pose,kind:'delta_xyz'}, {...pose,name:' '},
+    {...pose,q:[HIGH[0]+.001,...pose.q.slice(1)]}, {...pose,q:[...pose.q.slice(0,6),.01]}])
+    assert.throws(()=>withProjectDock(doc,bad),/Wingman/);
+  assert.equal(doc.tool_scene,null);
 });
 test('import and history retain tool state without asserting physical coupling', () => {
   const source = {...defaultDocument(),tool:'wingman',q:dock.q,poses:[{name:'docked',q:dock.q}]};

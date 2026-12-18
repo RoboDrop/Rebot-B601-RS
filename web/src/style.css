@@ -1336,6 +1336,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @keyframes sequence-pickup { from { transform: rotate(0); opacity: .6; } to { transform: rotate(-1deg); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sequence-slot { transition: none; } .sequence-drag-preview { animation: none; transform: none; } }
 .holder-settings { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+.holder-settings summary { overflow-wrap: anywhere; }
+.holder-settings label, .holder-settings p { display: block; margin: 12px 0 6px; font-size: 12px; line-height: 1.5; }
+.holder-settings select, .holder-settings small { display: block; width: 100%; margin-top: 5px; }
+.holder-settings small { font: 11px/1.6 var(--mono); }
 .holder-settings button { margin: 4px 4px 4px 0; }
 .tool-scene-panel > details { margin-top: 12px; }
 /* Live tab (right panel, 330-370 px; full width below 850 px). */

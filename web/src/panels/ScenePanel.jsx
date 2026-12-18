@@ -1,10 +1,53 @@
 import Help from "../Help.jsx";
-import React from "react";
-import { uid } from "../document.js";
-import { initialToolScene } from '../toolScene.js';
+import React, { useState } from "react";
+import { displayJointAngle, uid, withProjectDock } from "../document.js";
+import { sequenceEntries } from "../sequence.js";
+import { degrees } from "../utils.js";
+
+function ToolHolder({ doc, edit, locked, hardware, transferTool, message }) {
+  const [source, setSource] = useState('');
+  const dock = doc.tool_scene?.dock;
+  const usable = p => p.name.trim() && (!p.tool_context || p.tool_context.tool === 'wingman') && p.q[6] === 0;
+  const poses = doc.poses.filter(usable);
+  const steps = sequenceEntries(doc.steps).filter(({ step }) => step.kind === 'move' && usable(step));
+  const selected = poses.find(p => p.id === source) ?? steps.find(({ step }) => step.id === source)?.step;
+  const angles = q => q.slice(0, 6).map((v, i) =>
+    degrees(displayJointAngle(v, i, 'wingman')).toFixed(3) + '°').join(' · ');
+  function setHolder() {
+    if (locked || !selected) return;
+    try {
+      edit(d => withProjectDock(d, selected));
+      setSource('');
+      message(`Holder set from “${selected.name}” throughout this project. Replan to check the new location.`);
+    } catch (e) { message(e.message, true); }
+  }
+  return <details className="holder-settings">
+    <summary>Tool holder{dock && ` · ${dock.name}`}</summary>
+    {dock && <p>Current J1–J6 from Home<small>{angles(dock.q)}</small></p>}
+    <label>Holder location
+      <select value={selected ? source : ''} disabled={locked} onChange={e => setSource(e.target.value)}>
+        <option value="">Choose a saved pose or step…</option>
+        {poses.length > 0 && <optgroup label="Pose library">{poses.map((p, i) =>
+          <option key={p.id} value={p.id}>{i + 1} · {p.name}</option>)}</optgroup>}
+        {steps.length > 0 && <optgroup label="Sequence">{steps.map(({ step, number }) =>
+          <option key={step.id} value={step.id}>Step {number} · {step.name}</option>)}</optgroup>}
+      </select>
+    </label>
+    {selected && <p>Selected J1–J6 from Home<small>{angles(selected.q)}</small></p>}
+    <p className="muted">Use the taught coupling pose. This updates the holder in the scene, saved poses, sequence and Home. Joint targets and carried tools stay unchanged.</p>
+    <button className="accent" disabled={locked || !selected} onClick={setHolder}>Set holder</button>
+    {dock && <>
+      <button disabled={locked} onClick={() => edit(d => ({ ...d, q: [...d.tool_scene.dock.q] }))}>Load docking pose</button>
+      <button disabled={locked || hardware?.phase !== 'disconnected'} onClick={transferTool}>
+        {doc.tool_scene.attachment === 'attached' ? 'Return tool in preview' : 'Pick up tool in preview'}
+      </button>
+      <Help label="Preview transfer">Requires the docking pose and a disconnected simulation session. This only changes the preview. Pose and sequence tool selections define planned transfers.</Help>
+    </>}
+  </details>;
+}
 
 export default function ScenePanel({
-  doc, edit, locked, hardware, transferTool,
+  doc, edit, locked, hardware, transferTool, message,
 }) {
   return (
     <>
@@ -111,20 +154,7 @@ export default function ScenePanel({
         </div>
       ))}
       <Help label="Collision checks">CAD self-contact checks and a 2 mm margin for configured obstacles. The grid is not a floor obstacle. Small features and the physical workcell still need review.</Help>
-      {doc.tool === 'wingman' && <details className="holder-settings">
-        <summary>Tool holder{doc.tool_scene ? ` · ${doc.tool_scene.dock.name}` : ''}</summary>
-        {doc.tool_scene ? <>
-          <p className="muted">Fixed at the saved dock reference. Holder and tool-changer parts may contact each other. Arm, obstacle, harness and pipette collisions remain checked.</p>
-          <button disabled={locked} onClick={() => edit(d => ({ ...d, q: [...d.tool_scene.dock.q] }))}>Load docking pose</button>
-          <button disabled={locked || hardware?.phase !== 'disconnected'} onClick={transferTool}>
-            {doc.tool_scene.attachment === 'attached' ? 'Return tool in preview' : 'Pick up tool in preview'}
-          </button>
-          <Help label="Preview transfer">Requires the docking pose and a disconnected simulation session. This only changes the preview. Pose and sequence tool selections define planned transfers.</Help>
-        </> : <>
-          <p className="muted">Place the holder using one saved pose named “docked”.</p>
-          <button disabled={locked || !initialToolScene(doc.poses)} onClick={() => edit(d => ({ ...d, tool_scene: initialToolScene(d.poses) }))}>Place holder from docked pose</button>
-        </>}
-      </details>}
+      {doc.tool === 'wingman' && <ToolHolder {...{ doc, edit, locked, hardware, transferTool, message }} />}
     </>
   );
 }

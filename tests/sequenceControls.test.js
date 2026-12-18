@@ -4,6 +4,29 @@ import { createServer } from 'vite';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+test('holder placement offers saved poses and numbered joint steps, including repeats', async () => {
+  const server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},appType:'custom'});
+  try {
+    const {default:ScenePanel} = await server.ssrLoadModule('/web/src/panels/ScenePanel.jsx');
+    const {defaultDocument,withProjectDock} = await server.ssrLoadModule('/web/src/document.js');
+    const pose = {id:'saved',name:'Receiver',q:[0,1,1,0,0,0,0]};
+    const doc = {...defaultDocument(), tool:'wingman',poses:[pose],steps:[
+      {kind:'loop',id:'loop',count:2,steps:[{...pose,id:'step',kind:'move'},
+        {kind:'delta_xyz',name:'Relative slide',id:'relative'}]}]};
+    const render = (doc,locked) => renderToStaticMarkup(React.createElement(ScenePanel,{doc,locked}));
+    const html = render(doc,false);
+    assert.match(html,/value="saved">1 · Receiver/);
+    assert.match(html,/value="step">Step 1.1 · Receiver/);
+    assert.doesNotMatch(html,/Relative slide|Load docking pose/);
+    const placed = render(withProjectDock(doc,pose),true);
+    assert.match(placed,/Tool holder · Receiver/);
+    assert.match(placed,/<select disabled=""/);
+    assert.match(placed,/disabled="">Set holder/);
+    assert.match(placed,/disabled="">Load docking pose/);
+    assert.doesNotMatch(render({...doc,tool:'gripper'},false),/Set holder/);
+  } finally { await server.close(); }
+});
+
 test('sequence movement options expose millimeter deltas and Home-relative joint targets with speed and tool controls', async () => {
   const server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},appType:'custom'});
   try {

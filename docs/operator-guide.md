@@ -534,15 +534,26 @@ tool changes the editor only; it never connects hardware, enables motors or
 moves the arm. The original seven-motor gripper versus six-motor Wingman choice
 still requires disconnection.
 
-**Scene → Tool holder** places the holder from a frozen snapshot of the saved
-`docked` pose. Editing that library pose does not move the holder. **Settings →
-Load model & tool tip** edits sourced mass properties and TCP. Poses and sequence
-steps retain independent snapshots; changing a library pose does not rewrite
-existing steps. Edit a sequence step's tool label directly to change its snapshot.
+**To place or relocate the holder**, save the taught coupling pose, then open
+**Scene → Tool holder**. Choose the saved pose or a numbered **Go to pose** step
+under **Holder location**. Compare the current and selected angles (degrees from
+Home), then click **Set holder**. Any pose name works. This copies the full
+precision location into the scene, saved Wingman tool snapshots, sequence
+including repeats, and default Home. It clears the preview plan, sends no robot
+commands and can be undone in one edit.
+
+The holder stays fixed until you set it again. Editing a pose or changing its
+name leaves the holder and existing step targets alone. If a pickup or return
+still uses an old target, replace that step with the newly taught pose and
+check its tool and speed settings. **Plan sequence** checks the full path
+and both sides of the transfer. A successful plan cannot verify the latch.
+
+**Settings → Load model & tool tip** edits sourced mass properties and TCP.
+Edit a sequence step's tool label directly to change its snapshot.
 Old unassigned poses must be assigned before planning a removable-tool sequence.
 
 A sequence may start and end with different carried-tool states. For example,
-use the bare adapter on the first move, then move to `docked` with **No carried tool** selected,
+use the bare adapter on the first move, then move to the holder pose with **No carried tool** selected,
 then leave with another no-tool pose. The approach uses the carried geometry;
 at the dock a one-second stationary transfer interval switches to the docked
 geometry and unloaded wrist. To pick it up, arrive without the tool and select
@@ -610,20 +621,15 @@ retroactively rewrite saved pose or sequence load snapshots.
 For scene-only docking, expand **Scene → Tool holder**, load the docking pose,
 then choose **Pick up tool in preview** or **Return tool in preview** while disconnected. The holder stays
 fixed and the assembly changes parent between rack and wrist. These preview
-transfers only change the current editor tool state. Import
-`projects/wingman-docked-preview.json` to inspect the supplied geometry; it never
-executes automatically.
+transfers only change the current editor tool state.
 
 The supplier's **30 mm assembled stack** places the tool mounting face 6 mm
 beyond the existing coupling reference. The holder's separate CAD registration
 is provisional: the saved joint pose alone does not measure its mechanical
 mount. Source hashes, transforms and limitations are in
-`public/robot/tools/wingman/attachments/manifest.json`; the actual saved reference
-is retained in `docs/hardware/wingman-dock-reference-2026-12-01.json`, with the
-previous reference retained alongside it. The project
-`projects/rebot-holder-at-docked-2026-12-01.json` applies that Docked reference
-consistently to scene, pose, sequence and Home snapshots while preserving joint
-angles and carried tools. The supplied
+`public/robot/tools/wingman/attachments/manifest.json`. The project stores
+the active holder location. Dated measurements in `docs/hardware/` document
+past setups. The supplied
 upper pipette body is retained at its original scale. The missing lower chamber,
 collar and bare nozzle now come from `best_estimate_pipette_v2_symmetric_mm.stl`,
 rigidly registered and joined through the overlapping neck. The head and upper

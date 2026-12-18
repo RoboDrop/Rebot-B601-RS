@@ -254,7 +254,8 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
         {['move', 'delta_xyz', 'force_xyz'].includes(s.kind) && <>
           <button className="pose-tool-button" disabled={locked} aria-label={`Tool for step ${number}`}
             onClick={() => setToolEditing(toolEditing === s.id ? null : s.id)}>{toolContextLabel(s.tool_context)} ▾</button>
-          {toolEditing === s.id && <PoseToolEditor key={s.id} pose={s} {...{doc, locked, edit, message}}
+          {toolEditing === s.id && <PoseToolEditor key={JSON.stringify([s.tool_context, doc.tool_scene?.dock])}
+            pose={s} {...{doc, locked, edit, message}}
             close={() => setToolEditing(null)} saveTool={context => change(s.id, x => ({...x, tool_context: context}))} /> }
           <div className="step-timing"><label><input type="checkbox" aria-label={`Step ${number} custom speed`} checked={s.speed !== undefined} disabled={locked}
             onChange={e => change(s.id, x => { const { speed, ...rest } = x; return e.target.checked ? { ...x, speed: doc.speed } : rest; })} /> Step speed</label>
