@@ -1,8 +1,6 @@
 # Wingman V5.2 · ONiLAB 7010101014
 
-**Start with the [03 receiver STL](parts/03_receiver.stl) for a hand fit, or [plate 01](MK3S/01_receiver.3mf) for the receiver, ram and ejector finger together.** Print thread opening up at 100% scale. The [receiver alone](evidence/receiver-alone.json) takes about 4 h 33 min and 12.8 m of PETG using the plate 01 settings. Count it once if splitting that plate. The 13.5 mm ring and approximately 13.5 mm spring have 0.30 mm nominal clearance per side in the revised 14.10 mm opening. The shoulder-to-ram distance remains 83 mm. Printed fit and spring return still need a dry bench check.
-
-**Only the 03 receiver print changed from V5.1.** The two other plates and six other part STLs are unchanged. If upgrading from the original V5, use the revised 06 finger as well. The extended seat keeps the motors and Wingman mount in place. Defer hardware purchases and any screw machining until the donor interfaces and spring support are confirmed. Keep all donor parts intact.
+> **Archived V5.2 · Do not print this receiver or order this drive.** The barrel did not start threading. The [current Jubilee build](../wingman-p1000-v5-jubilee/README.md) restores the original body and uses different motors, wiring and current limits. Keep the material below for historical reference only.
 
 [Interactive assembly](Explorer.html) · [Assembled STEP](Wingman_V5.step) · [GLB](Wingman_V5.glb) · [Print plates](MK3S/) · [Part STLs and STEP files](parts/) · [Parameters](source/design.json)
 

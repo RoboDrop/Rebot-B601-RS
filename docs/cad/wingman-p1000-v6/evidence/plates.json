@@ -1,0 +1,98 @@
+{
+  "01_existing": [
+    {
+      "part": "body",
+      "triangles": 9590,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        121.07499980926514,
+        108.14999961853027,
+        -0.0
+      ],
+      "closed": true
+    }
+  ],
+  "02_structure": [
+    {
+      "part": "02_deck",
+      "triangles": 12926,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        15.5,
+        16.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "05_P_clamp",
+      "triangles": 2424,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        192.44999980926514,
+        139.0,
+        -1.0000000116860974e-07
+      ],
+      "closed": true
+    },
+    {
+      "part": "06_E_frame",
+      "triangles": 4116,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        109.64999961853027,
+        126.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "01_mount",
+      "triangles": 6750,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        20.99539711419493,
+        119.00000127695967,
+        -0.0
+      ],
+      "closed": true
+    }
+  ],
+  "03_frames": [
+    {
+      "part": "03_P_frame",
+      "triangles": 3984,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        35.64999961853027,
+        52.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "07_E_slider",
+      "triangles": 2172,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        119.10449981689453,
+        72.77525043487549,
+        -0.0
+      ],
+      "closed": true
+    }
+  ],
+  "04_cover": [
+    {
+      "part": "04_cover",
+      "triangles": 24564,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        15.5,
+        66.0,
+        8.563380276963625e-16
+      ],
+      "closed": true
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # V5 electrical assembly
 
+> **Archived V5.2 · Do not print this receiver or order this drive.** The barrel did not start threading. The [current Jubilee build](../wingman-p1000-v5-jubilee/README.md) restores the original body and uses different motors, wiring and current limits. Keep the material below for historical reference only.
+
 [Open the wiring sheet](wiring.svg) · [Purchasing list](BUY.md)
 
 ![Wiring diagram and M8 face views](wiring.png)

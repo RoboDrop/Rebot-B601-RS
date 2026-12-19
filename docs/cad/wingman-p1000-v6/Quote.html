@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wingman R4 · Three orders</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:light;scroll-padding:12px}body{margin:0;background:#f1f4f5;color:#182e3b;font:15px/1.48 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1130px;margin:auto;padding:30px 26px 70px}a{color:#00695f;text-decoration-color:#8ab5b1;text-underline-offset:3px}a:hover{color:#ac490f;text-decoration-color:currentColor}header{background:#123348;color:white;padding:25px 30px;border-radius:17px}header p{color:#cedee8;margin:0}header a{color:white}h1{margin:4px 0 13px;letter-spacing:-1.4px;font-size:clamp(27px,4vw,39px);line-height:1.17}h2{margin:0;letter-spacing:-.45px;font-size:23px}p{margin:.5em 0}.eyebrow{font-size:12px;font-weight:700;color:#91e5cc;letter-spacing:1.8px;text-transform:uppercase}
+.metrics{display:flex;flex-wrap:wrap;gap:10px 48px;border-top:1px solid #466173;padding-top:15px;margin-top:18px}.metrics span{font-size:13px;color:#cddce6}.metrics b{display:block;color:white;font-size:26px;letter-spacing:-.6px}.metrics span:first-child b{color:#98f4d2}
+nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin:16px 1px;font-size:14px;font-weight:600}nav a{white-space:nowrap}
+section{margin-top:19px;padding:22px 25px;background:white;border:1px solid #dce4e7;border-radius:15px}aside{margin:15px 0 0;border-left:4px solid #c07d37;padding:12px 18px;background:#fff7e8;color:#643a13;font-size:14px}aside a{color:inherit}
+small,.note{display:block;color:#506573;font-size:13px}small:empty{display:none}small{margin-top:3px}b{font-weight:650}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}.bar b{font-size:17px}button,.download{display:inline-block;background:#03695e;color:white;text-decoration:none;cursor:pointer;font:600 14px system-ui;padding:8px 12px;border:0;border-radius:7px}button:hover,.download:hover{background:#194b56;color:white}.lite{color:#165a55;background:#e9f3f1}input{font:inherit;color:inherit;accent-color:#007364}input[type=number]{max-width:85px;padding:5px;background:#f7fafc;border:1px solid #cbd9df;border-radius:5px;text-align:right;appearance:textfield}input::-webkit-inner-spin-button{appearance:none}input[type=checkbox]{width:18px;height:18px;margin:0 6px 0 0;vertical-align:middle}
+table{width:100%;border-collapse:collapse;margin:8px 0 0}th,td{text-align:right;padding:8px 5px;border-bottom:1px solid #e5ecef}th{font-size:13px;font-weight:600;color:#526875}th:first-child,td:first-child{text-align:left;padding-left:0}tfoot{font-weight:700}tfoot td{border:0}td:last-child{font-weight:650}.scroll{overflow:auto}
+.lines{margin-top:12px}.row{display:grid;grid-template-columns:48px minmax(155px,1fr) minmax(200px,1.65fr) 67px 70px;align-items:start;gap:10px;padding:11px 0;border-bottom:1px solid #e3eaed}.row:last-child{border:0;padding-bottom:1px}.row>:nth-child(n+4){text-align:right}.row>div{overflow-wrap:anywhere}.row>a,.part{font-weight:650}.legend{color:#506573;font-size:13px;font-weight:600;background:#f3f7f8;padding:7px 0}.qty,.legend>:first-child{text-align:center;font-weight:650}.extra .row:has(:checked){background:#eefaf6}.purpose{font-size:14px}.tag{font-size:12px;color:#0e766a;font-weight:750;letter-spacing:1px}.note a{font-weight:600}.cta{display:flex;gap:9px;flex-wrap:wrap;margin:10px 0}footer{margin-top:18px}#stock p{max-width:870px}
+@media(max-width:720px){main{padding:12px 10px 45px}section,header{padding:16px}.metrics{gap:10px 23px}.metrics b{font-size:21px}.metrics span{font-size:12px}.row{grid-template-columns:46px minmax(0,1fr) 64px;gap:3px 7px}.purpose{grid-column:2/-1}.row>strong{grid-column:3;grid-row:1}.row .each,.legend{display:none}.part{font-size:14px}.extra .qty{font-size:13px}table{min-width:610px;font-size:14px}h2{font-size:21px}small{font-size:12px}aside{padding:10px;font-size:13px}}
+@media print{body{font-size:10pt;background:white}main{padding:0}header{background:white;padding:0}header,header p,.metrics b,.metrics span,.metrics span:first-child b,.eyebrow{color:#123348}nav,button,.download{display:none}section{padding:10px 0;border:0;margin-top:10px}input[type=number]{border:0;background:white}h2,.bar,.legend{break-after:avoid}.row{break-inside:avoid;gap:6px;padding:6px 0}.purpose,small{font-size:9pt}.scroll{overflow:visible}a{text-decoration:none}.row{grid-template-columns:36px 1fr 1.4fr 49px 55px}table{min-width:0}}
+</style></head>
+<body><main><header><div class=eyebrow>Wingman · V6 R4 &nbsp; / &nbsp; One prototype</div>
+<h1>Electric pipette holder</h1>
+<p>31 line items across three checkouts. Pololu ships separately through DigiKey.</p>
+<div class=metrics aria-live=polite><span>Estimated remaining<b id=remaining></b></span><span>With paid DigiKey order<b id=total></b></span><span>Merchandise<b id=goods></b></span><span>Already paid<b>$42.53</b></span></div>
+</header>
+<nav><a href=#motors>1 &nbsp;StepperOnline</a><a href=#electronics>2 &nbsp;DigiKey</a><a href=#hardware>3 &nbsp;Bolt Depot</a><a href=#stock>Workshop supplies</a><a href="DigiKey-R4.csv" download>DigiKey CSV ↓</a><a href="Quote.csv" download>Full list ↓</a></nav>
+<aside><b>M8 fit depends on the modules.</b> This list fits a female robot socket (WM1-A-01-01-01) and a male tool socket (WM1-A-01-02-01). For a <b>female WM1-A-01-02-02a</b> only, replace the CDM818 line with one <a href="https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM817-08A-01MRA-1M-67/16682039">CDM817 male, 1 m ($14.98)</a> instead. That variant totals $201.51 remaining. The import and worksheet use the standard pair. Both leads are M8 A-coded, 8-pin, right-angle. The 1.5 m wrist route, 51 mm moving bend radius and elbow orientation remain unverified. <a href="https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure.pdf#page=21">Module drawings</a></aside>
+<section id=costs><div class=bar><h2>Delivered cost estimate</h2><button class=lite id=reset>Reset estimates</button></div>
+<p class=note>USD per shipment. Edit allowances or the tax rate locally. Changes last until reload. No supplier connection.</p>
+<div class=scroll><table><thead><tr><th>Checkout / shipper</th><th>Goods</th><th>Shipping</th><th>Duty</th><th>Tax</th><th>Delivered</th></tr></thead><tbody><tr id="r0"><td>1 · StepperOnline</td><td id=g0></td><td><input aria-label="Shipping for StepperOnline" type=number step=.01 min=0 id=f0 value="15.00"></td><td><input aria-label="Duty for StepperOnline" type=number step=.01 min=0 id=d0 value="7.00"></td><td id=t0></td><td id=v0></td></tr><tr id="r1"><td>2 · DigiKey</td><td id=g1></td><td><input aria-label="Shipping for DigiKey" type=number step=.01 min=0 id=f1 value="4.99"></td><td><input aria-label="Duty for DigiKey" type=number step=.01 min=0 id=d1 value="4.50"></td><td id=t1></td><td id=v1></td></tr><tr id="r2"><td>2 · Pololu via DigiKey</td><td id=g2></td><td><input aria-label="Shipping for Pololu" type=number step=.01 min=0 id=f2 value="6.50"></td><td><input aria-label="Duty for Pololu" type=number step=.01 min=0 id=d2 value="0.00"></td><td id=t2></td><td id=v2></td></tr><tr id="r3"><td>3 · Bolt Depot</td><td id=g3></td><td><input aria-label="Shipping for Bolt Depot" type=number step=.01 min=0 id=f3 value="9.00"></td><td><input aria-label="Duty for Bolt Depot" type=number step=.01 min=0 id=d3 value="0.00"></td><td id=t3></td><td id=v3></td></tr><tr id="r4"><td>4 · Home Depot pickup</td><td id=g4></td><td><input aria-label="Shipping for Home Depot" type=number step=.01 min=0 id=f4 value="0.00"></td><td><input aria-label="Duty for Home Depot" type=number step=.01 min=0 id=d4 value="0.00"></td><td id=t4></td><td id=v4></td></tr></tbody><tfoot><tr><td>Remaining</td><td id=sg></td><td id=sf></td><td id=sd></td><td id=st></td><td id=sv></td></tr></tfoot></table></div>
+<div class=bar><label>Tax rate &nbsp;<input id=rate type=number value=10.25 min=0 step=.01> %</label><a href="COST.md">Assumptions and alternatives</a></div>
+<p class=note>Tax applies to goods and duty in this estimate. If freight includes import charges, enter zero duty for that shipment. Workshop stock is assumed below. Actual charges are unknown until checkout.</p></section><section id=motors><div class=tag>ORDER 1 &nbsp; / &nbsp; 2 LINES</div><div class=bar><h2>StepperOnline</h2><b>$24.14 goods</b></div><p>One of each motor, from the same warehouse. Choose economy shipping. The plunger harness is in order 2.</p><div class="lines main"><div class="row legend"><span>Qty</span><span>Part number · direct link</span><span>Use</span><span>Each</span><span>Line</span></div><div class="row product" data-seller="StepperOnline">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.omc-stepperonline.com/27x30-8mm-pm-non-captive-linear-stepper-motor-0-46a-lead-1mm-0-039-length-120mm-28ln24l01-233">28LN24L01-233</a><small></small></div>
+        <div class="purpose">Plunger motor with 120 mm screw<small>Harness parts in DigiKey order</small></div>
+        <span class="each">$9.94</span><strong>$9.94</strong></div><div class="row product" data-seller="StepperOnline">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.omc-stepperonline.com/25-2x15mm-pm-captive-linear-stepper-motor-0-5a-lead-1-22mm-0-048-travel-13-5mm-25ln48l01-334">25LN48L01-334</a><small></small></div>
+        <div class="purpose">Ejector motor with 230 mm leads<small></small></div>
+        <span class="each">$14.20</span><strong>$14.20</strong></div></div></section><section id=electronics><div class=tag>ORDER 2 &nbsp; / &nbsp; 15 LINES</div><div class=bar><h2>DigiKey</h2><b>$109.98 goods</b></div><p>One import includes 12 direct lines and three fulfilled by Pololu. Add optional supplies separately. No items from the paid order are repeated.</p><div class=cta><a class=download download href="DigiKey-R4.csv">DigiKey import · 15 lines ↓</a><a class="download lite" href="Wiring.svg">Wiring diagram</a></div>
+<p class=note>Use the flex-rated Phoenix male on the wrist and the Same Sky female on the tool. Together they cost $41.08. Two 3 × 1 mm discs fill each magnet pocket. Cut PAD2 to 100 × 60 mm.</p><div class="lines main"><div class="row legend"><span>Qty</span><span>Part number · direct link</span><span>Use</span><span>Each</span><span>Line</span></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/molex/0511100660/1144838">0511100660</a><small>WM18577-ND</small></div>
+        <div class="purpose">Molex 2x3 receptacle<small></small></div>
+        <span class="each">$0.38</span><strong>$0.38</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/molex/0797581096/10483008">0797581096</a><small>900-0797581096-ND</small></div>
+        <div class="purpose">Molex 24 AWG 300 mm socket/socket<small>Four half-leads after route and cavity checks</small></div>
+        <span class="each">$1.40</span><strong>$2.80</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/panasonic-industry/EEU-FC1H470/266330">EEU-FC1H470</a><small>P10321-ND</small></div>
+        <div class="purpose">47 uF 50 V buck input<small></small></div>
+        <span class="each">$0.49</span><strong>$0.49</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/phoenix-contact/1404182/4080333">1404182</a><small>277-17002-ND</small></div>
+        <div class="purpose">Phoenix Contact male, M8 A, 8-pin right angle, 1.5 m PUR<small>Moving wrist. Standard female robot module.</small></div>
+        <span class="each">$24.51</span><strong>$24.51</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM818-08A-01FRA-1M-67/16682042">CDM818-08A-01FRA-1M-67</a><small>2223-CDM818-08A-01FRA-1M-67-ND</small></div>
+        <div class="purpose">Same Sky female, M8 A, 8-pin right angle, 1 m PVC<small>Fixed on removable tool. Requires male tool module.</small></div>
+        <span class="each">$16.57</span><strong>$16.57</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/triad-magnetics/WSU120-1000/3094981">WSU120-1000</a><small>237-1455-ND</small></div>
+        <div class="purpose">Triad 12 V 1 A US supply, 5.5 x 2.1 mm center positive<small>Standard positive center only. Paid axial fuse goes in the positive lead.</small></div>
+        <span class="each">$8.00</span><strong>$8.00</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/368/1528-1386-ND/5629434">Adafruit 368</a><small>1528-1386-ND</small></div>
+        <div class="purpose">2.1 mm female DC jack to screw terminals<small>Fixed end only, secure and insulate terminals</small></div>
+        <span class="each">$2.00</span><strong>$2.00</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/6181/26690434">Adafruit 6181</a><small>1528-6181-ND</small></div>
+        <div class="purpose">24 AWG silicone ribbon, 10 cores × 1 m<small>Split for short power leads, Hall wiring and jumpers. Mark both ends.</small></div>
+        <span class="each">$2.95</span><strong>$2.95</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">10</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/cnc-tech/109-UV100M-001/24420780">109-UV100M-001</a><small>1175-109-UV100M-001-ND</small></div>
+        <div class="purpose">100 mm UV nylon cable ties<small>8 installed. The 10-piece price break costs less than 8 singles.</small></div>
+        <span class="each">$0.032</span><strong>$0.32</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">4</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/radial-magnets-inc/8015/15276818">8015</a><small>469-8015-ND</small></div>
+        <div class="purpose">Radial Magnets N35 discs, 3 × 1 mm axial<small>Two face-to-face pairs. One 3 × 2 mm stack per axis.</small></div>
+        <span class="each">$0.29</span><strong>$1.16</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/busboard-prototype-systems/PAD2/19200351">PAD2</a><small>4526-PAD2-ND</small></div>
+        <div class="purpose">BusBoard PadBoard-2, 100 × 80 mm plated, 39 × 31<small>Trim to 100 × 60, retaining central 23 rows.</small></div>
+        <span class="each">$14.02</span><strong>$14.02</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/dfrobot/FIT0737/13688358">FIT0737</a><small>1738-FIT0737-ND</small></div>
+        <div class="purpose">DFRobot USB-A to RS485, CH340<small>Use A+, B− and GND. Leave 5 V disconnected.</small></div>
+        <span class="each">$8.50</span><strong>$8.50</strong></div><div class="row product" data-seller="Pololu">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/pololu/1182/10450403">1182</a><small>Pololu · 2183-1182-ND</small></div>
+        <div class="purpose">A4988 driver with header strips<small></small></div>
+        <span class="each">$9.19</span><strong>$18.38</strong></div><div class="row product" data-seller="Pololu">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/pololu/2843/10451170">2843</a><small>Pololu · 2183-2843-ND</small></div>
+        <div class="purpose">D24V5F5 5 V regulator with header<small></small></div>
+        <span class="each">$8.95</span><strong>$8.95</strong></div><div class="row product" data-seller="Pololu">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/pololu/965/26906582">965</a><small>Pololu · 2183-965-ND</small></div>
+        <div class="purpose">Pico header 1x40 split into 2x20<small></small></div>
+        <span class="each">$0.95</span><strong>$0.95</strong></div></div></section><section id=hardware><div class=tag>ORDER 3 &nbsp; / &nbsp; 14 LINES</div><div class=bar><h2>Bolt Depot</h2><b>$6.56 goods</b></div><p>Order individual pieces. Use the last two set screws as loose side pins, socket out, without torque. The cover traps them. Their wear in plastic is untested.</p><a href="ASSEMBLY.md#parts-used-in-the-model">Pin fit and assembly</a><div class="lines main"><div class="row legend"><span>Qty</span><span>Part number · direct link</span><span>Use</span><span>Each</span><span>Line</span></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">4</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22520">22520</a><small></small></div>
+        <div class="purpose">M6x16 cap, tool side<small></small></div>
+        <span class="each">$0.44</span><strong>$1.76</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22484">22484</a><small></small></div>
+        <div class="purpose">M4x12 cap, mount to deck<small></small></div>
+        <span class="each">$0.17</span><strong>$0.34</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22624">22624</a><small></small></div>
+        <div class="purpose">M3x12 90-degree flat head, body ears<small></small></div>
+        <span class="each">$0.18</span><strong>$0.36</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22779">22779</a><small></small></div>
+        <div class="purpose">M4x16 button, P flange<small></small></div>
+        <span class="each">$0.21</span><strong>$0.42</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">4</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22982">22982</a><small></small></div>
+        <div class="purpose">M4 hex nut, two P flange and two adapter<small></small></div>
+        <span class="each">$0.06</span><strong>$0.24</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22820">22820</a><small></small></div>
+        <div class="purpose">M3x12 button, E flange<small></small></div>
+        <span class="each">$0.15</span><strong>$0.30</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">12</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22981">22981</a><small></small></div>
+        <div class="purpose">M3 hex nut, two E flange, four cover, four feet, two ears<small></small></div>
+        <span class="each">$0.05</span><strong>$0.60</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22993">22993</a><small></small></div>
+        <div class="purpose">M3 DIN 985, P cross clamp only<small></small></div>
+        <span class="each">$0.10</span><strong>$0.10</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=22991">22991</a><small></small></div>
+        <div class="purpose">M2.5 hex nut, E output<small></small></div>
+        <span class="each">$0.05</span><strong>$0.05</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">4</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=4527">4527</a><small></small></div>
+        <div class="purpose">M6 zinc washer 6.4 ID, 12 OD, 1.4 to 1.8 thick<small></small></div>
+        <span class="each">$0.05</span><strong>$0.20</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">8</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=18940">18940</a><small></small></div>
+        <div class="purpose">M3x14 button, 4 feet and 4 cover<small></small></div>
+        <span class="each">$0.15</span><strong>$1.20</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=6383">6383</a><small></small></div>
+        <div class="purpose">M3x20 cap, P split clamp<small></small></div>
+        <span class="each">$0.07</span><strong>$0.07</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">4</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=7689">7689</a><small></small></div>
+        <div class="purpose">M2.5x5 pan, board fasteners<small></small></div>
+        <span class="each">$0.05</span><strong>$0.20</strong></div><div class="row product" data-seller="Bolt Depot">
+        <span class="qty">2</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://boltdepot.com/Product-Details?product=8702">8702</a><small></small></div>
+        <div class="purpose">M2.5 × 8 cup-point set screw, as captive side pin<small>Slip in by hand with socket out. No tapping or preload. See assembly note.</small></div>
+        <span class="each">$0.36</span><strong>$0.72</strong></div></div></section><section id=stock><div class=bar><h2>Supplies only if missing</h2><b id=extra></b></div>
+<p>Tick missing items to include them above. Epoxy and solder use a local pickup. Selecting PETG raises estimated DigiKey freight to $8.49. Hand tools, taps, soldering tools and a multimeter are assumed available.</p>
+<div class=cta><button class=lite id=all>Add all seven</button><button class=lite id=none>Clear supplies</button><a class=download href=#costs>Review updated total ↑</a></div><div class="lines extra"><div class="row legend"><span>Qty</span><span>Part number · direct link</span><span>Use</span><span>Each</span><span>Line</span></div><div class="row product" data-seller="DigiKey">
+        <span class="qty"><input type=checkbox aria-label="Add Adafruit 4559" data-shop="DigiKey" data-cents="995" >1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/4559/12396896">Adafruit 4559</a><small>DigiKey</small></div>
+        <div class="purpose">Multicolor heat shrink, 280 pieces<small>Insulation, fuse sleeves and wire ID. No marker needed.</small></div>
+        <span class="each">$9.95</span><strong>$9.95</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty"><input type=checkbox aria-label="Add CQT2-10MM" data-shop="DigiKey" data-cents="490" >1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/chip-quik-inc/CQT2-10MM/27526855">CQT2-10MM</a><small>DigiKey</small></div>
+        <div class="purpose">Chip Quik polyimide tape, 10 mm × 33 m<small>Board insulation, magnet retention and edge protection.</small></div>
+        <span class="each">$4.90</span><strong>$4.90</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty"><input type=checkbox aria-label="Add Adafruit 592" data-shop="DigiKey" data-cents="295" >1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/592/10669955">Adafruit 592</a><small>DigiKey</small></div>
+        <div class="purpose">USB-A to Micro-B data cable, 3 ft<small>Pico programming, only if missing.</small></div>
+        <span class="each">$2.95</span><strong>$2.95</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty"><input type=checkbox aria-label="Add Adafruit 5030" data-shop="DigiKey" data-cents="95" >1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/5030/14617347">Adafruit 5030</a><small>DigiKey</small></div>
+        <div class="purpose">USB-C plug to USB-A socket adapter<small>Only for a USB-C host without an available USB-A port or hub.</small></div>
+        <span class="each">$0.95</span><strong>$0.95</strong></div><div class="row product" data-seller="DigiKey">
+        <span class="qty"><input type=checkbox aria-label="Add HYPER-PETG TRANSPARENT 1KG" data-shop="DigiKey" data-cents="2369" id=petg>1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.digikey.com/en/products/detail/creality-3d/HYPER-PETG-TRANSPARENT-1KG/25021665">HYPER-PETG TRANSPARENT 1KG</a><small>DigiKey</small></div>
+        <div class="purpose">Creality Hyper PETG, 1.75 mm, 1 kg<small>Only if short of PETG. Allow about 0.4 kg plus contingency.</small></div>
+        <span class="each">$23.69</span><strong>$23.69</strong></div><div class="row product" data-seller="Home Depot">
+        <span class="qty"><input type=checkbox aria-label="Add 1943587" data-shop="Home Depot" data-cents="898" >1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.homedepot.com/p/205761597">1943587</a><small>Home Depot</small></div>
+        <div class="purpose">Loctite Quick Set epoxy, 0.85 oz syringe<small>Bond magnet stacks and sensors. Check polymer compatibility.</small></div>
+        <span class="each">$8.98</span><strong>$8.98</strong></div><div class="row product" data-seller="Home Depot">
+        <span class="qty"><input type=checkbox aria-label="Add 327788" data-shop="Home Depot" data-cents="988" >1</span>
+        <div><a class="part" rel="noreferrer" target="_blank" href="https://www.homedepot.com/p/100494065">327788</a><small>Home Depot</small></div>
+        <div class="purpose">Bernzomatic electronics rosin-core solder, 0.5 oz<small>Use electronics solder and a soldering iron. No plumbing flux.</small></div>
+        <span class="each">$9.88</span><strong>$9.88</strong></div></div><p class=note>All seven add $61.30 before shipping and tax. Default estimate if all seven are missing is $274.35 remaining and $316.88 including the paid order.</p></section>
+<footer class=note>The donor, fitted Jubilee receiver, Wingman set, two interface modules and printer are on hand. The original 11 DigiKey lines were paid once. Prototype fit, force and loaded docking are unverified.
+<nav><a href="BOM.csv">Full ledger</a><a href="Delivered.csv">Delivery estimates</a><a href="Quote.md">Text list</a><a href="Explorer.html">3D assembly</a><a href="ELECTRICAL.md">Pinouts</a></nav></footer>
+</main><script>const suppliers=["StepperOnline", "DigiKey", "Pololu", "Bolt Depot", "Home Depot"],base=[2414, 8170, 2828, 656, 0],heavy="8.49";
+const el=id=>document.getElementById(id), extras=Array.from(document.querySelectorAll('input[type=checkbox]'));
+const fmt=c=>'$'+(c/100).toFixed(2), cents=id=>Math.max(0,Math.round(100*Number(el(id).value||0)));
+function recompute(){
+ const values=base.slice(), totals=[0,0,0,0,0];let added=0;
+ for(const x of extras)if(x.checked){let c=Number(x.dataset.cents);values[suppliers.indexOf(x.dataset.shop)]+=c;added+=c}
+ values.forEach((g,i)=>{
+  el('r'+i).hidden=!g;
+  if(!g)return;
+  let f=cents('f'+i),d=cents('d'+i),t=Math.round((g+d)*cents('rate')/10000),v=g+f+d+t;
+  [g,f,d,t,v].forEach((c,j)=>{totals[j]+=c;if(j!==1&&j!==2)el('g f d t v'.split(' ')[j]+i).textContent=fmt(c)});
+ });
+ totals.forEach((v,i)=>el('s'+'gfdtv'[i]).textContent=fmt(v));
+ for(const [id,n] of Object.entries({remaining:totals[4],total:totals[4]+4253,goods:totals[0]}))el(id).textContent=fmt(n);
+ el('extra').textContent=fmt(added)+' selected';
+}
+function changeFreight(){let f=el('f1');if([Number(heavy),Number(f.defaultValue)].includes(Number(f.value)))f.value=el('petg').checked?heavy:f.defaultValue}
+document.addEventListener('input',e=>{if(e.target.id==='petg')changeFreight();recompute()});
+for(const k of ['all','none','reset'])el(k).onclick=()=>{
+ if(k==='reset')document.querySelectorAll('input[type=number]').forEach(f=>f.value=f.defaultValue);
+ extras.forEach(x=>x.checked=k==='all');changeFreight();recompute()
+};
+recompute();
+</script></body></html>

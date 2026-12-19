@@ -1,0 +1,30 @@
+{
+  "01_existing": {
+    "layers": 406,
+    "includes_support": false,
+    "minutes": 330.6,
+    "m": 14.61,
+    "PLA_g": 43.6
+  },
+  "02_structure": {
+    "layers": 268,
+    "includes_support": true,
+    "minutes": 905.8,
+    "m": 52.15,
+    "PLA_g": 155.5
+  },
+  "03_frames": {
+    "layers": 255,
+    "includes_support": true,
+    "minutes": 201.2,
+    "m": 8.95,
+    "PLA_g": 26.7
+  },
+  "04_cover": {
+    "layers": 375,
+    "includes_support": false,
+    "minutes": 925.2,
+    "m": 53.35,
+    "PLA_g": 159.1
+  }
+}

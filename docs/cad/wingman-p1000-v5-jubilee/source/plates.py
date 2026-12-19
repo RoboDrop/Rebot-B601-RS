@@ -16,11 +16,11 @@ def raw(name):
     return m
 def plate(dst,spec):
     sc=tm.Scene()
-    for name,x,y in spec:
+    for i,(name,x,y) in enumerate(spec):
         m=raw(name)
         m.units='mm'
         off=np.array([x-m.bounds.mean(0)[0],y-m.bounds.mean(0)[1],-m.bounds[0,2]])
-        sc.add_geometry(m,geom_name=name,node_name=name,transform=tm.transformations.translation_matrix(off))
+        sc.add_geometry(m,geom_name=name+str(i),node_name=name+str(i),transform=tm.transformations.translation_matrix(off))
     file=ROOT/'MK3S'/(dst+'.3mf')
     sc.export(file)
     with ZipFile(file) as z:assert z.testzip() is None
@@ -49,4 +49,10 @@ def plate(dst,spec):
 def first():
     a=plate('01_Jubilee_body',[('body',125,105)])
     (ROOT/'evidence/body-3mf.json').write_text(json.dumps(a,indent=2)+'\n')
-if __name__=='__main__':first()
+def all_plates():
+    first()
+    a=[plate('02_Jubilee_connectors',[('connector',101,105),('connector',149,105)]),
+       plate('03_structure',[('02_deck',125,57),('01_mount',85,151),('03_ejector_slide',165,151)]),
+       plate('04_cover',[('04_cover',125,105)])]
+    (ROOT/'evidence/later-plates.json').write_text(json.dumps(a,indent=2)+'\n')
+if __name__=='__main__':all_plates()

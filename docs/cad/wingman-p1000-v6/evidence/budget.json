@@ -1,0 +1,165 @@
+{
+  "scope": "Rough static empty tool. Includes support filament, assumed stock and cable allowances. No measured load.",
+  "mass_lines_g_face_mm": [
+    [
+      "existing receiver",
+      43.6,
+      [
+        -60.25,
+        0.13,
+        74.48
+      ]
+    ],
+    [
+      "01_mount",
+      43.472,
+      [
+        -0.01,
+        0.06,
+        15.37
+      ]
+    ],
+    [
+      "02_deck",
+      94.66,
+      [
+        12.01,
+        0.32,
+        55.29
+      ]
+    ],
+    [
+      "06_E_frame",
+      15.062,
+      [
+        83.61,
+        -0.04,
+        83.53
+      ]
+    ],
+    [
+      "05_P_clamp",
+      2.306,
+      [
+        5.17,
+        0.01,
+        73.5
+      ]
+    ],
+    [
+      "03_P_frame",
+      22.042,
+      [
+        32.79,
+        0.2,
+        79.97
+      ]
+    ],
+    [
+      "07_E_slider",
+      4.658,
+      [
+        35.51,
+        0.33,
+        108.27
+      ]
+    ],
+    [
+      "04_cover",
+      159.1,
+      [
+        16.12,
+        0.0,
+        105.48
+      ]
+    ],
+    [
+      "P including screw",
+      73.8,
+      [
+        46.0,
+        0.23,
+        79.6
+      ]
+    ],
+    [
+      "E",
+      34,
+      [
+        96.0,
+        0.33,
+        110.7
+      ]
+    ],
+    [
+      "metal tool side",
+      156,
+      [
+        0.0,
+        0.0,
+        -11.56
+      ]
+    ],
+    [
+      "tool module",
+      24,
+      [
+        0.0,
+        -40.0,
+        -6.0
+      ]
+    ],
+    [
+      "pigtail and populated board",
+      65,
+      [
+        9.0,
+        0.0,
+        120.0
+      ]
+    ],
+    [
+      "M6 hardware",
+      38,
+      [
+        0.0,
+        0.0,
+        7.0
+      ]
+    ],
+    [
+      "other hardware",
+      42,
+      [
+        20.0,
+        0.0,
+        74.0
+      ]
+    ],
+    [
+      "donor",
+      38,
+      [
+        -108.0,
+        0.23,
+        79.6
+      ]
+    ]
+  ],
+  "total_g": 855.7,
+  "face_COM_mm": [
+    8.43,
+    -1.03,
+    60.2
+  ],
+  "max_gravity_face_Nm": 0.51,
+  "new_filament_g": 341.3,
+  "loss_scenario": {
+    "cold_w": 4.04296,
+    "hot_w": 5.34603026576,
+    "other_w": 2.484,
+    "tool_input_w": 7.83003026576,
+    "current_at_11v_A": 0.711820933250909,
+    "dual_DC_hot_plus_other_w": 13.17606053152
+  }
+}

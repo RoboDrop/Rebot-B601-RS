@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="740" viewBox="0 0 1100 740">
+<defs>
+<style>text{font:22px Helvetica,Arial,sans-serif;fill:#183244} .h{font-size:31px;font-weight:bold}.small{font-size:19px}.dim{fill:#007e79;font-weight:bold;font-size:23px}.o{stroke:#f17c35;stroke-width:3;stroke-dasharray:6 5}.ext{stroke:#008982;stroke-width:1.6;fill:none}.m{stroke:#008982;stroke-width:2.4;marker-start:url(#a);marker-end:url(#a);fill:none}</style>
+<marker id="a" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="#008982"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f3f7fa"/>
+<text x="40" y="50" class="h">03   Travel and parking checks   /   mm</text>
+<rect x="26" y="80" width="1048" height="333" rx="20" fill="white"/>
+<text x="45" y="119" class="dim">Dry manual stroke · original handle at 1000 µL</text>
+<path d="M145 213H471V289H145Z" fill="#d1dce5"/><path d="M64 245H145V264H64Z" fill="#304557"/>
+<rect x="472" y="227" width="155" height="37" fill="#ccd7e2"/><rect x="628" y="210" width="28" height="69" rx="6" fill="#577fa7"/>
+<path class="o" d="M555 210V282 M514 210V282"/>
+<path class="ext" d="M555 209V168M514 282V319M656 174V318"/>
+<path class="m" d="M558 180H653M517 305H653"/>
+<text x="410" y="168" class="dim">K   First stop</text><text x="395" y="338" class="dim">L   Total to blowout</text>
+<rect x="222" y="289" width="186" height="32" fill="#91acce"/>
+<path class="o" d="M167 286V330"/><path class="ext" d="M167 331V364M222 324V364"/><path class="m" d="M170 351H219"/>
+<text x="74" y="389" class="dim">M   Sleeve travel to drop</text>
+<text x="718" y="171">Measure displacement from</text><text x="718" y="199">the same fixed edge at rest</text><text x="718" y="227">and at each stop.</text>
+<text x="718" y="280">Use one dry tip for M.</text><text x="718" y="308">Check that the plunger</text><text x="718" y="336">can stay held down.</text>
+<text x="43" y="469" class="h">Holder · section across the beam</text>
+<path d="M110 536H346V576H110Z" fill="#526878"/><path d="M228 503V722" class="o"/>
+<path d="M162 576H294V598H245V673H211V598H162Z" fill="#1d3447"/>
+<path d="M50 673H407V738H50Z" fill="#c5d6e3" stroke="#91acce" stroke-width="2"/>
+<path d="M450 498H585V649H450Z" fill="#e3bd96"/><text x="484" y="532">Wood</text>
+<path d="M89 576H643M450 649H643M450 649V683" class="ext"/>
+<path d="M231 627H447M628 579V646" class="m"/>
+<text x="276" y="619" class="dim">N   Setback</text><text x="644" y="620" class="dim">O</text>
+<text x="707" y="505">N   From the face centerline to</text><text x="707" y="533">the nearest timber or bolt.</text><text x="707" y="580">O   From the tool mounting face</text><text x="707" y="608">down to the lowest obstruction.</text>
+<text x="707" y="657" class="small">Include the real M8 bend and supports.</text><text x="707" y="687" class="small">Measure off-arm, fully supported.</text><text x="707" y="717" class="small">Schematic only · no robot motion.</text>
+<text x="64" y="713" class="small">Spine begins 51 below face</text>
+</svg>

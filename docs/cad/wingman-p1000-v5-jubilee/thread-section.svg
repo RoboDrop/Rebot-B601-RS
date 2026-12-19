@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="548" viewBox="0 0 1160 548">
+<rect width="1160" height="548" fill="#f2f6f6"/>
+<style>text{font-family:Helvetica,Arial,sans-serif;fill:#1a3445;font-size:19px}.t{font-weight:bold;font-size:30px}.tag{font-weight:bold;font-size:20px}.sub{font-size:17px;fill:#486172}.n{font-weight:bold;font-size:23px}</style>
+<text x="36" y="47" class="t">Where the barrel starts</text>
+<text x="36" y="79" class="sub">Sections through the two STL files at the same scale. The white area is the opening. Each view shows one side of the bore.</text>
+<g transform="translate(35,106)">
+    <rect width="535" height="392" rx="14" fill="white"/>
+    <text x="22" y="42" class="n">Jubilee  /  body.stl</text>
+    <text class="tag" x="510" text-anchor="end" y="41" style="fill:#007e79">USE</text>
+    <text x="28" y="94" class="sub">Entry</text><path stroke="#94a6ab" stroke-dasharray="5 5" d="M59 102V287"/>
+    <text x="498" y="94" class="sub" text-anchor="end">Deeper into body →</text>
+<polygon points="464.834,159.377 464.834,191.868 464.834,192.315 464.834,192.476 455.066,219.551 442.691,219.551 442.691,219.550 427.251,176.755 427.217,176.661 427.206,176.661 424.112,176.651 421.018,176.661 421.007,176.661 420.973,176.755 405.566,219.551 402.167,219.551 393.158,219.551 393.158,219.550 377.751,176.755 377.717,176.661 377.706,176.661 374.612,176.651 371.518,176.661 371.507,176.661 371.473,176.755 356.033,219.551 346.892,219.551 343.658,219.551 343.658,219.550 328.218,176.755 328.184,176.661 328.173,176.661 325.079,176.651 321.985,176.661 321.974,176.661 321.940,176.755 306.533,219.551 297.359,219.551 294.125,219.551 294.125,219.550 278.718,176.755 278.684,176.661 278.673,176.661 275.579,176.651 272.485,176.661 272.474,176.661 272.440,176.755 257.000,219.551 253.634,219.551 244.625,219.551 244.625,219.550 229.185,176.755 229.151,176.661 229.140,176.661 226.046,176.651 222.952,176.661 222.941,176.661 222.907,176.755 207.500,219.551 195.092,219.551 195.092,219.550 179.685,176.755 179.651,176.661 179.640,176.661 176.546,176.651 173.452,176.661 173.441,176.661 173.407,176.755 157.967,219.551 145.592,219.551 145.592,219.550 130.152,176.755 130.118,176.661 130.107,176.661 127.013,176.651 123.919,176.661 123.908,176.661 123.874,176.755 108.434,219.551 108.431,219.551 59.000,219.551 59.000,219.540 59.000,219.369 59.000,119.000 494.600,119.000 494.600,159.377 464.834,159.377" fill="#007e79"/>
+<path d="M23 296H512" stroke="#e1e8e9"/>
+    <text class="sub" x="24" y="326">Across inner thread crests</text><text class="sub" x="293" y="326">Across thread grooves</text>
+    <text class="n" x="24" y="363">Ø 14.90 mm</text><text class="n" x="293" y="363">Ø 17.50 mm</text></g>
+<g transform="translate(589,106)">
+    <rect width="535" height="392" rx="14" fill="white"/>
+    <text x="22" y="42" class="n">V5.2  /  03_receiver.stl</text>
+    <text class="tag" x="510" text-anchor="end" y="41" style="fill:#a54d34">RETIRED</text>
+    <text x="28" y="94" class="sub">Entry</text><path stroke="#94a6ab" stroke-dasharray="5 5" d="M59 102V287"/>
+    <text x="498" y="94" class="sub" text-anchor="end">Deeper into body →</text>
+<polygon points="59.000,206.450 59.000,119.000 494.600,119.000 494.600,168.401 336.200,168.401 316.400,182.184 296.600,195.967 276.800,209.750 276.800,226.300 269.437,213.348 268.344,211.429 262.888,211.428 262.156,211.428 249.969,232.850 231.031,232.850 219.057,211.779 218.844,211.403 218.762,211.403 212.656,211.405 212.341,211.957 200.469,232.850 181.532,232.850 169.344,211.434 168.422,211.433 163.156,211.435 160.050,216.881 150.968,232.850 132.031,232.850 119.844,211.455 118.077,211.455 113.656,211.457 101.469,232.850 85.400,232.850 78.757,226.207 70.344,211.465 67.728,211.464 64.156,211.466 64.081,211.531 59.000,206.450" fill="#a54d34"/>
+<path d="M23 296H512" stroke="#e1e8e9"/>
+    <text class="sub" x="24" y="326">Across inner thread crests</text><text class="sub" x="293" y="326">Across thread grooves</text>
+    <text class="n" x="24" y="363">Ø 14.10 mm</text><text class="n" x="293" y="363">Ø 15.40 mm</text></g>
+<text x="36" y="530" class="sub">Nominal diameters from CAD. This comparison does not establish the fit of a printed thread on your barrel.</text></svg>

@@ -1,0 +1,74 @@
+[
+  [
+    {
+      "part": "connector",
+      "triangles": 3504,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        49.04999923706055,
+        150.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "connector",
+      "triangles": 3504,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        97.04999923706055,
+        150.0,
+        -0.0
+      ],
+      "closed": true
+    }
+  ],
+  [
+    {
+      "part": "02_deck",
+      "triangles": 9560,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        25.0,
+        18.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "03_ejector_slide",
+      "triangles": 3532,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        142.0,
+        127.0,
+        9.323271533395587e-16
+      ],
+      "closed": true
+    },
+    {
+      "part": "01_mount",
+      "triangles": 5646,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        51.99539711419493,
+        118.00000127695967,
+        -0.0
+      ],
+      "closed": true
+    }
+  ],
+  [
+    {
+      "part": "04_cover",
+      "triangles": 17668,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        25.0,
+        66.0,
+        8.563380276963625e-16
+      ],
+      "closed": true
+    }
+  ]
+]

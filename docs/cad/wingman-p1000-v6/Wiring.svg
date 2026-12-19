@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="980" viewBox="0 0 1380 980">
+<style>
+text{font:18px Helvetica,Arial;fill:#143349} .h{font-size:31px;font-weight:bold}.b{font-weight:bold}.s{font-size:16px}.t{fill:#08746d;font-weight:bold;letter-spacing:2px}.warn{fill:#a4440c;font-weight:bold}rect{rx:10;fill:#edf3f6;stroke:#b7cad2}path{fill:none;stroke-width:3;stroke-linejoin:round} .red{stroke:#b7402f}.bus{stroke:#00786c}.vio{stroke:#6556a0}.black{stroke:#293e48}.wire{stroke:#427399}
+</style>
+<rect width="1380" height="980" fill="white" style="fill:white"/>
+<text x="36" y="49" class="h">Wingman V6 R4   /   Power, data and motor wiring</text><text x="1075" y="47" class="warn">V6 R4   ·   12 V</text>
+<text x="36" y="88" class="t">FIXED SIDE</text><text x="382" y="88" class="t">M8 PAIR</text><text x="713" y="88" class="t">REMOVABLE TOOL</text>
+<rect x="36" y="116" width="250" height="130"/><text x="54" y="149" class="b">Triad WSU120-1000</text><text x="54" y="180">12 V · 1 A · jack 368</text><text x="54" y="209">F1 in positive lead</text>
+<rect x="36" y="295" width="250" height="114"/><text x="54" y="330" class="b">DFRobot FIT0737</text><text x="54" y="358">USB-A to RS485</text><text x="54" y="386" class="s">Leave 5 V open</text>
+<rect x="382" y="116" width="225" height="293"/>
+<text x="397" y="141" class="s">Robot pins · OEM colors</text>
+<path class="red" d="M286 166H382M607 166H702"/><text x="399" y="172" class="b">1   White    +12 V</text>
+<path class="black" d="M286 218H382M286 314H320V218M607 218H702"/><text x="399" y="224" class="b">3   Green    0 V</text>
+<path class="bus" d="M286 347H382M286 385H382M607 347H702M607 385H702"/><text x="399" y="353">4   Yellow    A+</text><text x="399" y="391">5   Gray       B−</text>
+<text x="400" y="264" class="s">2, 6, 7, 8 individually</text><text x="400" y="285" class="s">insulated at both ends</text>
+<rect x="702" y="116" width="251" height="138"/><text x="719" y="147" class="b">12 V star and return</text><text x="719" y="181">47 µF / 50 V at buck</text><text x="719" y="212">1 kΩ bleed to 0 V</text>
+<rect x="1055" y="116" width="280" height="138"/><text x="1073" y="146" class="b">Pololu 2843   ·   5 V</text><text x="1073" y="176">OUT → both Hall supplies</text><text x="1073" y="205">OUT → 1N5819 anode</text><text x="1073" y="230">Band → VSYS 39</text>
+<path class="red" d="M953 166H1055M663 166V489H248V542M663 489H745V542"/><circle cx="663" cy="166" r="5" fill="#b7402f"/>
+<rect x="702" y="298" width="251" height="130"/><text x="719" y="327" class="b">MAX3485   ·   3V3</text><text x="719" y="354">6 A     4 DI ← TX</text><text x="719" y="388">7 B     1 RO → RX</text><text x="719" y="414">2 + 3 ← direction</text>
+<rect x="1055" y="298" width="280" height="130"/><text x="1073" y="328" class="b">Pico 2   ·   3V3 pin 36</text><text x="1073" y="356">GP0 / GP1 / GP2</text><text x="1073" y="385">GP12 / GP13   Hall P / E</text><text x="1073" y="412">GP6–11, 16, 17   drives</text>
+<path class="vio" d="M1190 254V298M953 359H1055M1186 428V467H190V542M686 467V542"/>
+<text x="36" y="454" class="s">Logic groups below   ·   violet</text><text x="36" y="512" class="s">VMOT   ·   red</text><text x="1004" y="513" class="s">Crossings without dots are separate.</text>
+<circle cx="686" cy="467" r="5" fill="#6556a0"/><circle cx="663" cy="489" r="5" fill="#b7402f"/>
+<rect x="36" y="542" width="404" height="164"/><rect x="517" y="542" width="404" height="164"/><rect x="998" y="542" width="337" height="164"/>
+<text x="55" y="575" class="b">P   ·   Pololu 1182</text><text x="55" y="607">STEP 6    DIR 7    /EN 8    /RST 16</text><text x="55" y="638">100 µF + 100 nF at VMOT</text><text x="55" y="673">1A, 1B, 2A, 2B → 3, 1, 4, 6</text>
+<text x="536" y="575" class="b">E   ·   Pololu 1182</text><text x="536" y="607">STEP 9    DIR 10    /EN 11    /RST 17</text><text x="536" y="638">100 µF + 100 nF at VMOT</text><text x="536" y="673">1A, 1B, 2A, 2B → BLK, RED, BLU, YEL</text>
+<text x="1016" y="575" class="b">2 × US5881   ·   UA</text><text x="1016" y="607">1 = 5 V     2 = 0 V     3 = OUT</text><text x="1016" y="638">OUT → GPIO, 10 kΩ to 3V3</text><text x="1016" y="673">100 nF at each sensor</text>
+<path class="vio" d="M1280 428V542"/><path class="wire" d="M215 706V744M705 706V744"/>
+<rect x="36" y="744" width="404" height="86"/><rect x="517" y="744" width="404" height="86"/>
+<text x="55" y="778" class="b">28LN24L01-233   ·   0.46 A</text><text x="55" y="807">Molex 51110-0660   ·   2 and 5 empty</text>
+<text x="536" y="778" class="b">25LN48L01-334   ·   0.50 A</text><text x="536" y="807">Four integral leads   ·   pair by meter</text>
+<text x="999" y="762" class="s">All grounds share 0 V at the star.</text><text x="999" y="789" class="s">VDD, sleep, modes → 3V3.</text><text x="999" y="816" class="s">Numbers on drives are GPIO IDs.</text>
+<text x="36" y="879" class="warn">Cold exchange only. Physically isolate power and data, remove USB and verify discharge before changing tools.</text>
+<text x="36" y="912">Trace each installed M8 path before assigning the tool leads. Wire colors apply only to the specified TripleA leads.</text>
+<text x="36" y="944">See ELECTRICAL.md for pull resistors, bypass capacitors, termination, connector orientation and current checks.</text>
+</svg>

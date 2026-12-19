@@ -1,0 +1,30 @@
+{
+  "01_Jubilee_body": {
+    "layers": 406,
+    "includes_support": false,
+    "minutes": 330.5,
+    "m": 14.61,
+    "PLA_g": 43.6
+  },
+  "02_Jubilee_connectors": {
+    "layers": 266,
+    "includes_support": true,
+    "minutes": 56.0,
+    "m": 1.97,
+    "PLA_g": 5.9
+  },
+  "03_structure": {
+    "layers": 268,
+    "includes_support": true,
+    "minutes": 799.7,
+    "m": 46.5,
+    "PLA_g": 138.7
+  },
+  "04_cover": {
+    "layers": 355,
+    "includes_support": false,
+    "minutes": 816.1,
+    "m": 47.86,
+    "PLA_g": 142.8
+  }
+}

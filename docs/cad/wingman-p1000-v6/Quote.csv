@@ -1,0 +1,39 @@
+Class,Checkout,Seller,Reference,Purchase quantity,Pack or piece,Purpose,USD merchandise,Supplier URL,Notes,Unit USD,DigiKey order code
+Proposed,StepperOnline,StepperOnline,28LN24L01-233,1,1,Plunger motor with 120 mm screw,9.94,https://www.omc-stepperonline.com/27x30-8mm-pm-non-captive-linear-stepper-motor-0-46a-lead-1mm-0-039-length-120mm-28ln24l01-233,Harness parts in DigiKey order,9.94,
+Proposed,StepperOnline,StepperOnline,25LN48L01-334,1,1,Ejector motor with 230 mm leads,14.20,https://www.omc-stepperonline.com/25-2x15mm-pm-captive-linear-stepper-motor-0-5a-lead-1-22mm-0-048-travel-13-5mm-25ln48l01-334,,14.2,
+Proposed,DigiKey,DigiKey,0511100660,1,1,Molex 2x3 receptacle,0.38,https://www.digikey.com/en/products/detail/molex/0511100660/1144838,,0.38,WM18577-ND
+Proposed,DigiKey,DigiKey,0797581096,2,1,Molex 24 AWG 300 mm socket/socket,2.80,https://www.digikey.com/en/products/detail/molex/0797581096/10483008,Four half-leads after route and cavity checks,1.4,900-0797581096-ND
+Proposed,DigiKey,DigiKey,EEU-FC1H470,1,1,47 uF 50 V buck input,0.49,https://www.digikey.com/en/products/detail/panasonic-industry/EEU-FC1H470/266330,,0.49,P10321-ND
+Proposed,DigiKey,DigiKey,1404182,1,1,"Phoenix Contact male, M8 A, 8-pin right angle, 1.5 m PUR",24.51,https://www.digikey.com/en/products/detail/phoenix-contact/1404182/4080333,Moving wrist. Standard female robot module.,24.51,277-17002-ND
+Proposed,DigiKey,DigiKey,CDM818-08A-01FRA-1M-67,1,1,"Same Sky female, M8 A, 8-pin right angle, 1 m PVC",16.57,https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM818-08A-01FRA-1M-67/16682042,Fixed on removable tool. Requires male tool module.,16.57,2223-CDM818-08A-01FRA-1M-67-ND
+Proposed,DigiKey,DigiKey,WSU120-1000,1,1,"Triad 12 V 1 A US supply, 5.5 x 2.1 mm center positive",8.00,https://www.digikey.com/en/products/detail/triad-magnetics/WSU120-1000/3094981,Standard positive center only. Paid axial fuse goes in the positive lead.,8.0,237-1455-ND
+Proposed,DigiKey,DigiKey,Adafruit 368,1,1,2.1 mm female DC jack to screw terminals,2.00,https://www.digikey.com/en/products/detail/adafruit-industries-llc/368/1528-1386-ND/5629434,"Fixed end only, secure and insulate terminals",2.0,1528-1386-ND
+Proposed,DigiKey,DigiKey,Adafruit 6181,1,1,"24 AWG silicone ribbon, 10 cores × 1 m",2.95,https://www.digikey.com/en/products/detail/adafruit-industries-llc/6181/26690434,"Split for short power leads, Hall wiring and jumpers. Mark both ends.",2.95,1528-6181-ND
+Proposed,DigiKey,DigiKey,109-UV100M-001,10,1,100 mm UV nylon cable ties,0.32,https://www.digikey.com/en/products/detail/cnc-tech/109-UV100M-001/24420780,8 installed. The 10-piece price break costs less than 8 singles.,0.032,1175-109-UV100M-001-ND
+Proposed,DigiKey,DigiKey,8015,4,1,"Radial Magnets N35 discs, 3 × 1 mm axial",1.16,https://www.digikey.com/en/products/detail/radial-magnets-inc/8015/15276818,Two face-to-face pairs. One 3 × 2 mm stack per axis.,0.29,469-8015-ND
+Proposed,DigiKey,DigiKey,PAD2,1,1,"BusBoard PadBoard-2, 100 × 80 mm plated, 39 × 31",14.02,https://www.digikey.com/en/products/detail/busboard-prototype-systems/PAD2/19200351,"Trim to 100 × 60, retaining central 23 rows.",14.02,4526-PAD2-ND
+Proposed,DigiKey,DigiKey,FIT0737,1,1,"DFRobot USB-A to RS485, CH340",8.50,https://www.digikey.com/en/products/detail/dfrobot/FIT0737/13688358,"Use A+, B− and GND. Leave 5 V disconnected.",8.5,1738-FIT0737-ND
+Proposed,DigiKey,Pololu,1182,2,1,A4988 driver with header strips,18.38,https://www.digikey.com/en/products/detail/pololu/1182/10450403,,9.19,2183-1182-ND
+Proposed,DigiKey,Pololu,2843,1,1,D24V5F5 5 V regulator with header,8.95,https://www.digikey.com/en/products/detail/pololu/2843/10451170,,8.95,2183-2843-ND
+Proposed,DigiKey,Pololu,965,1,1,Pico header 1x40 split into 2x20,0.95,https://www.digikey.com/en/products/detail/pololu/965/26906582,,0.95,2183-965-ND
+Proposed,Bolt Depot,Bolt Depot,22520,4,1,"M6x16 cap, tool side",1.76,https://boltdepot.com/Product-Details?product=22520,Order individual pieces,0.44,
+Proposed,Bolt Depot,Bolt Depot,22484,2,1,"M4x12 cap, mount to deck",0.34,https://boltdepot.com/Product-Details?product=22484,Order individual pieces,0.17,
+Proposed,Bolt Depot,Bolt Depot,22624,2,1,"M3x12 90-degree flat head, body ears",0.36,https://boltdepot.com/Product-Details?product=22624,Order individual pieces,0.18,
+Proposed,Bolt Depot,Bolt Depot,22779,2,1,"M4x16 button, P flange",0.42,https://boltdepot.com/Product-Details?product=22779,Order individual pieces,0.21,
+Proposed,Bolt Depot,Bolt Depot,22982,4,1,"M4 hex nut, two P flange and two adapter",0.24,https://boltdepot.com/Product-Details?product=22982,Order individual pieces,0.06,
+Proposed,Bolt Depot,Bolt Depot,22820,2,1,"M3x12 button, E flange",0.30,https://boltdepot.com/Product-Details?product=22820,Order individual pieces,0.15,
+Proposed,Bolt Depot,Bolt Depot,22981,12,1,"M3 hex nut, two E flange, four cover, four feet, two ears",0.60,https://boltdepot.com/Product-Details?product=22981,Order individual pieces,0.05,
+Proposed,Bolt Depot,Bolt Depot,22993,1,1,"M3 DIN 985, P cross clamp only",0.10,https://boltdepot.com/Product-Details?product=22993,Order individual pieces,0.1,
+Proposed,Bolt Depot,Bolt Depot,22991,1,1,"M2.5 hex nut, E output",0.05,https://boltdepot.com/Product-Details?product=22991,Order individual pieces,0.05,
+Proposed,Bolt Depot,Bolt Depot,4527,4,1,"M6 zinc washer 6.4 ID, 12 OD, 1.4 to 1.8 thick",0.20,https://boltdepot.com/Product-Details?product=4527,Order individual pieces,0.05,
+Proposed,Bolt Depot,Bolt Depot,18940,8,1,"M3x14 button, 4 feet and 4 cover",1.20,https://boltdepot.com/Product-Details?product=18940,Order individual pieces,0.15,
+Proposed,Bolt Depot,Bolt Depot,6383,1,1,"M3x20 cap, P split clamp",0.07,https://boltdepot.com/Product-Details?product=6383,Order individual pieces,0.07,
+Proposed,Bolt Depot,Bolt Depot,7689,4,1,"M2.5x5 pan, board fasteners",0.20,https://boltdepot.com/Product-Details?product=7689,Order individual pieces,0.05,
+Proposed,Bolt Depot,Bolt Depot,8702,2,1,"M2.5 × 8 cup-point set screw, as captive side pin",0.72,https://boltdepot.com/Product-Details?product=8702,Slip in by hand with socket out. No tapping or preload. See assembly note.,0.36,
+Stock check,DigiKey,DigiKey,Adafruit 4559,1,1,"Multicolor heat shrink, 280 pieces",9.95,https://www.digikey.com/en/products/detail/adafruit-industries-llc/4559/12396896,"Stock check. Insulation, fuse sleeves and wire ID. No marker needed.",9.95,
+Stock check,DigiKey,DigiKey,CQT2-10MM,1,1,"Chip Quik polyimide tape, 10 mm × 33 m",4.90,https://www.digikey.com/en/products/detail/chip-quik-inc/CQT2-10MM/27526855,"Stock check. Board insulation, magnet retention and edge protection.",4.9,
+Stock check,DigiKey,DigiKey,Adafruit 592,1,1,"USB-A to Micro-B data cable, 3 ft",2.95,https://www.digikey.com/en/products/detail/adafruit-industries-llc/592/10669955,"Stock check. Pico programming, only if missing.",2.95,
+Stock check,DigiKey,DigiKey,Adafruit 5030,1,1,USB-C plug to USB-A socket adapter,0.95,https://www.digikey.com/en/products/detail/adafruit-industries-llc/5030/14617347,Stock check. Only for a USB-C host without an available USB-A port or hub.,0.95,
+Stock check,DigiKey,DigiKey,HYPER-PETG TRANSPARENT 1KG,1,1,"Creality Hyper PETG, 1.75 mm, 1 kg",23.69,https://www.digikey.com/en/products/detail/creality-3d/HYPER-PETG-TRANSPARENT-1KG/25021665,Stock check. Only if short of PETG. Allow about 0.4 kg plus contingency.,23.69,
+Stock check,Home Depot,Home Depot,1943587,1,1,"Loctite Quick Set epoxy, 0.85 oz syringe",8.98,https://www.homedepot.com/p/205761597,Stock check. Bond magnet stacks and sensors. Check polymer compatibility.,8.98,
+Stock check,Home Depot,Home Depot,327788,1,1,"Bernzomatic electronics rosin-core solder, 0.5 oz",9.88,https://www.homedepot.com/p/100494065,Stock check. Use electronics solder and a soldering iron. No plumbing flux.,9.88,

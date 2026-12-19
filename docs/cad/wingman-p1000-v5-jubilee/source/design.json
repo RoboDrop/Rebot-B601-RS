@@ -1,0 +1,12 @@
+{
+  "revision":"V5.3 • Jubilee",
+  "yaw_deg":-8.64, "nose_datum_X":-90, "deck_Z":51,
+  "insert_M3":4.2, "insert_M4":5.7,
+  "provisional":{
+    "eject_motor_station":154,
+    "eject_adjustment_each_way":12,
+    "motor_face_to_connector_back":10,
+    "button_rest_station":103, "button_radius":9, "button_width":8,
+    "nose_space":110, "sleeve_space":96
+  }
+}

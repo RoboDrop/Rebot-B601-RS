@@ -1,0 +1,72 @@
+Group,Supplier code or spec,Description,Required,Minimum pack if known,Pricing qty,Unit or pack price,Extended,Currency,Reference URL,Condition
+Paid,SC1631,Pico 2,1,,1,6.12,6.12,USD,https://www.digikey.com/en/products/detail/raspberry-pi/SC1631/24627142,Receipt quantity. No reorder.
+Paid,MAX3485CPA+,PDIP8 RS485,1,,1,11.14,11.14,USD,https://www.digikey.com/en/products/detail/analog-devices-inc-maxim-integrated/MAX3485CPA/1702227,Receipt quantity. No reorder.
+Paid,US5881LUA-AAA-000-BU,Unipolar Hall UA,2,,2,0.67,1.34,USD,https://www.digikey.com/en/products/detail/melexis-technologies-nv/US5881LUA-AAA-000-BU/431876,Receipt quantity. No reorder.
+Paid,0251001.MXL,1 A axial fuse,1,,1,1.24,1.24,USD,https://www.digikey.com/en/products/detail/littelfuse-inc/0251001-MXL/700718,Receipt quantity. No reorder.
+Paid,EEU-FC1V101,100 uF 35 V,2,,2,0.6,1.20,USD,https://www.digikey.com/en/products/detail/panasonic-industry/EEU-FC1V101/266303,Receipt quantity. No reorder.
+Paid,1N5819RLG,Schottky,1,,1,0.56,0.56,USD,https://www.digikey.com/en/products/detail/onsemi/1N5819RLG/917656,Receipt quantity. No reorder.
+Paid,K104K15X7RF5TH5,100 nF 50 V (8 allocated),10,,10,0.17,1.70,USD,https://www.digikey.com/en/products/detail/vishay-beyschlag-draloric-bc-components/K104K15X7RF5TH5/286555,Receipt quantity. No reorder.
+Paid,MFR-25FBF52-10K,10k 1/4 W,10,,10,0.042,0.42,USD,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-10K/13219,Receipt quantity. No reorder.
+Paid,MFR-25FBF52-1K,1k 1/4 W,4,,4,0.1,0.40,USD,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-1K/13011,Receipt quantity. No reorder.
+Paid,MFR-25FBF52-120R,120 ohm (one optional spare),2,,2,0.1,0.20,USD,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-120R/9138050,Receipt quantity. No reorder.
+Paid,MFR-25FRF52-4K7,4k7 1/4 W as invoiced,2,,2,0.1,0.20,USD,https://www.digikey.com/en/products/result?keywords=MFR-25FRF52-4K7,Receipt quantity. No reorder.
+Paid,DigiKey,Freight,1,,1,13.99,13.99,USD,,
+Paid,DigiKey,Tax,1,,1,2.65,2.65,USD,,
+Paid,DigiKey,Estimated tariff billed,1,,1,1.37,1.37,USD,,
+Owned,7010101014,ONiLAB lower stack and retained ejector,1,,0,0,0.00,USD,,Incremental cost only
+Owned,Jubilee c1dcc98,Existing fitted receiver,1,,0,0,0.00,USD,,Incremental cost only
+Owned,WM1-P set,"Wingman robot, tool side, holder",1,,0,0,0.00,USD,,Incremental cost only
+Owned,Labels pending,Wingman electrical modules,2,,0,0,0.00,USD,,Incremental cost only
+Owned,MK3S,Printer and 0.4 mm nozzle,1,,0,0,0.00,USD,,Incremental cost only
+StepperOnline,28LN24L01-233,Plunger motor with 120 mm screw,1,1,1,9.94,9.94,USD,https://www.omc-stepperonline.com/27x30-8mm-pm-non-captive-linear-stepper-motor-0-46a-lead-1mm-0-039-length-120mm-28ln24l01-233,Harness parts in DigiKey order
+StepperOnline,25LN48L01-334,Ejector motor with 230 mm leads,1,1,1,14.2,14.20,USD,https://www.omc-stepperonline.com/25-2x15mm-pm-captive-linear-stepper-motor-0-5a-lead-1-22mm-0-048-travel-13-5mm-25ln48l01-334,
+DigiKey,0511100660,Molex 2x3 receptacle,1,1,1,0.38,0.38,USD,https://www.digikey.com/en/products/detail/molex/0511100660/1144838,
+DigiKey,0797581096,Molex 24 AWG 300 mm socket/socket,2,1,2,1.4,2.80,USD,https://www.digikey.com/en/products/detail/molex/0797581096/10483008,Four half-leads after route and cavity checks
+DigiKey,EEU-FC1H470,47 uF 50 V buck input,1,1,1,0.49,0.49,USD,https://www.digikey.com/en/products/detail/panasonic-industry/EEU-FC1H470/266330,
+DigiKey,1404182,"Phoenix Contact male, M8 A, 8-pin right angle, 1.5 m PUR",1,1,1,24.51,24.51,USD,https://www.digikey.com/en/products/detail/phoenix-contact/1404182/4080333,Moving wrist. Standard female robot module.
+DigiKey,CDM818-08A-01FRA-1M-67,"Same Sky female, M8 A, 8-pin right angle, 1 m PVC",1,1,1,16.57,16.57,USD,https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM818-08A-01FRA-1M-67/16682042,Fixed on removable tool. Requires male tool module.
+DigiKey,WSU120-1000,"Triad 12 V 1 A US supply, 5.5 x 2.1 mm center positive",1,1,1,8.0,8.00,USD,https://www.digikey.com/en/products/detail/triad-magnetics/WSU120-1000/3094981,Standard positive center only. Paid axial fuse goes in the positive lead.
+DigiKey,Adafruit 368,2.1 mm female DC jack to screw terminals,1,1,1,2.0,2.00,USD,https://www.digikey.com/en/products/detail/adafruit-industries-llc/368/1528-1386-ND/5629434,"Fixed end only, secure and insulate terminals"
+DigiKey,Adafruit 6181,"24 AWG silicone ribbon, 10 cores × 1 m",1,1,1,2.95,2.95,USD,https://www.digikey.com/en/products/detail/adafruit-industries-llc/6181/26690434,"Split for short power leads, Hall wiring and jumpers. Mark both ends."
+DigiKey,109-UV100M-001,100 mm UV nylon cable ties,8,1,10,0.032,0.32,USD,https://www.digikey.com/en/products/detail/cnc-tech/109-UV100M-001/24420780,8 installed. The 10-piece price break costs less than 8 singles.
+DigiKey,8015,"Radial Magnets N35 discs, 3 × 1 mm axial",4,1,4,0.29,1.16,USD,https://www.digikey.com/en/products/detail/radial-magnets-inc/8015/15276818,Two face-to-face pairs. One 3 × 2 mm stack per axis.
+DigiKey,PAD2,"BusBoard PadBoard-2, 100 × 80 mm plated, 39 × 31",1,1,1,14.02,14.02,USD,https://www.digikey.com/en/products/detail/busboard-prototype-systems/PAD2/19200351,"Trim to 100 × 60, retaining central 23 rows."
+DigiKey,FIT0737,"DFRobot USB-A to RS485, CH340",1,1,1,8.5,8.50,USD,https://www.digikey.com/en/products/detail/dfrobot/FIT0737/13688358,"Use A+, B− and GND. Leave 5 V disconnected."
+Pololu,1182,A4988 driver with header strips,2,1,2,9.19,18.38,USD,https://www.digikey.com/en/products/detail/pololu/1182/10450403,
+Pololu,2843,D24V5F5 5 V regulator with header,1,1,1,8.95,8.95,USD,https://www.digikey.com/en/products/detail/pololu/2843/10451170,
+Pololu,965,Pico header 1x40 split into 2x20,1,1,1,0.95,0.95,USD,https://www.digikey.com/en/products/detail/pololu/965/26906582,
+Bolt Depot,22520,"M6x16 cap, tool side",4,1,4,0.44,1.76,USD,https://boltdepot.com/Product-Details?product=22520,Order individual pieces
+Bolt Depot,22484,"M4x12 cap, mount to deck",2,1,2,0.17,0.34,USD,https://boltdepot.com/Product-Details?product=22484,Order individual pieces
+Bolt Depot,22624,"M3x12 90-degree flat head, body ears",2,1,2,0.18,0.36,USD,https://boltdepot.com/Product-Details?product=22624,Order individual pieces
+Bolt Depot,22779,"M4x16 button, P flange",2,1,2,0.21,0.42,USD,https://boltdepot.com/Product-Details?product=22779,Order individual pieces
+Bolt Depot,22982,"M4 hex nut, two P flange and two adapter",4,1,4,0.06,0.24,USD,https://boltdepot.com/Product-Details?product=22982,Order individual pieces
+Bolt Depot,22820,"M3x12 button, E flange",2,1,2,0.15,0.30,USD,https://boltdepot.com/Product-Details?product=22820,Order individual pieces
+Bolt Depot,22981,"M3 hex nut, two E flange, four cover, four feet, two ears",12,1,12,0.05,0.60,USD,https://boltdepot.com/Product-Details?product=22981,Order individual pieces
+Bolt Depot,22993,"M3 DIN 985, P cross clamp only",1,1,1,0.1,0.10,USD,https://boltdepot.com/Product-Details?product=22993,Order individual pieces
+Bolt Depot,22991,"M2.5 hex nut, E output",1,1,1,0.05,0.05,USD,https://boltdepot.com/Product-Details?product=22991,Order individual pieces
+Bolt Depot,4527,"M6 zinc washer 6.4 ID, 12 OD, 1.4 to 1.8 thick",4,1,4,0.05,0.20,USD,https://boltdepot.com/Product-Details?product=4527,Order individual pieces
+Bolt Depot,18940,"M3x14 button, 4 feet and 4 cover",8,1,8,0.15,1.20,USD,https://boltdepot.com/Product-Details?product=18940,Order individual pieces
+Bolt Depot,6383,"M3x20 cap, P split clamp",1,1,1,0.07,0.07,USD,https://boltdepot.com/Product-Details?product=6383,Order individual pieces
+Bolt Depot,7689,"M2.5x5 pan, board fasteners",4,1,4,0.05,0.20,USD,https://boltdepot.com/Product-Details?product=7689,Order individual pieces
+Bolt Depot,8702,"M2.5 × 8 cup-point set screw, as captive side pin",2,1,2,0.36,0.72,USD,https://boltdepot.com/Product-Details?product=8702,Slip in by hand with socket out. No tapping or preload. See assembly note.
+DigiKey,Adafruit 4559,"Multicolor heat shrink, 280 pieces",1,1,1,9.95,9.95,USD,https://www.digikey.com/en/products/detail/adafruit-industries-llc/4559/12396896,"Stock check. Insulation, fuse sleeves and wire ID. No marker needed."
+DigiKey,CQT2-10MM,"Chip Quik polyimide tape, 10 mm × 33 m",1,1,1,4.9,4.90,USD,https://www.digikey.com/en/products/detail/chip-quik-inc/CQT2-10MM/27526855,"Stock check. Board insulation, magnet retention and edge protection."
+DigiKey,Adafruit 592,"USB-A to Micro-B data cable, 3 ft",1,1,1,2.95,2.95,USD,https://www.digikey.com/en/products/detail/adafruit-industries-llc/592/10669955,"Stock check. Pico programming, only if missing."
+DigiKey,Adafruit 5030,USB-C plug to USB-A socket adapter,1,1,1,0.95,0.95,USD,https://www.digikey.com/en/products/detail/adafruit-industries-llc/5030/14617347,Stock check. Only for a USB-C host without an available USB-A port or hub.
+DigiKey,HYPER-PETG TRANSPARENT 1KG,"Creality Hyper PETG, 1.75 mm, 1 kg",1,1,1,23.69,23.69,USD,https://www.digikey.com/en/products/detail/creality-3d/HYPER-PETG-TRANSPARENT-1KG/25021665,Stock check. Only if short of PETG. Allow about 0.4 kg plus contingency.
+Home Depot,1943587,"Loctite Quick Set epoxy, 0.85 oz syringe",1,1,1,8.98,8.98,USD,https://www.homedepot.com/p/205761597,Stock check. Bond magnet stacks and sensors. Check polymer compatibility.
+Home Depot,327788,"Bernzomatic electronics rosin-core solder, 0.5 oz",1,1,1,9.88,9.88,USD,https://www.homedepot.com/p/100494065,Stock check. Use electronics solder and a soldering iron. No plumbing flux.
+Reuse,CDM818 tail,RS485 breakout and common,0.25 m,,0,0,0.00,USD,,Cut from the 1 m fixed tool lead only after allowing for the actual run and slack. No second cable.
+Reuse,6181,Power pigtails and signal jumpers,As routed,,0,0,0.00,USD,,Split the single purchased ribbon.
+Estimated charges,StepperOnline,Economy shipping including minimum fees,1,,1,15.00,15.00,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,StepperOnline,Import and brokerage allowance,1,,1,7.00,7.00,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,StepperOnline,Tax or use tax estimate,1,,1,3.19,3.19,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,DigiKey,Economy shipping including minimum fees,1,,1,4.99,4.99,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,DigiKey,Import and brokerage allowance,1,,1,4.50,4.50,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,DigiKey,Tax or use tax estimate,1,,1,8.84,8.84,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,Pololu,Economy shipping including minimum fees,1,,1,6.50,6.50,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,Pololu,Import and brokerage allowance,1,,1,0.00,0.00,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,Pololu,Tax or use tax estimate,1,,1,2.90,2.90,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,Bolt Depot,Economy shipping including minimum fees,1,,1,9.00,9.00,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,Bolt Depot,Import and brokerage allowance,1,,1,0.00,0.00,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."
+Estimated charges,Bolt Depot,Tax or use tax estimate,1,,1,0.67,0.67,USD,,"Core budget estimate only. Replace with actual charges, including any duty collected at checkout."

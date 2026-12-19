@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="795" viewBox="0 0 1100 795">
+<defs><style>
+text {font:20px Helvetica,Arial,sans-serif;fill:#183244}.t{font-size:30px;font-weight:bold}.u{font-size:17px}.b{font-size:18px;fill:white;font-weight:bold;text-anchor:middle}.c{font-size:16px;fill:white;text-anchor:middle}
+</style>
+<pattern id="holes" width="20.32" height="20.32" patternUnits="userSpaceOnUse" x="164" y="169"><circle cx="10" cy="10" r="2.3" fill="#9bbab9"/></pattern></defs>
+<rect width="100%" height="100%" fill="#f1f6f8"/><text x="60" y="55" class="t">V5.3   /   Component placement</text>
+<text x="60" y="93">100 × 60 mm perfboard · component face toward the drives · looking into the open cover</text>
+<text x="150" y="136">← Nozzle</text><text x="769" y="136">Cable to the right →</text>
+<rect x="150" y="157" width="800" height="480" fill="#286765" rx="8"/><rect x="150" y="157" width="800" height="480" fill="url(#holes)"/>
+<g fill="#f1f6f8" stroke="#204654" stroke-width="6"><circle cx="182" cy="189" r="17"/><circle cx="918" cy="189" r="17"/><circle cx="182" cy="605" r="17"/><circle cx="918" cy="605" r="17"/></g>
+<rect x="230" y="437" width="408" height="168" rx="10" fill="#0a9285" stroke="#acf3e9" stroke-width="2"/>
+<text class="b" x="434" y="512">Pico 2 · no headers</text><text class="c" x="434" y="544">51 × 21</text>
+<rect x="686" y="461" width="80" height="80" rx="5" fill="#142c3f"/>
+<text class="c" x="726" y="495">MAX</text><text class="c" x="726" y="517">3485</text>
+<rect x="798" y="437" width="112" height="112" rx="6" fill="#197991" stroke="#88c5d3" stroke-width="2"/>
+<text class="b" x="854" y="489">2843</text><text class="c" x="854" y="513">5 V</text>
+<rect x="238" y="197" width="168" height="128" rx="6" fill="#a74438"/><rect x="502" y="197" width="168" height="128" rx="6" fill="#a74438"/>
+<text class="b" x="322" y="254">P · 1182</text><text class="c" x="322" y="281">VMOT →</text>
+<text class="b" x="586" y="254">E · 1182</text><text class="c" x="586" y="281">VMOT →</text>
+<g fill="#284354" stroke="#dae2ea" stroke-width="3"><circle cx="446" cy="261" r="32"/><circle cx="710" cy="261" r="32"/></g>
+<text class="c" x="446" y="267">100µ</text><text class="c" x="710" y="267">100µ</text>
+<rect x="230" y="343" width="680" height="78" fill="#154444" rx="5"/><text class="b" x="570" y="388">Logic links · passives · decoupling at each IC</text>
+<text class="b" x="826" y="243">Input</text><text class="c" x="826" y="268">star return</text><text class="c" x="826" y="293">and bleeds</text>
+<text x="62" y="687">Ø3 holes at 4 mm from each edge · 92 × 52 mm centers · component height ≤14 mm</text>
+<text x="62" y="723" class="u">Place each bulk capacitor at its VMOT corner, moving within the free area to suit actual pad positions.</text>
+<text x="62" y="752" class="u">Layout envelopes only. Grid is illustrative. Use WIRING.md for pin numbers, net names and boot defaults.</text>
+</svg>

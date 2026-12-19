@@ -1,0 +1,105 @@
+{
+  "results": {
+    "Front feed through closed guide": {
+      "axis": "X",
+      "start_mm": -43.0,
+      "pairs": 45,
+      "issues_mm3": {}
+    },
+    "Lower both frames onto deck": {
+      "axis": "Z",
+      "start_mm": 48.0,
+      "pairs": 459,
+      "issues_mm3": {}
+    },
+    "Lower wired cover": {
+      "axis": "Z",
+      "start_mm": 85.0,
+      "pairs": 792,
+      "issues_mm3": {}
+    },
+    "mount_M4nut_-18": {
+      "axis": "Y",
+      "start_mm": 14.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "mount_M4nut_18": {
+      "axis": "Y",
+      "start_mm": 14.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "ear_M3nut_-1": {
+      "axis": "Z",
+      "start_mm": -10.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "ear_M3nut_1": {
+      "axis": "Z",
+      "start_mm": -10.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "foot_M3nut_141_-28": {
+      "axis": "Y",
+      "start_mm": -12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "foot_M3nut_141_28": {
+      "axis": "Y",
+      "start_mm": 12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "foot_M3nut_161_-21": {
+      "axis": "Y",
+      "start_mm": -12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "foot_M3nut_161_21": {
+      "axis": "Y",
+      "start_mm": 12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "cover_M3nut_28_-33": {
+      "axis": "Y",
+      "start_mm": 12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "cover_M3nut_28_33": {
+      "axis": "Y",
+      "start_mm": -12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "cover_M3nut_195_-33": {
+      "axis": "Y",
+      "start_mm": 12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "cover_M3nut_195_33": {
+      "axis": "Y",
+      "start_mm": -12.0,
+      "pairs": 1,
+      "issues_mm3": {}
+    },
+    "Rotate E body behind rear frame": {
+      "pairs": 18,
+      "issues_mm3": {}
+    }
+  },
+  "rear_guide_gap_capped_at_8_mm": {
+    "P_28LN24L01_233": 2.2906,
+    "P_511100660_exit": 2.3187,
+    "Pico2": 8.0,
+    "buck": 2.3
+  },
+  "exclusions": "Isolated part entries. No wires, tools, donor or thread engagement. Spin envelope excludes captive shaft and leading pilot."
+}

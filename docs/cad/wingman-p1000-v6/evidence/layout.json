@@ -1,0 +1,1108 @@
+{
+ "M6x16_1": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   -17
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "washer_1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -22
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "M6x16_2": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   -17
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "washer_2": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -22
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "M6x16_3": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   -17
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "washer_3": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -22
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "M6x16_4": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   -17
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "washer_4": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -22
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "mount_M4nut_-18": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "M4x12_-18": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   2
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "mount_M4nut_18": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "M4x12_18": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   2
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "01_mount": {
+  "color": [
+   0.105,
+   0.154,
+   0.21
+  ],
+  "explode": [
+   0,
+   0,
+   -36
+  ],
+  "axis": "",
+  "printPart": true
+ },
+ "lid_M3x14_28_-33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -28
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "lid_M3x14_28_33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -28
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "lid_M3x14_195_-33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -28
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "lid_M3x14_195_33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -28
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "ear_M3nut_-1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -18
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "ear_M3x12_-1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   48
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "pin_-1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   -42,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "ear_M3nut_1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -18
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "ear_M3x12_1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   48
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "pin_1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   42,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "frame_M3x14_0": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -25
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "frame_M3x14_1": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -25
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "frame_M3x14_2": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -25
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "frame_M3x14_3": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   -25
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "02_deck": {
+  "color": [
+   0.16,
+   0.242,
+   0.303
+  ],
+  "explode": [
+   0,
+   0,
+   -20
+  ],
+  "axis": "",
+  "printPart": true
+ },
+ "Jubilee_body": {
+  "color": [
+   0.02,
+   0.69,
+   0.675
+  ],
+  "explode": [
+   -58,
+   0,
+   30
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "05_P_clamp": {
+  "color": [
+   0.976,
+   0.435,
+   0.115
+  ],
+  "explode": [
+   0,
+   -26,
+   19
+  ],
+  "axis": "P",
+  "printPart": true
+ },
+ "P_clamp_M3x20": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   -40,
+   19
+  ],
+  "axis": "P",
+  "printPart": false
+ },
+ "P_locknut": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   26,
+   18
+  ],
+  "axis": "P",
+  "printPart": false
+ },
+ "P_Tr35": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   42,
+   -4,
+   8
+  ],
+  "axis": "P",
+  "printPart": false
+ },
+ "P_Nd_3x2": {
+  "color": [
+   0.825,
+   0.24,
+   0.14
+  ],
+  "explode": [
+   0,
+   23,
+   20
+  ],
+  "axis": "P",
+  "printPart": false
+ },
+ "P_Hall": {
+  "color": [
+   0.2,
+   0.235,
+   0.288
+  ],
+  "explode": [
+   0,
+   28,
+   22
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_28LN24L01_233": {
+  "color": [
+   0.2,
+   0.235,
+   0.288
+  ],
+  "explode": [
+   25,
+   -15,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_511100660_exit": {
+  "color": [
+   0.025,
+   0.425,
+   0.342
+  ],
+  "explode": [
+   23,
+   -38,
+   18
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "foot_M3nut_141_-28": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   -18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "foot_M3nut_141_28": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_M4x16_-1": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   26,
+   0,
+   4
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_M4x16_-1nut": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   -12,
+   0,
+   10
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_M4x16_1": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   26,
+   0,
+   4
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_M4x16_1nut": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   -12,
+   0,
+   10
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "03_P_frame": {
+  "color": [
+   0.02,
+   0.69,
+   0.675
+  ],
+  "explode": [
+   7,
+   -10,
+   44
+  ],
+  "axis": "",
+  "printPart": true
+ },
+ "E_25LN48L01_334": {
+  "color": [
+   0.2,
+   0.235,
+   0.288
+  ],
+  "explode": [
+   45,
+   0,
+   4
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "foot_M3nut_161_-21": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   -18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "foot_M3nut_161_21": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "E_M3x12_-1": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   45,
+   0,
+   14
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "E_M3x12_-1nut": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   -12,
+   0,
+   10
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "E_M3x12_1": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   45,
+   0,
+   14
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "E_M3x12_1nut": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   -12,
+   0,
+   10
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "06_E_frame": {
+  "color": [
+   0.02,
+   0.69,
+   0.675
+  ],
+  "explode": [
+   30,
+   0,
+   40
+  ],
+  "axis": "",
+  "printPart": true
+ },
+ "07_E_slider": {
+  "color": [
+   0.976,
+   0.435,
+   0.115
+  ],
+  "explode": [
+   5,
+   0,
+   35
+  ],
+  "axis": "E",
+  "printPart": true
+ },
+ "E_M25_nut": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   15,
+   -25,
+   30
+  ],
+  "axis": "E",
+  "printPart": false
+ },
+ "E_output": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   24,
+   0,
+   8
+  ],
+  "axis": "E",
+  "printPart": false
+ },
+ "E_Nd_3x2": {
+  "color": [
+   0.825,
+   0.24,
+   0.14
+  ],
+  "explode": [
+   7,
+   20,
+   42
+  ],
+  "axis": "E",
+  "printPart": false
+ },
+ "E_Hall": {
+  "color": [
+   0.2,
+   0.235,
+   0.288
+  ],
+  "explode": [
+   0,
+   28,
+   22
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "SPACE_cone": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   -108,
+   0,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "SPACE_sleeve": {
+  "color": [
+   0.475,
+   0.6,
+   0.76
+  ],
+  "explode": [
+   -89,
+   0,
+   20
+  ],
+  "axis": "button",
+  "printPart": false
+ },
+ "SPACE_button": {
+  "color": [
+   0.475,
+   0.6,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   53
+  ],
+  "axis": "button",
+  "printPart": false
+ },
+ "SPACE_tube": {
+  "color": [
+   0.855,
+   0.9,
+   0.923
+  ],
+  "explode": [
+   -29,
+   16,
+   15
+  ],
+  "axis": "tube",
+  "printPart": false
+ },
+ "cover_M3nut_28_-33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "cover_M3nut_28_33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   -18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "cover_M3nut_195_-33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "cover_M3nut_195_33": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   -18,
+   0
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "PCB_fix_53_-26": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   53
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "PCB_fix_53_26": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   53
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "PCB_fix_145_-26": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   53
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "PCB_fix_145_26": {
+  "color": [
+   0.64,
+   0.71,
+   0.76
+  ],
+  "explode": [
+   0,
+   0,
+   53
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "04_cover": {
+  "color": [
+   0.855,
+   0.9,
+   0.923
+  ],
+  "explode": [
+   0,
+   0,
+   111
+  ],
+  "axis": "",
+  "printPart": true
+ },
+ "perfboard": {
+  "color": [
+   0.025,
+   0.425,
+   0.342
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "Pico2": {
+  "color": [
+   0.025,
+   0.425,
+   0.342
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "MAX3485": {
+  "color": [
+   0.2,
+   0.235,
+   0.288
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "buck": {
+  "color": [
+   0.02,
+   0.69,
+   0.675
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "P_A4988": {
+  "color": [
+   0.825,
+   0.24,
+   0.14
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "E_A4988": {
+  "color": [
+   0.825,
+   0.24,
+   0.14
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "C_input": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "C_86": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "C_119": {
+  "color": [
+   0.37,
+   0.46,
+   0.52
+  ],
+  "explode": [
+   0,
+   0,
+   61
+  ],
+  "axis": "",
+  "printPart": false
+ }
+}

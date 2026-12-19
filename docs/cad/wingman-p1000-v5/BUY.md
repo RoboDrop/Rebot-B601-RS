@@ -1,6 +1,6 @@
 # Wingman V5.2 · order list
 
-**No purchases needed for the PLA receiver fit.** Use the existing ONiLAB and try the printed receiver and ejector finger off the arm. Check free ring and spring passage, shoulder seating, spring support, repeatable return and a positive sleeve latch. Use a dry universal 1000 µL tip to check ejection. Defer drive purchases until those checks pass.
+> **Archived V5.2 · Do not print this receiver or order this drive.** The barrel did not start threading. The [current Jubilee build](../wingman-p1000-v5-jubilee/README.md) restores the original body and uses different motors, wiring and current limits. Keep the material below for historical reference only.
 
 [Check off items by supplier](Order.html) · [Amazon US options](Order.html#amazon) · [DigiKey import CSV](DigiKey.csv) · [Bench assembly](README.md) · [Wiring](WIRING.md)
 

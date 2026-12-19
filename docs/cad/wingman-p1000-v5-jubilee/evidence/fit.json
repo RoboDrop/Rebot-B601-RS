@@ -1,0 +1,35 @@
+{
+  "objects": 62,
+  "relative_pair_placements": 11171,
+  "independent_positions_per_drive": 28,
+  "scope": "Nominal E mount only, 0 to 13.5 mm by 0.5 mm. Same relative transforms counted once. 0.002 mm\u00b3 reporting floor. Excludes real donor internals, thread engagement, leads, sensors and tolerances.",
+  "P_enters_reserved_barrel_at_mm_and_overlap_mm3": [
+    [
+      11.0,
+      1.762
+    ],
+    [
+      11.5,
+      11.551
+    ],
+    [
+      12.0,
+      21.3399
+    ],
+    [
+      12.5,
+      31.1289
+    ],
+    [
+      13.0,
+      40.9179
+    ],
+    [
+      13.5,
+      50.7068
+    ]
+  ],
+  "other_overlap_mm3_P_E_mm": {},
+  "assembly_STEP_verified_solids": 62,
+  "tool_side_step_intersection_mm3": 0
+}

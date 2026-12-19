@@ -1,0 +1,147 @@
+{
+  "scope": "Estimate for empty assembly, no disposable tip. Verify scale, balance, cable forces and load independently. Tool face coordinates, mm, grams.",
+  "items": [
+    [
+      "Jubilee_body",
+      43.6,
+      [
+        -60.25,
+        0.13,
+        74.48
+      ]
+    ],
+    [
+      "P_Jubilee_connector",
+      3.0,
+      [
+        -50.86,
+        -2.81,
+        82.4
+      ]
+    ],
+    [
+      "E_Jubilee_connector",
+      3.0,
+      [
+        42.23,
+        -3.3,
+        94.56
+      ]
+    ],
+    [
+      "01_mount",
+      43.0,
+      [
+        -0.01,
+        0.08,
+        15.51
+      ]
+    ],
+    [
+      "02_deck",
+      80.5,
+      [
+        7.77,
+        0.23,
+        55.07
+      ]
+    ],
+    [
+      "03_ejector_slide",
+      15.2,
+      [
+        56.35,
+        -0.63,
+        76.27
+      ]
+    ],
+    [
+      "04_cover",
+      142.8,
+      [
+        7.42,
+        0.0,
+        103.25
+      ]
+    ],
+    [
+      "P motor",
+      34,
+      [
+        -22.0,
+        -0.26,
+        79.83
+      ]
+    ],
+    [
+      "E motor",
+      34,
+      [
+        71.5,
+        0.33,
+        94.55
+      ]
+    ],
+    [
+      "Wingman tool part",
+      156,
+      [
+        0.0,
+        0.0,
+        -11.56
+      ]
+    ],
+    [
+      "M8 module placement allowance",
+      24,
+      [
+        0.0,
+        -40.0,
+        -6.0
+      ]
+    ],
+    [
+      "Pigtail, perfboard, modules and wiring",
+      55,
+      [
+        10.0,
+        0.0,
+        117.0
+      ]
+    ],
+    [
+      "M6 screws with washers",
+      38,
+      [
+        0.0,
+        0.0,
+        7.0
+      ]
+    ],
+    [
+      "Other fasteners and inserts",
+      24,
+      [
+        0.0,
+        0.0,
+        57.0
+      ]
+    ],
+    [
+      "Donor carried parts allowance",
+      38,
+      [
+        -108.0,
+        0.23,
+        79.6
+      ]
+    ]
+  ],
+  "total_g": 734.1,
+  "com_mm": [
+    -2.7,
+    -1.29,
+    54.29
+  ],
+  "gravity_moment_upper_Nm_at_face": 0.392
+}

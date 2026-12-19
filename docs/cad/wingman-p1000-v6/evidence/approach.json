@@ -1,0 +1,125 @@
+{
+  "scope": "Rigid added parts, parked actuators, holder surface. Excludes mating metal, electrical module, wires, arm trajectory and workcell.",
+  "segments": {
+    "out6": {
+      "start": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "end": [
+        0.004,
+        0.0229,
+        2.0999
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 52.0283,
+      "mount_z": 4.5283,
+      "mount_radial": -12.8971,
+      "guaranteed_gap_mm": 4.5283
+    },
+    "out7": {
+      "start": [
+        0.004,
+        0.0229,
+        2.0999
+      ],
+      "end": [
+        3.9682,
+        -49.817,
+        1.578
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 53.6063,
+      "mount_z": 6.1063,
+      "mount_radial": -15.1803,
+      "guaranteed_gap_mm": 6.1063
+    },
+    "out8": {
+      "start": [
+        3.9682,
+        -49.817,
+        1.578
+      ],
+      "end": [
+        3.8922,
+        -50.254,
+        -38.4196
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 13.6088,
+      "mount_z": -33.8912,
+      "mount_radial": 12.2162,
+      "guaranteed_gap_mm": 12.2162
+    },
+    "return12": {
+      "start": [
+        3.8882,
+        -50.2769,
+        -40.5194
+      ],
+      "end": [
+        3.9642,
+        -49.8399,
+        -0.5219
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 11.5089,
+      "mount_z": -35.9911,
+      "mount_radial": 12.2294,
+      "guaranteed_gap_mm": 11.5089
+    },
+    "return14": {
+      "start": [
+        3.9642,
+        -49.8399,
+        -0.5219
+      ],
+      "end": [
+        -0.0,
+        0.0,
+        -0.0
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 51.5064,
+      "mount_z": 4.0064,
+      "mount_radial": -15.1585,
+      "guaranteed_gap_mm": 4.0064
+    },
+    "return15": {
+      "start": [
+        -0.0,
+        0.0,
+        -0.0
+      ],
+      "end": [
+        -0.0793,
+        0.9968,
+        0.0105
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 52.0283,
+      "mount_z": 4.5283,
+      "mount_radial": -13.6311,
+      "guaranteed_gap_mm": 4.5283
+    },
+    "return17": {
+      "start": [
+        -0.0793,
+        0.9968,
+        0.0105
+      ],
+      "end": [
+        -0.0,
+        0.0,
+        -0.0
+      ],
+      "rotation_allowance": 0.0,
+      "structure_z": 52.0283,
+      "mount_z": 4.5283,
+      "mount_radial": -13.6311,
+      "guaranteed_gap_mm": 4.5283
+    }
+  },
+  "low_vs_base_datum_mm": 12.024
+}

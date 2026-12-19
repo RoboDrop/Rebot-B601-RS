@@ -1,0 +1,14 @@
+Scenario,Supplier,Goods USD,Freight allowance USD,Duty reserve USD,Tax estimate USD,Estimated delivered USD
+Core,StepperOnline,24.14,15.00,7.00,3.19,49.33
+Core,DigiKey,81.70,4.99,4.50,8.84,100.03
+Core,Pololu,28.28,6.50,0.00,2.90,37.68
+Core,Bolt Depot,6.56,9.00,0.00,0.67,16.23
+Core,Estimated remaining,140.68,35.49,11.50,15.60,203.27
+Core,Including paid DigiKey order,,,,,245.80
+All listed supplies missing,StepperOnline,24.14,15.00,7.00,3.19,49.33
+All listed supplies missing,DigiKey,124.14,8.49,4.50,13.19,150.32
+All listed supplies missing,Pololu,28.28,6.50,0.00,2.90,37.68
+All listed supplies missing,Bolt Depot,6.56,9.00,0.00,0.67,16.23
+All listed supplies missing,Home Depot,18.86,0.00,0.00,1.93,20.79
+All listed supplies missing,Estimated remaining,201.98,38.99,11.50,21.88,274.35
+All listed supplies missing,Including paid DigiKey order,,,,,316.88

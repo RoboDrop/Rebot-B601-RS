@@ -1,0 +1,9 @@
+{
+ "revision":"V6 R4 software travel",
+ "yaw_deg":-8.64,"nose_datum_X":-90,"deck_Z":51,
+ "observations":{"tube_stops":"stops in removed thumb handle per owner","spring_return":null,"p_safe_travel_mm":null,"measured_force_N":null,"cable_count":0,"regulated_12V_owned":false,"scale_owned":false},
+ "study":{"free_mm":22.8,"tube_od":8.5,"p_y":0.225,"p_z":20.6,"button_y":0.325,
+   "button_z":35.5505,"button_beyond_tube":22.5,"button_width":18,"edge_low":28,"edge_high":48,"rib_start":80,
+   "e_gap":1,"p_gap":2,"p_travel":21.5,"e_travel":3.5,"nose_space":110,"sleeve_space":96},
+ "drive":{"p_face":121,"p_angle":34,"e_face":179,"e_height":51.7,"e_park":33,"guide_side_clearance":0.25}
+}

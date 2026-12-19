@@ -1,0 +1,426 @@
+{
+  "method": "Relative translations, 0.001 mm Y/Z dilation. Separate STEP and static pair check in matching fit file.",
+  "differing_motion_pairs": 853,
+  "overlap_above_0p001mm3": {},
+  "columns": [
+    "lo",
+    "hi",
+    "intersection_mm3",
+    "gap_capped_5mm"
+  ],
+  "nearby": {
+    "05_P_clamp / 02_deck": [
+      0,
+      23.5,
+      0.0,
+      0.249
+    ],
+    "P_clamp_M3x20 / 02_deck": [
+      0,
+      23.5,
+      0.0,
+      1.999
+    ],
+    "P_locknut / 02_deck": [
+      0,
+      23.5,
+      0.0,
+      1.899
+    ],
+    "P_Tr35 / 02_deck": [
+      0,
+      23.5,
+      0.0,
+      5.0
+    ],
+    "P_Nd_3x2 / 02_deck": [
+      0,
+      23.5,
+      0.0,
+      3.299
+    ],
+    "SPACE_sleeve / 02_deck": [
+      0,
+      3.5,
+      0,
+      5.0
+    ],
+    "SPACE_tube / 02_deck": [
+      0,
+      21.5,
+      0.0,
+      5.0
+    ],
+    "05_P_clamp / Jubilee_body": [
+      0,
+      23.5,
+      0,
+      3.323
+    ],
+    "P_Nd_3x2 / Jubilee_body": [
+      0,
+      23.5,
+      0,
+      3.9525
+    ],
+    "SPACE_sleeve / Jubilee_body": [
+      0,
+      3.5,
+      0,
+      3.0
+    ],
+    "SPACE_button / Jubilee_body": [
+      0,
+      3.5,
+      0.0,
+      0.149
+    ],
+    "SPACE_tube / Jubilee_body": [
+      0,
+      21.5,
+      0.0,
+      4.2322
+    ],
+    "05_P_clamp / 04_cover": [
+      0,
+      23.5,
+      0.0,
+      5.0
+    ],
+    "05_P_clamp / M4x12_-18": [
+      0,
+      23.5,
+      0,
+      1.499
+    ],
+    "05_P_clamp / M4x12_18": [
+      0,
+      23.5,
+      0,
+      2.3413
+    ],
+    "05_P_clamp / P_Hall": [
+      0,
+      23.5,
+      0,
+      1.399
+    ],
+    "05_P_clamp / P_28LN24L01_233": [
+      0,
+      23.5,
+      0,
+      4.191
+    ],
+    "05_P_clamp / SPACE_button": [
+      -3.5,
+      23.5,
+      0,
+      3.899
+    ],
+    "05_P_clamp / SPACE_tube": [
+      0,
+      2,
+      0,
+      0.0
+    ],
+    "07_E_slider / 03_P_frame": [
+      0,
+      4.5,
+      0.0,
+      0.249
+    ],
+    "P_Tr35 / 03_P_frame": [
+      0,
+      23.5,
+      0.0,
+      5.0
+    ],
+    "E_M25_nut / 03_P_frame": [
+      0,
+      4.5,
+      0.0,
+      2.3602
+    ],
+    "E_output / 03_P_frame": [
+      0,
+      4.5,
+      0.0,
+      3.499
+    ],
+    "E_Nd_3x2 / 03_P_frame": [
+      0,
+      4.5,
+      0.0,
+      2.7938
+    ],
+    "SPACE_button / 03_P_frame": [
+      0,
+      3.5,
+      0,
+      3.0227
+    ],
+    "07_E_slider / 06_E_frame": [
+      0,
+      4.5,
+      0,
+      5.0
+    ],
+    "P_Tr35 / 06_E_frame": [
+      0,
+      23.5,
+      0.0,
+      4.2474
+    ],
+    "E_output / 06_E_frame": [
+      0,
+      4.5,
+      0.0,
+      5.0
+    ],
+    "07_E_slider / 04_cover": [
+      0,
+      4.5,
+      0.0,
+      5.0
+    ],
+    "07_E_slider / P_28LN24L01_233": [
+      0,
+      4.5,
+      0.0,
+      4.8545
+    ],
+    "07_E_slider / P_511100660_exit": [
+      0,
+      4.5,
+      0,
+      4.7254
+    ],
+    "07_E_slider / E_Hall": [
+      0,
+      4.5,
+      0,
+      1.399
+    ],
+    "07_E_slider / SPACE_button": [
+      0,
+      1,
+      0,
+      0.0
+    ],
+    "07_E_slider / Pico2": [
+      0,
+      4.5,
+      0,
+      3.799
+    ],
+    "07_E_slider / buck": [
+      0,
+      4.5,
+      0,
+      4.9405
+    ],
+    "07_E_slider / P_A4988": [
+      0,
+      4.5,
+      0,
+      4.407
+    ],
+    "P_clamp_M3x20 / 04_cover": [
+      0,
+      23.5,
+      0.0,
+      5.0
+    ],
+    "P_locknut / 04_cover": [
+      0,
+      23.5,
+      0.0,
+      5.0
+    ],
+    "P_Tr35 / 04_cover": [
+      0,
+      23.5,
+      0.0,
+      3.291
+    ],
+    "P_Nd_3x2 / 04_cover": [
+      0,
+      23.5,
+      0.0,
+      5.0
+    ],
+    "E_M25_nut / 04_cover": [
+      0,
+      4.5,
+      0.0,
+      5.0
+    ],
+    "E_output / 04_cover": [
+      0,
+      4.5,
+      0.0,
+      5.0
+    ],
+    "E_Nd_3x2 / 04_cover": [
+      0,
+      4.5,
+      0.0,
+      5.0
+    ],
+    "SPACE_sleeve / 04_cover": [
+      0,
+      3.5,
+      0,
+      5.0
+    ],
+    "SPACE_button / 04_cover": [
+      0,
+      3.5,
+      0.0,
+      5.0
+    ],
+    "SPACE_tube / 04_cover": [
+      0,
+      21.5,
+      0.0,
+      5.0
+    ],
+    "P_clamp_M3x20 / P_Hall": [
+      0,
+      23.5,
+      0,
+      3.949
+    ],
+    "P_locknut / P_Hall": [
+      0,
+      23.5,
+      0,
+      2.249
+    ],
+    "P_Tr35 / P_28LN24L01_233": [
+      0,
+      23.5,
+      0.0,
+      0.1286
+    ],
+    "P_Tr35 / SPACE_tube": [
+      0,
+      2,
+      0,
+      5.0
+    ],
+    "P_Nd_3x2 / P_Hall": [
+      0,
+      23.5,
+      0,
+      1.499
+    ],
+    "P_Nd_3x2 / SPACE_tube": [
+      0,
+      2,
+      0,
+      1.5
+    ],
+    "SPACE_tube / P_Hall": [
+      0,
+      21.5,
+      0,
+      4.2809
+    ],
+    "SPACE_button / P_28LN24L01_233": [
+      0,
+      3.5,
+      0,
+      3.8613
+    ],
+    "E_M25_nut / P_511100660_exit": [
+      0,
+      4.5,
+      0,
+      5.0
+    ],
+    "E_output / P_511100660_exit": [
+      0,
+      4.5,
+      0,
+      5.0
+    ],
+    "E_output / E_25LN48L01_334": [
+      0,
+      4.5,
+      0.0,
+      0.1486
+    ],
+    "E_Nd_3x2 / E_Hall": [
+      0,
+      4.5,
+      0,
+      1.499
+    ],
+    "E_Nd_3x2 / SPACE_button": [
+      0,
+      1,
+      0,
+      3.9485
+    ],
+    "SPACE_button / E_Hall": [
+      0,
+      3.5,
+      0,
+      3.5508
+    ],
+    "SPACE_sleeve / SPACE_cone": [
+      0,
+      3.5,
+      0.0,
+      0.4985
+    ],
+    "SPACE_button / SPACE_cone": [
+      0,
+      3.5,
+      0.0,
+      2.699
+    ],
+    "SPACE_button / SPACE_tube": [
+      -21.5,
+      3.5,
+      0,
+      4.149
+    ]
+  },
+  "extra_P_translation_beyond_study_vs_receiver_only_mm3_and_gap": {
+    "0": [
+      0,
+      3.323
+    ],
+    "0.5": [
+      0,
+      2.823
+    ],
+    "1": [
+      0,
+      2.323
+    ],
+    "1.5": [
+      0.0,
+      1.823
+    ],
+    "2": [
+      0.0,
+      1.323
+    ],
+    "2.5": [
+      0.0,
+      0.823
+    ],
+    "3": [
+      0.0,
+      0.323
+    ],
+    "4": [
+      26.309091,
+      0.0
+    ]
+  },
+  "stroke": 23.5
+}
