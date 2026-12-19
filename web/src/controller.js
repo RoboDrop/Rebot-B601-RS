@@ -1,4 +1,4 @@
-export const AXES = { x: "X · world", y: "Y · world", z: "Z · height",
+export const AXES = { x: "X", y: "Y", z: "Z",
   j1: "J1 · base", j2: "J2 · shoulder", j3: "J3 · elbow", j4: "J4 · wrist",
   j5: "J5 · tilt", j6: "J6 · tool rotation", gripper: "Finger travel", none: "Unassigned" };
 export const BUTTONS = { A: "A", B: "B", X: "X", Y: "Y", L: "L1 · L", R: "R1 · R", ZL: "L2 · ZL", ZR: "R2 · ZR",
@@ -8,7 +8,7 @@ export const BUTTONS = { A: "A", B: "B", X: "X", Y: "Y", L: "L1 · L", R: "R1 ·
 export const ACTIONS = { none: "Unassigned", save: "Save point", rename: "Rename selected point",
   pause: "Pause jogging", rewind: "Rewind motion", redo: "Redo motion", slower: "Speed −10%", faster: "Speed +10%", reset_speed: "Speed 30%",
   release: "Release motors · double press",
-  // Live tab only; the controller jog dialog ignores them.
+  // Live session only; the controller jog dialog ignores them.
   guide: "Live · gravity mode on/off", next: "Live · next step", ...Object.fromEntries(Object.entries(AXES).filter(([k]) => k !== "none")
     .flatMap(([key, title]) => [[`${key}-`, `${title} −`], [`${key}+`, `${title} +`]])) };
 export const DEFAULT_MAPPING = {
@@ -66,6 +66,13 @@ export function controllerDirection(sample, mapping, tool) {
   const groups = [["x", "y", "z"], ["j1", "j2", "j3", "j4", "j5", "j6"], ["gripper"]];
   const group = groups.sort((a, b) => Math.max(...b.map(k => Math.abs(values[k] || 0))) - Math.max(...a.map(k => Math.abs(values[k] || 0))))[0];
   return Object.fromEntries(group.filter(k => Math.abs(values[k] || 0) > .001).map(k => [k, Math.max(-1, Math.min(1, values[k]))]));
+}
+// Keep controller mappings frame-independent. Only translation commands
+// acquire a prefix on the wire, so a neutral poll is always an empty object.
+export function jogDirection(direction, frame) {
+  if (frame !== "tool" || !(direction.x || direction.y || direction.z)) return direction;
+  return Object.fromEntries(Object.entries(direction).map(([axis, value]) =>
+    [["x", "y", "z"].includes(axis) ? "tool_" + axis : axis, value]));
 }
 export function jogFeedback(stream) {
   if (stream?.error) return { pause: true, bad: true,

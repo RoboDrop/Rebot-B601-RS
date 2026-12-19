@@ -1,13 +1,16 @@
 """Joint-space and Cartesian planning with collision checks and jerk-bounded timing."""
 
+import math
 import time
 import uuid
 from bisect import bisect_left
 import numpy as np
 from scipy.spatial.transform import Rotation
 from .model import (
-    LOWER, UPPER, RobotModel, bounded, cartesian_target, tool_offset_vector, vector, tool_name, tool_pose, active_limits,
+    LOWER, UPPER, RobotModel, base_displacement, bounded, cartesian_target, tool_offset_vector, vector,
+    tool_name, tool_pose, active_limits,
 )
+from .force_guard import RATED_NM as FORCE_MOVE_JOINT_LIMIT_NM
 from .motion import (MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale,
                      blended_septic, blend_junction_velocity)
 from .cartesian_motion import build_cartesian_motion, sample_cartesian_path, sample_cartesian_piece
@@ -18,7 +21,7 @@ CARTESIAN_POSITION_TOLERANCE_M = 0.001
 CARTESIAN_ANGULAR_TOLERANCE_RAD = 0.01
 CARTESIAN_MAX_WAYPOINTS = 200
 CARTESIAN_VALIDATION_SPACING_M = 0.00025  # Pose-tolerance samples (cheap FK).
-# Collision samples, evenly in path progress; below the 2 mm workcell margin.
+# Self-collision samples, evenly in path progress.
 CARTESIAN_COLLISION_SPACING_M = 0.001
 CARTESIAN_COLLISION_ANGLE_RAD = 0.005
 # Share bounded active computation time across Cartesian steps. Collision
@@ -27,19 +30,13 @@ SEQUENCE_TIMEOUT_S = 120
 CARTESIAN_TIMEOUT_S = SEQUENCE_TIMEOUT_S
 # Force moves: a Delta XYZ stroke plus a planned force along it, e.g. pulling
 # the Wingman out of its holder, where the holder drives the latch levers.
-# TripleA Wingman: robot force must stay <= 100 N to protect the tool-part
-# levers; automatic change resistance is about 30-40 N (datasheet/user guide).
-FORCE_MOVE_MAX_FORCE_N = 100.
+# TripleA's 100 N tool-part lever rating applies only to automatic changes.
+# https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_User-Guide.pdf p.4
+WINGMAN_CHANGE_MAX_FORCE_N = 100.
 FORCE_MOVE_DEFAULT_FORCE_N = 35.
-FORCE_MOVE_MAX_STROKE_M = 0.1
-# Per-joint ceiling: rated motor torque, RobStride RS06 on J1-J3 (11 N·m rated,
-# 36 peak) and RS00 on J4-J6 (5 rated, 14 peak), per a reseller summary of the
-# RobStride spec (operator direction 2026-12-03). The planner checks the force
-# alone; the controller checks gravity + force against it every tick.
-FORCE_MOVE_JOINT_LIMIT_NM = np.array([11., 11., 11., 5., 5., 5.])
 # Stroke speed cap: TripleA's default W1-W4 tool-change speed is 20 mm/s
 # (WINGMAN user guide v1.14, 8.5.6). Applies to the peak of the septic profile.
-FORCE_MOVE_MAX_SPEED_M_S = 0.020
+WINGMAN_CHANGE_SPEED_M_S = 0.020
 # Progress gate (2026-12-03). At the dock the servo-only stiffness along the
 # slot is ~1.9 N/mm and each newton tilts the tool ~0.15 deg (kp 150/150/150/
 # 100 on J1/J3/J4), so 30-40 N of latch resistance meant 15-20 mm of lag and
@@ -64,17 +61,6 @@ FORCE_MOVE_ASSIST_FALL_S = 0.15
 # No measurable progress for this long while held back: powered hold.
 FORCE_MOVE_STALL_S = 4.0
 FORCE_MOVE_STALL_PROGRESS_M = 0.0005
-# Seat completion: a force move ends only at its end point. Plan time stays at
-# the end until the tool is within FORCE_MOVE_SEAT_TOLERANCE_M for
-# FORCE_MOVE_SEAT_CONFIRM_S (the assist keeps building while it lags), then the
-# assist fades over FORCE_MOVE_RELEASE_S, and the tool must stay within
-# FORCE_MOVE_REBOUND_M through FORCE_MOVE_RELEASE_SETTLE_S more. The 18:50
-# push-in reached 49.1 of 50 mm and sprang back 2.3 mm when the push ended.
-FORCE_MOVE_SEAT_TOLERANCE_M = 0.0007
-FORCE_MOVE_SEAT_CONFIRM_S = 0.3
-FORCE_MOVE_RELEASE_S = 0.5
-FORCE_MOVE_RELEASE_SETTLE_S = 0.2
-FORCE_MOVE_REBOUND_M = 0.001
 # Guarded release: the first Cartesian step after a tool return is gated
 # with no force; held back this long, the tool is probably still latched.
 FORCE_MOVE_GUARD_STALL_S = 1.5
@@ -82,34 +68,6 @@ FORCE_MOVE_GUARD_STALL_S = 1.5
 # the dock pose along that force move's axis (joint checks alone accepted a
 # tool 4 mm short of seated, 2026-12-03 18:50).
 DOCK_AXIS_TOLERANCE_M = 0.001
-# Press to seat (operator request 2026-12-03 20:xx). Seating against the holder
-# ends on force and contact, not on a taught position: the 20:05 push-in reached
-# the dock pose (+0.5 mm) at ~26 N, so the assist stopped growing, and it sprang
-# back 1.0 mm, short of the +0.5..0.8 mm the latched tool measured at pick-up.
-# A press move applies the full set force along the stroke plus PRESS_DOWN_N
-# down at its end, holds it at least PRESS_HOLD_S, and is seated when the tool
-# has stopped (< PRESS_STOP_M of new depth in PRESS_CONFIRM_S) at least as deep
-# as the tool measured at this run's pick-up at the same dock, less
-# PRESS_REFERENCE_MARGIN_M (or within FORCE_MOVE_SEAT_TOLERANCE_M of the end
-# without a pick-up reference). Spring-back is measured from the pressed depth.
-# Running PRESS_MAX_DEPTH_M past the end means no holder stop: powered hold.
-PRESS_DOWN_N = 10.
-PRESS_HOLD_S = 0.7
-PRESS_CONFIRM_S = 0.3
-PRESS_STOP_M = 0.0001
-PRESS_REFERENCE_MARGIN_M = 0.0003
-PRESS_MAX_DEPTH_M = 0.0025
-PRESS_REFERENCE_JOINT_RAD = 0.02
-# Press peak envelope (operator approval 2026-12-03 ~21:40): during the final
-# press only, J4 may exceed its 5 N·m rating up to 8 N·m (RS00 peak 14 N·m;
-# drive limitTorque 14 in docs/hardware/parameter-backup.json). J1-J3 and
-# J5-J6 keep their ratings. Gravity + press above the ratings is allowed for at
-# most PRESS_PEAK_MAX_S per press; then the press ends in a powered hold.
-PRESS_PEAK_JOINT_LIMIT_NM = np.array([11., 11., 11., 8., 5., 5.])
-PRESS_PEAK_MAX_S = 1.5
-# Automatic press: the force move's end lies within this of the return
-# transfer pose (each joint), e.g. after small overtravel/back-off steps.
-PRESS_AUTO_JOINT_RAD = 0.02
 FORCE_MOVE_KNOTS = 24
 
 
@@ -134,18 +92,12 @@ def tcp_force_torque(model, q, offset, force_xyz):
     return jacobian.T @ np.asarray(force_xyz, dtype=float)
 
 
-def force_move_minimum_duration(delta_xyz):
-    """Shortest septic stroke whose peak tool speed stays at FORCE_MOVE_MAX_SPEED_M_S."""
-    return float(np.linalg.norm(delta_xyz)) * float(derivatives(.5)[0]) / FORCE_MOVE_MAX_SPEED_M_S
-
-
-def force_move_schedule(model, piece, offset, direction, force_n, *, seat=True,
-                        stall_s=FORCE_MOVE_STALL_S, kind="force", press=False, reference_change=None,
-                        press_force_n=None):
+def force_move_schedule(model, piece, offset, direction, force_n, *, torque_nm=None,
+                        stall_s=FORCE_MOVE_STALL_S, kind="force"):
     """Knots for a gated stroke, evaluated by the planner (FK) so the controller
     only interpolates. Knot `unit` is J^T d: unit . dq is the TCP displacement
     along the stroke. `progress_m` is the planned TCP travel along it. A guard
-    (force_n 0, seat False) gates the stroke without pushing."""
+    (force_n 0) gates the stroke without pushing."""
     direction = np.asarray(direction, dtype=float)
     direction /= np.linalg.norm(direction)
     origin = np.asarray(model.tcp_pose(piece["q0"], offset)["xyz"])
@@ -157,41 +109,36 @@ def force_move_schedule(model, piece, offset, direction, force_n, *, seat=True,
         units.append(tcp_force_torque(model, q, offset, direction))
         progress.append(float(direction @ (np.asarray(model.tcp_pose(q, offset)["xyz"]) - origin)))
     units = np.asarray(units)
+    # Each knot is J^T times one newton along the actual stroke direction.
+    # Linear interpolation cannot exceed the largest absolute knot on each
+    # joint. A torque request specifies the largest assist on *any* joint.
+    # Gravity and the servos are separate from this feedforward estimate.
+    peak_unit = np.max(np.abs(units), axis=0)
+    leverage = float(np.max(peak_unit))
+    if not math.isfinite(leverage) or leverage == 0:
+        raise ValueError("No finite joint torque mapping for this stroke direction")
+    joint = int(np.argmax(peak_unit / FORCE_MOVE_JOINT_LIMIT_NM))
+    # Use the same division as the torque conversion. A reciprocal of
+    # utilization can round down and reject a request exactly at rating.
+    max_force_n = float(FORCE_MOVE_JOINT_LIMIT_NM[joint] / peak_unit[joint])
+    if torque_nm is not None:
+        force_n = torque_nm / leverage
+    if force_n > max_force_n:
+        raise ValueError(f"Force move needs {force_n * peak_unit[joint]:.3f} N·m on J{joint + 1} "
+                         f"(rated {FORCE_MOVE_JOINT_LIMIT_NM[joint]:g} N·m). "
+                         f"Peak assist for this path is {max_force_n:.3f} N "
+                         f"({max_force_n * leverage:.3f} N·m) before gravity.")
     torques = units * force_n
-    worst = np.max(np.abs(torques), axis=0)
-    if np.any(worst > FORCE_MOVE_JOINT_LIMIT_NM):
-        joint = int(np.argmax(worst / FORCE_MOVE_JOINT_LIMIT_NM))
-        raise ValueError(f"Force move needs {worst[joint]:.1f} N·m on J{joint + 1} "
-                         f"(limit {FORCE_MOVE_JOINT_LIMIT_NM[joint]:g}); reduce the force")
-    press_torque = None
-    press_force = float(force_n if press_force_n is None else press_force_n)
-    if press:
-        # Press force along the stroke plus a downward component, at the end pose,
-        # within the press peak envelope.
-        press_torque = tcp_force_torque(model, piece["q1"], offset,
-                                        direction * press_force + np.array([0., 0., -PRESS_DOWN_N]))
-        worst = np.abs(press_torque)
-        if np.any(worst > PRESS_PEAK_JOINT_LIMIT_NM):
-            joint = int(np.argmax(worst / PRESS_PEAK_JOINT_LIMIT_NM))
-            raise ValueError(f"Press to seat needs {worst[joint]:.1f} N·m on J{joint + 1} "
-                             f"(press limit {PRESS_PEAK_JOINT_LIMIT_NM[joint]:g}); reduce the press force")
     return {"kind": kind, "start": piece["start"], "end": piece["end"], "force_n": float(force_n),
-            "direction": direction.tolist(), "seat": bool(seat),
+            "direction": direction.tolist(),
             "lag_slow_m": FORCE_MOVE_LAG_SLOW_M, "lag_hold_m": FORCE_MOVE_LAG_HOLD_M,
             "catch_up_m": FORCE_MOVE_CATCH_UP_M, "catch_up_rate": FORCE_MOVE_CATCH_UP_RATE,
             "assist_on_m": FORCE_MOVE_ASSIST_ON_M, "assist_full_m": FORCE_MOVE_ASSIST_FULL_M,
             "assist_rise_s": FORCE_MOVE_ASSIST_RISE_S, "assist_fall_s": FORCE_MOVE_ASSIST_FALL_S,
-            "stall_s": float(stall_s), "seat_tolerance_m": FORCE_MOVE_SEAT_TOLERANCE_M,
-            "seat_confirm_s": FORCE_MOVE_SEAT_CONFIRM_S, "release_s": FORCE_MOVE_RELEASE_S,
-            "release_settle_s": FORCE_MOVE_RELEASE_SETTLE_S, "rebound_m": FORCE_MOVE_REBOUND_M,
+            "stall_s": float(stall_s),
             "times": times, "torque_nm": torques.tolist(), "unit": units.tolist(),
-            "progress_m": progress,
-            **({"press": True, "press_torque_nm": press_torque.tolist(), "press_down_n": PRESS_DOWN_N,
-                "press_force_n": press_force, "press_limit_nm": PRESS_PEAK_JOINT_LIMIT_NM.tolist(),
-                "rated_limit_nm": FORCE_MOVE_JOINT_LIMIT_NM.tolist(), "press_peak_max_s": PRESS_PEAK_MAX_S,
-                "press_hold_s": PRESS_HOLD_S, "press_confirm_s": PRESS_CONFIRM_S, "press_stop_m": PRESS_STOP_M,
-                "press_max_depth_m": PRESS_MAX_DEPTH_M, "reference_margin_m": PRESS_REFERENCE_MARGIN_M,
-                "reference_change": reference_change} if press else {})}
+            "progress_m": progress, "peak_assist_nm": (force_n * peak_unit).tolist(),
+            "max_force_n": max_force_n, "limiting_joint": joint + 1}
 
 
 def edge_valid(model, a, b):
@@ -201,12 +148,12 @@ def edge_valid(model, a, b):
     )
 
 
-def check_samples(model, obstacles, samples, deadline=None, pool=None):
+def check_samples(model, samples, deadline=None, pool=None):
     """Collision result per sample, stopping at the first hit when serial."""
     # Helpers can only rebuild an unmodified RobotModel; anything else stays serial.
     replicable = type(model) is RobotModel and "collision" not in vars(model)
     if pool is not None and pool.size and replicable and len(samples) >= 2 * pool.CHUNK:
-        return pool.check(model, obstacles, samples, deadline)
+        return pool.check(model, samples, deadline)
     hits = [UNCHECKED] * len(samples)
     for i, q in enumerate(samples):
         if deadline is not None and time.monotonic() >= deadline:
@@ -227,7 +174,12 @@ def plan_start_alignment(start, plan):
     if np.any(np.abs(target - start) > np.array([.035] * 6 + [.001])):
         raise ValueError("Startup pose differs from the plan; replan from live feedback")
     limits = motion_limits(min(plan.get("speed", 1), .6), min(plan.get("ramp", 1), .25))
-    duration, _, _ = edge_timing(target - start, limits, minimum_duration=1.)
+    # An exact start has no path to interpolate. For any measured drift use
+    # the actual septic derivative bounds, with no extra stationary minimum.
+    if np.array_equal(start, target):
+        return {"start": start.tolist(), "duration": 0., "interpolation": "septic",
+                "pieces": [], "frames": [{"t": 0., "q": start.tolist()}]}
+    duration, _, _ = edge_timing(target - start, limits, minimum_duration=0.)
     return {"start": start.tolist(), "duration": duration, "interpolation": "septic",
             "pieces": [{"start": 0., "end": duration, "q0": start.tolist(), "q1": target.tolist()}],
             "limits": dict(zip(("velocity", "acceleration", "jerk"), [x.tolist() for x in limits]))}
@@ -272,13 +224,13 @@ def route(model, start, goal, seed=7, timeout=5.0):
     while sum(len(t[0]) for t in trees) < 3500 and time.monotonic() < deadline:
         a_index, b_index = turn % 2, 1 - turn % 2
         ta, tb = trees[a_index], trees[b_index]
-        # Local samples preserve irrelevant joints; global samples escape larger obstacles.
+        # Include both small detours and wider changes of arm configuration.
         if rng.random() < 0.6:
             center = start + (goal - start) * rng.random()
             sample = np.clip(center + rng.normal(0, 0.5, 7) / scale, LOWER, UPPER)
         else:
             sample = rng.uniform(LOWER, UPPER)
-        # The gripper is an action, not a redundant axis for avoiding obstacles.
+        # Finger travel changes only in the requested gripper action.
         sample[6] = start[6]
         ia, _ = extend(ta, sample)
         if ia is not None:
@@ -303,7 +255,7 @@ def route(model, start, goal, seed=7, timeout=5.0):
                     return short, "RRT detour"
         turn += 1
     raise ValueError(
-        "No collision-free route found in the planning budget. Add an intermediate pose or move the obstacle."
+        "No route free of self-collision found. Add an intermediate pose."
     )
 
 
@@ -325,8 +277,8 @@ class ForceMoveSchedule:
 
     `gate` returns the plan-time correction (s) and velocity scale for this
     tick. Plan time slows and stops while the tool lags the stroke, runs at up
-    to catch_up_rate x while the tool is ahead, and, for seat moves, stays at
-    the end until the tool is seated, the assist has faded and the seat held.
+    to catch_up_rate x while the tool is ahead. A stroke never adds an
+    automatic press or dwell after its endpoint.
     `effort` returns model-coordinate joint torques for sent commands only,
     never for cached holds. Problems raise ForceMoveStalled (powered hold).
     """
@@ -340,7 +292,7 @@ class ForceMoveSchedule:
             monotonic = np.maximum.accumulate(progress) + np.arange(len(progress)) * 1e-9
             get = lambda key, default: float(p.get(key, default))
             self.moves.append({
-                "kind": p.get("kind", "force"), "seat": bool(p.get("seat", True)),
+                "kind": p.get("kind", "force"),
                 "start": float(p["start"]), "end": float(p["end"]), "force_n": float(p.get("force_n", 0.)),
                 "times": times, "torque": np.asarray(p["torque_nm"], dtype=float),
                 "unit": np.asarray(p["unit"], dtype=float), "progress": monotonic,
@@ -352,54 +304,25 @@ class ForceMoveSchedule:
                 "assist_full": get("assist_full_m", FORCE_MOVE_ASSIST_FULL_M),
                 "assist_rise": get("assist_rise_s", FORCE_MOVE_ASSIST_RISE_S),
                 "assist_fall": get("assist_fall_s", FORCE_MOVE_ASSIST_FALL_S),
-                "stall_s": get("stall_s", FORCE_MOVE_STALL_S),
-                "seat_tolerance": get("seat_tolerance_m", FORCE_MOVE_SEAT_TOLERANCE_M),
-                "seat_confirm": get("seat_confirm_s", FORCE_MOVE_SEAT_CONFIRM_S),
-                "release": get("release_s", FORCE_MOVE_RELEASE_S),
-                "release_settle": get("release_settle_s", FORCE_MOVE_RELEASE_SETTLE_S),
-                "rebound": get("rebound_m", FORCE_MOVE_REBOUND_M),
-                "press": bool(p.get("press", False)),
-                "press_torque": np.asarray(p["press_torque_nm"], dtype=float) if p.get("press") else None,
-                "press_hold": get("press_hold_s", PRESS_HOLD_S),
-                "press_confirm": get("press_confirm_s", PRESS_CONFIRM_S),
-                "press_stop": get("press_stop_m", PRESS_STOP_M),
-                "press_max_depth": get("press_max_depth_m", PRESS_MAX_DEPTH_M),
-                "reference_margin": get("reference_margin_m", PRESS_REFERENCE_MARGIN_M),
-                "reference_change": p.get("reference_change"),
-                "press_limit": np.asarray(p["press_limit_nm"], dtype=float) if p.get("press_limit_nm") else None,
-                "rated": np.asarray(p.get("rated_limit_nm", FORCE_MOVE_JOINT_LIMIT_NM), dtype=float),
-                "press_peak_max": get("press_peak_max_s", PRESS_PEAK_MAX_S)})
+                "stall_s": get("stall_s", FORCE_MOVE_STALL_S)})
         self.max_effort = None if max_effort is None else np.asarray(max_effort, dtype=float)
         self.dropped = {}
-        self.state = [{"phase": "stroke", "assist": 0., "best": None, "held": 0., "seat_wait": 0.,
-                       "seated": 0., "release": 0., "release_from": 0., "full": 0., "still": 0.,
-                       "deepest": None, "pressed_depth": None, "down": 0., "down_from": 0., "over": 0.} for _ in self.moves]
+        self.state = [{"assist": 0., "best": None, "held": 0.} for _ in self.moves]
         self.stats = [{"kind": m["kind"], "result": "pending", "max_lag_m": 0., "max_lead_m": 0.,
-                       "held_s": 0., "caught_up_m": 0., "peak_assist": 0., "seat_s": 0.,
-                       "max_rebound_m": 0., **({"press": True, "depth_m": None, "required_depth_m": None,
-                                                "reference_depth_m": None, "over_rated_s": 0.,
-                                                "peak_press_nm": None} if m["press"] else {})}
-                      for m in self.moves]
-        # Measured joint positions at tool pickups, by tool-change index.
-        self.references = {}
-
-    def record_reference(self, change_index, measured):
-        """Record where a pickup's latched tool settled (the press reference)."""
-        self.references[change_index] = np.asarray(measured[:6], dtype=float).copy()
+                       "held_s": 0., "caught_up_m": 0., "peak_assist": 0.} for m in self.moves]
+        self.index = 0
 
     def _active(self, seconds):
-        for index, move in enumerate(self.moves):
-            phase = self.state[index]["phase"]
-            if phase == "done" or seconds < move["start"]:
-                continue
-            if not move["seat"] and seconds > move["end"]:
-                self.state[index]["phase"] = "done"
-                if self.stats[index]["result"] == "pending":
-                    self.stats[index]["result"] = "completed"
-                continue
-            # A seat move stays active past its end until seated and released.
-            if seconds <= move["end"] or move["seat"]:
-                return index, move
+        # Plan time advances monotonically. At a shared endpoint only the
+        # following stroke can apply effort, never the preceding stroke.
+        while self.index < len(self.moves):
+            move = self.moves[self.index]
+            if seconds < move["start"]:
+                break
+            if seconds < move["end"]:
+                return self.index, move
+            self.stats[self.index]["result"] = "completed"
+            self.index += 1
         return None, None
 
     @staticmethod
@@ -415,11 +338,6 @@ class ForceMoveSchedule:
         unit = move["unit"][k] + (move["unit"][k + 1] - move["unit"][k]) * w
         return float(unit @ (np.asarray(target[:6], dtype=float) - np.asarray(measured[:6], dtype=float)))
 
-    def lag(self, seconds, measured, target):
-        """Tool lag behind the commanded stroke (m, negative when ahead), or None outside strokes."""
-        index, move = self._active(seconds)
-        return None if move is None else self._lag(move, seconds, measured, target)
-
     def _what(self, move):
         return "Lift after the tool transfer" if move["kind"] == "guard" else "Force move"
 
@@ -434,43 +352,6 @@ class ForceMoveSchedule:
         lag = self._lag(move, seconds, measured, target)
         stats["max_lag_m"] = max(stats["max_lag_m"], lag)
         stats["max_lead_m"] = max(stats["max_lead_m"], -lag)
-        if state["phase"] == "stroke" and seconds >= move["end"]:
-            if not move["seat"]:
-                state["phase"], stats["result"] = "done", "completed"
-                return 0., 1.
-            state["phase"] = "seat"
-        pin = max(0., seconds - move["end"])  # hold plan time at the stroke end
-        if move["press"] and state["phase"] in ("seat", "release"):
-            self._press(index, move, state, stats, lag, dt, measured, target)
-            return pin, 0.
-        if state["phase"] == "seat":
-            stats["seat_s"] += dt
-            if lag <= move["seat_tolerance"]:
-                state["seated"] += dt
-                if state["seated"] >= move["seat_confirm"]:
-                    state["phase"], state["release_from"] = "release", state["assist"]
-            else:
-                state["seated"] = 0.
-                state["seat_wait"] += dt
-                if state["seat_wait"] > move["stall_s"]:
-                    stats["result"] = "not seated"
-                    raise ForceMoveStalled(
-                        f"{self._what(move)} did not reach the end of its stroke: tool "
-                        f"{lag * 1000:.1f} mm short after {state['seat_wait']:.1f} s; powered hold requested")
-            return pin, 0.
-        if state["phase"] == "release":
-            stats["seat_s"] += dt
-            stats["max_rebound_m"] = max(stats["max_rebound_m"], lag)
-            if lag > move["rebound"]:
-                stats["result"] = "seat did not hold"
-                raise ForceMoveStalled(
-                    f"{self._what(move)}: the tool sprang back {lag * 1000:.1f} mm as the push was "
-                    "released, so it is not seated (latch not actuated); powered hold requested")
-            state["release"] += dt
-            if state["release"] >= move["release"] + move["release_settle"]:
-                state["phase"], stats["result"] = "done", "seated"
-            return pin, 0.
-        # Stroke: progress gate.
         k, w = self._knot(move, seconds)
         planned = float(move["progress"][k] + (move["progress"][k + 1] - move["progress"][k]) * w)
         tool = planned - lag
@@ -492,118 +373,37 @@ class ForceMoveSchedule:
             stats["caught_up_m"] += -lag * dt
             return correction, 1. - correction / dt
         rate = float(np.clip((move["lag_hold"] - lag) / (move["lag_hold"] - move["lag_slow"]), 0, 1))
-        stats["held_s"] += dt * (1 - rate)
-        return dt * (1 - rate), rate
+        # The first tick may straddle a step boundary. Hold only this stroke.
+        held = min(seconds - move["start"], dt * (1 - rate))
+        stats["held_s"] += held
+        return held, rate
 
-    def _press(self, index, move, state, stats, lag, dt, measured, target):
-        """Press-to-seat phases at the stroke end (plan time is pinned by the caller)."""
-        depth = -lag  # past the stroke end, deeper is positive
-        stats["seat_s"] += dt
-        stats["depth_m"] = depth if stats["depth_m"] is None else max(stats["depth_m"], depth)
-        required = -move["seat_tolerance"]
-        reference = self.references.get(move["reference_change"])
-        if reference is not None:
-            k, w = self._knot(move, move["end"])
-            unit = move["unit"][k] + (move["unit"][k + 1] - move["unit"][k]) * w
-            stats["reference_depth_m"] = float(unit @ (reference - np.asarray(target[:6], dtype=float)))
-            required = stats["reference_depth_m"] - move["reference_margin"]
-        stats["required_depth_m"] = required
-        if state["phase"] == "release":
-            spring = state["pressed_depth"] - depth
-            stats["max_rebound_m"] = max(stats["max_rebound_m"], spring)
-            if spring > move["rebound"]:
-                stats["result"] = "seat did not hold"
-                raise ForceMoveStalled(
-                    f"Press to seat: the tool sprang back {spring * 1000:.1f} mm from "
-                    f"{state['pressed_depth'] * 1000:+.1f} mm as the press was released, so the latch did "
-                    "not release the tool; powered hold requested")
-            state["release"] += dt
-            if state["release"] >= move["release"] + move["release_settle"]:
-                state["phase"], stats["result"] = "done", "seated"
-            return
-        if state["over"] > move["press_peak_max"]:
-            stats["result"] = "not seated"
-            raise ForceMoveStalled(
-                f"Press to seat held a joint above its rated torque for {state['over']:.1f} s without the "
-                f"tool seating (reached {depth * 1000:+.1f} mm, needs {required * 1000:+.1f} mm); powered hold requested")
-        if depth > move["press_max_depth"]:
-            stats["result"] = "no stop"
-            raise ForceMoveStalled(
-                f"Press to seat ran {depth * 1000:.1f} mm past the stroke end without meeting the "
-                "holder stop; powered hold requested")
-        state["seat_wait"] += dt
-        if state["assist"] >= 1. - 1e-9 and state["down"] >= 1. - 1e-9:
-            state["full"] += dt
-            if state["deepest"] is None or depth > state["deepest"] + move["press_stop"]:
-                state["deepest"], state["still"] = depth, 0.
-            else:
-                state["still"] += dt
-            if (state["full"] >= move["press_hold"] and state["still"] >= move["press_confirm"]
-                    and depth >= required):
-                state["phase"], state["release_from"], state["pressed_depth"] = "release", 1., depth
-                state["down_from"] = state["down"]
-                state["release"] = 0.
-                return
-        # Out of time while short of the required depth. (A tool still moving
-        # deeper past it is either seated next or caught by press_max_depth.)
-        if state["seat_wait"] > move["stall_s"] + move["press_hold"] and depth < required:
-            stats["result"] = "not seated"
-            source = "the latched tool's depth at pickup" if reference is not None else "the stroke end"
-            raise ForceMoveStalled(
-                f"Press to seat stopped at {depth * 1000:+.1f} mm under the full "
-                f"{move['force_n']:g} N; it needs {required * 1000:+.1f} mm ({source}); powered hold requested")
-
-    def effort(self, seconds, measured, target, gravity=None, dt=0.02):
+    def effort(self, seconds, measured, target, feedforward=None, dt=0.02):
         index, move = self._active(seconds)
         if move is None or move["force_n"] <= 0:
             return None
         state = self.state[index]
-        pressing = move["press"] and state["phase"] in ("seat", "release") and move["press_limit"] is not None
-        # A stroke-phase drop does not cancel the final press (it has its own envelope).
-        if index in self.dropped and self.dropped[index]["press"] == pressing:
+        if index in self.dropped:
             return None
         lag = self._lag(move, seconds, measured, target)
         level = state["assist"]
         k, w = self._knot(move, seconds)
-        if move["press"] and state["phase"] in ("seat", "release"):
-            # Full press at the stroke end, whatever the lag; then a linear fade.
-            # The downward part ramps in on its own from zero (no step).
-            if state["phase"] == "seat":
-                level = min(1., level + dt / move["assist_rise"])
-                down = state["down"] = min(1., state["down"] + dt / move["assist_rise"])
-            else:
-                fade = max(0., 1. - state["release"] / move["release"])
-                level, down = state["release_from"] * fade, state["down_from"] * fade
-            state["assist"] = level
-            axial = move["torque"][-1]
-            tau = axial * level + (move["press_torque"] - axial) * down
+        goal = float(np.clip((lag - move["assist_on"]) / (move["assist_full"] - move["assist_on"]), 0, 1))
+        if goal > level:
+            level = min(goal, level + dt / move["assist_rise"])
         else:
-            if state["phase"] == "release":
-                level = state["release_from"] * max(0., 1. - state["release"] / move["release"])
-            else:
-                if state["phase"] == "seat":  # keep pressing toward the seat; hold level once there
-                    goal = 1. if lag > move["assist_on"] else 0. if lag < -move["assist_on"] else level
-                else:
-                    goal = float(np.clip((lag - move["assist_on"]) / (move["assist_full"] - move["assist_on"]), 0, 1))
-                if goal > level:
-                    level = min(goal, level + dt / move["assist_rise"])
-                else:
-                    level = max(goal, level - dt / move["assist_fall"])
-            state["assist"] = level
-            tau = (move["torque"][k] + (move["torque"][k + 1] - move["torque"][k]) * w) * level
-        limit = move["press_limit"] if pressing else self.max_effort
-        total = np.abs((np.asarray(gravity[:6]) if gravity is not None else 0.) + tau)
-        if limit is not None and np.any(total > limit[:6]):
-            self.dropped[index] = {"time_s": seconds, "press": pressing, "reason": "gravity + force-move effort exceeds "
-                                   + ("the press peak envelope" if pressing else "rated motor torque")}
+            level = max(goal, level - dt / move["assist_fall"])
+        # Fade inside the stroke so assistance ends smoothly without
+        # extending the planned path or persisting into the next step.
+        level = min(level, (move["end"] - seconds) / move["assist_fall"])
+        state["assist"] = level
+        tau = (move["torque"][k] + (move["torque"][k + 1] - move["torque"][k]) * w) * level
+        total = np.abs((np.asarray(feedforward[:6]) if feedforward is not None else 0.) + tau)
+        if self.max_effort is not None and np.any(total > self.max_effort[:6]):
+            joint = int(np.argmax(total / self.max_effort[:6]))
+            self.dropped[index] = {"time_s": seconds, "joint": joint + 1, "total_nm": float(total[joint]),
+                                   "reason": "combined feedforward exceeds rated motor torque"}
             return None
-        if pressing:
-            stats = self.stats[index]
-            stats["peak_press_nm"] = (total.tolist() if stats["peak_press_nm"] is None
-                                      else np.maximum(stats["peak_press_nm"], total).tolist())
-            if state["phase"] == "seat" and np.any(total > move["rated"][:6]):
-                state["over"] += dt
-                stats["over_rated_s"] = state["over"]
         self.stats[index]["peak_assist"] = max(self.stats[index]["peak_assist"], level)
         return tau
 
@@ -721,8 +521,8 @@ def validate_cartesian_sample(model, q, offset, expected, metrics):
     return pose["xyz"]
 
 
-def translation_target(model, start, offset, raw_delta):
-    """Translate from this step's starting TCP in base axes, preserving rotation."""
+def translation_target(model, start, offset, raw_delta, frame="base"):
+    """Translate from this step's starting TCP, preserving rotation."""
     if (not isinstance(raw_delta, (list, tuple)) or len(raw_delta) != 3
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw_delta)):
         raise ValueError("Delta XYZ needs 3 finite displacements in meters, within ±1 m")
@@ -732,10 +532,9 @@ def translation_target(model, start, offset, raw_delta):
     if np.linalg.norm(delta) < 1e-6:
         raise ValueError("Delta XYZ needs a nonzero displacement")
     pose = model.tcp_pose(start, offset)
-    target = {"xyz": list(pose["xyz"]), "quaternion": list(pose["quaternion"])}
-    for axis, displacement in enumerate(delta):
-        target["xyz"][axis] += float(displacement)
-    return target
+    xyz, rotation = cartesian_target(pose)
+    return {"xyz": (xyz + base_displacement(delta, rotation, frame)).tolist(),
+            "quaternion": list(pose["quaternion"])}
 
 
 def expand_sequence(steps):
@@ -776,51 +575,9 @@ def expand_sequence(steps):
 
 
 BLEND_CHECK_SAMPLES = 256  # per blended piece: monotonicity and limit verification
-# Soft free-space wrist (plan_sequence ``soft_wrist``): J4-J6 gains blend from the
-# commissioned (stiff) values to the profile's free_space_wrist values over this time
-# after a run of Go-to-pose moves starts, and back to stiff over the same time before
-# it ends, so every other step (Cartesian, force, transfer, gripper, wait) and every
-# hold starts and stays stiff.
-SOFT_WRIST_RAMP_S = 0.3
 
 
-# Stiff steps (a step's ``stiff`` flag on Go-to-pose, Move and Force steps): every joint
-# blends from the commissioned gains to the profile's stiff_gains over this time before
-# the step starts (never before plan time 0) and back over the same time after it ends,
-# so the whole stroke runs fully stiff. A tool transfer between two stiff steps stays
-# stiff. Holds and all other steps keep the commissioned gains.
-STIFF_RAMP_S = 0.3
-
-
-def stiff_weight(plan, seconds):
-    """0 (commissioned gains) .. 1 (profile stiff_gains) at plan time ``seconds``."""
-    stiff = plan.get("stiff")
-    if not stiff:
-        return 0.
-    intervals, ramp = stiff["intervals"], stiff["ramp_s"]
-    i = bisect_left(intervals, seconds - ramp, key=lambda interval: interval[1])
-    weight = 0.
-    for start, end in intervals[i:i + 2]:  # two intervals closer than 2 ramps can overlap here
-        rise = (seconds - max(0., start - ramp)) / ramp
-        fall = (end + ramp - seconds) / ramp
-        weight = max(weight, min(1., max(0., min(rise, fall))))
-    return float(weight)
-
-
-def soft_wrist_weight(plan, seconds):
-    """0 (stiff) .. 1 (fully soft) for J4-J6 at plan time ``seconds``."""
-    soft = plan.get("soft_wrist")
-    if not soft:
-        return 0.
-    intervals, ramp = soft["intervals"], soft["ramp_s"]
-    i = bisect_left(intervals, seconds, key=lambda interval: interval[1])
-    if i >= len(intervals):
-        return 0.
-    start, end = intervals[i]
-    return float(min(1., max(0., min(seconds - start, end - seconds) / ramp)))
-
-
-def blend_joint_moves(pieces, frames, segments, candidates, *, obstacles, offset, collision_pool,
+def blend_joint_moves(pieces, frames, segments, candidates, *, offset, collision_pool,
                       deadline, check_deadline):
     """Pass through consecutive joint-space moves instead of stopping at each one.
 
@@ -870,7 +627,7 @@ def blend_joint_moves(pieces, frames, segments, candidates, *, obstacles, offset
                                                      for order in (1, 2, 3)])))
         count = max(int(np.ceil(duration * 50)), int(np.ceil(np.max(np.abs(q1 - q0) / RESOLUTION) * PEAKS[0])))
         samples = [blended_septic(q0, q1, v0, v1, duration, n / count)[0] for n in range(1, count + 1)]
-        hits = check_samples(model, obstacles, samples, deadline, collision_pool)
+        hits = check_samples(model, samples, deadline, collision_pool)
         for n, hit in enumerate(hits, 1):
             if hit is UNCHECKED:
                 check_deadline(f"blended step {step + 1}, collision sample {n}/{count}")
@@ -895,10 +652,10 @@ def blend_joint_moves(pieces, frames, segments, candidates, *, obstacles, offset
 
 def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
                   collision_pool=None, geometry=None):
-    """`geometry(obstacles, tool, tool_scene)` may return a cached RobotModel."""
+    """`geometry(tool, tool_scene)` may return a cached RobotModel."""
     from .tool_loads import (tool_scene, identity, carried_load, tool_context, same_installed_tool,
                             validate_context, transfer_scene, at_tool_dock)
-    geometry = geometry or (lambda obstacles, tool, scene: RobotModel(obstacles, tool=tool, tool_scene=scene))
+    geometry = geometry or (lambda tool, scene: RobotModel(tool=tool, tool_scene=scene))
 
     def check_deadline(stage):
         if deadline is not None and time.monotonic() >= deadline:
@@ -916,11 +673,6 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     blend = payload.get("blend", False)
     if not isinstance(blend, bool):
         raise ValueError("Blend must be true or false")
-    soft_wrist = payload.get("soft_wrist", False)
-    if not isinstance(soft_wrist, bool):
-        raise ValueError("Soft wrist must be true or false")
-    free_space = []  # (start, end) of Go-to-pose arm edges: the soft-wrist candidates
-    stiff_spans = []  # (start, end) of arm pieces of steps marked stiff
     blend_candidates = {}  # piece index -> (model, limits, step index); see blend_joint_moves
     limits = motion_limits(speed, ramp)
     plan_limits = list(limits)
@@ -930,9 +682,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                           if s.get('tool_context') and s['tool_context'].get('tool_scene')), None)
         if reference:
             scene = tool_scene({**reference, 'attachment': 'docked'}, tool)
-            model = None  # Rebuild with the stationary holder present from the start.
+            model = None  # Rebuild with the matching tool identity.
     context = tool_context(tool, scene)
-    model = model or geometry(payload.get("obstacles", []), tool, scene)
+    model = model or geometry(tool, scene)
     if identity(getattr(model, 'tool_scene', None)) != identity(scene):
         raise ValueError('Plan and geometry attachment models differ')
     offset = tool_offset_vector(payload.get("tool_offset"))
@@ -951,15 +703,34 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     initial_scene = scene
     tool_changes = []
 
-    seat_axis = None
-    guard_next = False
-    last_pickup = None
-    press_candidates = []
+    arrival_axis = None
+    departing = False
+
+    def arrives_for_transfer(index, goal):
+        """Is the next operation at this endpoint a pickup or return?"""
+        if tool != "wingman":
+            return False
+        for following in steps[index + 1:]:
+            kind = following.get("kind", "move")
+            if kind == "wait":
+                continue
+            if kind == "tool_change":
+                return True  # The transfer itself verifies the dock pose.
+            if kind != "move":
+                return False
+            # Legacy projects may transfer before or after a pose. A transfer
+            # after a nonzero pose move does not involve the earlier push.
+            saved = following.get("tool_context")
+            if payload.get("inherit_tools") is not True and saved and not same_installed_tool(context, saved):
+                return at_tool_dock(goal, transfer_scene(context, saved))
+            if not np.allclose(goal, tool_pose(following.get("q"), tool), rtol=0, atol=1e-9):
+                return False
+        return False
 
     def transfer(next_scene, index):
-        nonlocal model, scene, context, clock, guard_next, last_pickup
-        next_model = geometry(payload.get('obstacles', []), tool, next_scene)
-        # Check both sides of the transfer, including the stationary holder.
+        nonlocal model, scene, context, clock, departing, arrival_axis
+        next_model = geometry(tool, next_scene)
+        # Recheck self-contact on both sides of the change in carried geometry.
         for checked in (model, next_model):
             hit = checked.collision(current)
             if hit:
@@ -968,16 +739,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         clock += 1.0
         change = {'start': began, 'end': clock, 'q': current.tolist(),
                   'tool_scene': next_scene, 'source_path': expanded[index][1]['source_path']}
-        if seat_axis is not None:
-            # Arrival along the last force move's axis, checked by the controller.
-            change.update(axis=seat_axis.tolist(), axis_tolerance_m=DOCK_AXIS_TOLERANCE_M,
-                          axis_unit=tcp_force_torque(model, current, offset, seat_axis).tolist())
+        if arrival_axis is not None:
+            change.update(axis=arrival_axis.tolist(), axis_tolerance_m=DOCK_AXIS_TOLERANCE_M,
+                          axis_unit=tcp_force_torque(model, current, offset, arrival_axis).tolist())
+            arrival_axis = None
         tool_changes.append(change)
-        # Guard the release after a return; a pickup's pull-out is the user's stroke.
-        guard_next = next_scene['attachment'] == 'docked'
-        if next_scene['attachment'] == 'attached':
-            # The latched tool's measured depth here is the press reference.
-            last_pickup = (len(tool_changes) - 1, current.copy())
+        departing = True
         pieces.append({'start': began, 'end': clock, 'q0': current.tolist(), 'q1': current.tolist()})
         model, scene = next_model, next_scene
         context = tool_context(tool, scene)
@@ -994,7 +761,23 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             raise ValueError("Invalid sequence step")
         kind = step.get("kind", "move")
         transfer_after = None
+        if kind == 'tool_change':
+            # An explicit transfer is stationary. Its target is never a pose
+            # and cannot generate an unrequested approach to the holder.
+            next_scene = transfer_scene(context, step.get('tool_context'))
+            if not at_tool_dock(current, next_scene):
+                raise ValueError(f"Step {index + 1}: go to the saved docking pose before changing tools")
+            transfer(next_scene, index)
+            if clock > 300:
+                raise ValueError('Sequence exceeds the five-minute limit')
+            continue
+        # Current projects carry the preceding load through every iteration.
+        # Older API clients may still declare a transfer on a joint pose.
         saved = step.get('tool_context')
+        if payload.get('inherit_tools') is True:
+            if saved is not None and validate_context(saved)['tool'] != tool:
+                raise ValueError(f"Step {index + 1} uses a different motor assembly")
+            saved = context
         if saved is None and scene is not None and kind in ('move', 'cartesian', 'delta_xyz', 'force_xyz'):
             raise ValueError(f"Pose {step.get('name', '')!r} has no saved tool. Select its tool on the sequence step.")
         if saved is not None and not same_installed_tool(validate_context(saved), context):
@@ -1017,11 +800,6 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             raise ValueError("Unknown step type")
         if "speed" in step and kind in ("wait", "gripper"):
             raise ValueError("Step speed applies to arm movements only")
-        stiff = step.get("stiff", False)
-        if not isinstance(stiff, bool):
-            raise ValueError("Step stiffness must be true or false")
-        if stiff and kind not in ("move", "delta_xyz", "force_xyz"):
-            raise ValueError("Stiff gains apply to Go-to-pose, Move and Force steps only")
         if "speed" in step and type(step["speed"]) not in (int, float):
             raise ValueError("Step speed must be numeric")
         step_speed = bounded(step.get("speed", speed), 0.05, MAX_SPEED, "Step speed")
@@ -1029,29 +807,22 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         is_cartesian = kind in ("cartesian", "delta_xyz", "force_xyz")
         # The first movement after a tool return is a guarded release when it
         # is a straight-line step: gated with no force (pauses do not count).
-        guarded = guard_next and kind in ("cartesian", "delta_xyz")
+        guarded = departing and scene["attachment"] == "docked" and kind in ("cartesian", "delta_xyz")
         step_start = np.array(current, dtype=float)
-        force_n = None
         if kind == "force_xyz":
-            if "force_n" in step and (isinstance(step["force_n"], bool) or not isinstance(step["force_n"], (int, float))):
-                raise ValueError("Force must be numeric")
-            force_n = bounded(step.get("force_n", FORCE_MOVE_DEFAULT_FORCE_N), 1, FORCE_MOVE_MAX_FORCE_N, "Force")
-            if "press" in step and not isinstance(step["press"], bool):
-                raise ValueError("Press to seat must be true or false")
-            press_force_n = None
-            if "press_force_n" in step:
-                if isinstance(step["press_force_n"], bool) or not isinstance(step["press_force_n"], (int, float)):
-                    raise ValueError("Press force must be numeric")
-                press_force_n = bounded(step["press_force_n"], 1, FORCE_MOVE_MAX_FORCE_N, "Press force")
-            stroke = step.get("delta_xyz")
-            if (isinstance(stroke, (list, tuple)) and len(stroke) == 3
-                    and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in stroke)
-                    and np.linalg.norm(stroke) > FORCE_MOVE_MAX_STROKE_M):
-                raise ValueError(f"Force moves are limited to {FORCE_MOVE_MAX_STROKE_M * 1000:g} mm strokes")
+            if "force_n" in step and "torque_nm" in step:
+                raise ValueError("Choose either force_n or torque_nm for a push")
+            field = "torque_nm" if "torque_nm" in step else "force_n"
+            value = step.get(field, FORCE_MOVE_DEFAULT_FORCE_N)
+            if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{field} must be a positive finite number")
         began = clock
         cartesian_metrics = {}
         if kind == "wait":
-            clock += bounded(step.get("seconds", 1), 0.05, 30, "Wait")
+            wait = bounded(step.get("seconds", 1), 0, 30, "Wait")
+            if clock + wait <= clock:
+                raise ValueError("Wait must have positive duration")
+            clock += wait
             pieces.append({
                 "start": began, "end": clock,
                 "q0": current.tolist(), "q1": current.tolist(),
@@ -1075,9 +846,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 cartesian_deadline = cartesian_started + cartesian_remaining
                 if deadline is not None:
                     cartesian_deadline = min(cartesian_deadline, deadline)
-                target = (translation_target(model, current, offset, step.get("delta_xyz"))
-                          if kind in ("delta_xyz", "force_xyz") else step.get("target"))
                 try:
+                    target = (translation_target(model, current, offset, step.get("delta_xyz"), step.get("frame", "base"))
+                              if kind in ("delta_xyz", "force_xyz") else step.get("target"))
                     path, desired = cartesian_route(
                         model, current, target, offset,
                         CARTESIAN_MAX_WAYPOINTS - cartesian_waypoints, cartesian_deadline,
@@ -1093,7 +864,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 }
                 if kind in ("delta_xyz", "force_xyz"):
                     cartesian_metrics.update(start_pose=model.tcp_pose(current, offset), target_pose=target,
-                                             delta_xyz=list(step["delta_xyz"]))
+                                             delta_xyz=list(step["delta_xyz"]), frame=step.get("frame", "base"))
             elif kind == "gripper":
                 goal[6] = bounded(step.get("opening"), 0, 0.05, "Finger travel")
                 if not edge_valid(model, current, goal):
@@ -1115,9 +886,12 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             timed_pieces = []
             minimum_duration = 0.25 / motion_time_scale(step_speed)
             if is_cartesian:
-                piece, duration, path_derivative = build_cartesian_motion(
-                    path, step_limits, max(minimum_duration, force_move_minimum_duration(step["delta_xyz"]))
-                    if kind == "force_xyz" else minimum_duration)
+                if kind == "force_xyz":
+                    arriving = arrives_for_transfer(index, goal)
+                    if arriving or departing:
+                        stroke = float(np.linalg.norm(step["delta_xyz"]))
+                        minimum_duration = max(minimum_duration, stroke * PEAKS[0] / WINGMAN_CHANGE_SPEED_M_S)
+                piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration)
                 start_xyz, start_rotation = desired(0)
                 end_xyz, end_rotation = desired(1)
                 # Pose-tolerance frames: >=50 Hz and <=0.25 mm of requested
@@ -1153,39 +927,30 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                         "Sequence exceeds the five-minute limit; split it into smaller sequences"
                     )
                 piece.update(start=clock, end=clock + duration)
-                if stiff and piece["q0"] != piece["q1"]:
-                    stiff_spans.append([piece["start"], piece["end"]])
-                elif (kind == "move" and "limiting" in piece
+                if (blend and kind == "move" and "limiting" in piece
                         and piece["q0"][6] == piece["q1"][6] and piece["q0"] != piece["q1"]):
                     # Arm-only joint edge of a Go-to-pose step (finger moves keep their stop).
-                    if blend:
-                        blend_candidates[len(pieces)] = (model, step_limits, index)
-                    free_space.append((piece["start"], piece["end"]))
+                    blend_candidates[len(pieces)] = (model, step_limits, index)
                 pieces.append(piece)
                 if kind == "force_xyz":
                     try:
-                        press = step.get("press")  # True / False explicit; absent = automatic
-                        reference = (last_pickup[0] if last_pickup is not None and np.max(np.abs(
-                            np.asarray(piece["q1"][:6]) - last_pickup[1][:6])) <= PRESS_REFERENCE_JOINT_RAD else None)
-                        force_moves.append(force_move_schedule(model, piece, offset, step["delta_xyz"], force_n,
-                                                               press=press is True,
-                                                               reference_change=reference if press else None,
-                                                               press_force_n=press_force_n))
-                        if press is None:
-                            press_candidates.append({"index": len(force_moves) - 1, "piece": piece, "model": model,
-                                                     "direction": step["delta_xyz"], "force_n": force_n,
-                                                     "reference": reference, "name": step.get("name", kind),
-                                                     "press_force_n": press_force_n,
-                                                     "step": index})
+                        push = force_move_schedule(model, piece, offset, end_xyz - start_xyz,
+                                                   step.get("force_n", FORCE_MOVE_DEFAULT_FORCE_N),
+                                                   torque_nm=step.get("torque_nm"))
+                        if (arriving or departing) and push["force_n"] > WINGMAN_CHANGE_MAX_FORCE_N:
+                            raise ValueError(f"Stroke requires {push['force_n']:.3f} N. Wingman automatic tool "
+                                             f"changes are rated for {WINGMAN_CHANGE_MAX_FORCE_N:g} N.")
+                        force_moves.append(push)
                     except ValueError as exc:
                         raise ValueError(f"Step {index + 1} ({step.get('name', kind)}): {exc}") from exc
-                    seat_axis = np.asarray(force_moves[-1]["direction"])
+                    if arriving:
+                        arrival_axis = np.asarray(push["direction"])
                 elif guarded:
                     travel = (np.asarray(model.tcp_pose(piece["q1"], offset)["xyz"])
                               - np.asarray(model.tcp_pose(piece["q0"], offset)["xyz"]))
                     if np.linalg.norm(travel) > 1e-3:
                         force_moves.append(force_move_schedule(
-                            model, piece, offset, travel, 0., seat=False,
+                            model, piece, offset, travel, 0.,
                             stall_s=FORCE_MOVE_GUARD_STALL_S, kind="guard"))
                 a, b = np.array(piece["q0"]), np.array(piece["q1"])
                 samples = []
@@ -1213,8 +978,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 # sample is checked; a pool only spreads the same checks
                 # across processes, and the first hit in path order is reported.
                 stops = [d for d in (deadline, cartesian_deadline if is_cartesian else None) if d is not None]
-                hits = check_samples(model, payload.get("obstacles", []), checks,
-                                     min(stops, default=None), collision_pool)
+                hits = check_samples(model, checks, min(stops, default=None), collision_pool)
                 for n, hit in enumerate(hits, 1):
                     check_deadline(f"{stage}, collision sample {n}/{len(checks)}")
                     if hit is UNCHECKED:
@@ -1273,22 +1037,20 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         }
         if cartesian_metrics:
             segment["cartesian"] = cartesian_metrics
-        if force_n is not None:
-            segment["force_n"] = force_n
-            if step.get("press") is True:
-                segment["press"] = True
-            elif step.get("press") is None and press_candidates and press_candidates[-1]["step"] == index:
-                press_candidates[-1]["segment"] = segment
+        if kind == "force_xyz":
+            segment.update({key: push[key] for key in ("force_n", "peak_assist_nm", "max_force_n", "limiting_joint")})
+            if "torque_nm" in step:
+                segment["torque_nm"] = step["torque_nm"]
         if "speed" in step:
             segment["speed"] = step_speed
             segment["limits"] = dict(zip(("velocity", "acceleration", "jerk"),
                                         [limit.tolist() for limit in step_limits]))
             plan_limits = [np.maximum(a, b) for a, b in zip(plan_limits, step_limits)]
         segments.append(segment)
-        # Only a step that moves the arm uses up the guard (the transfer's own
+        # Only a step that moves the arm counts as departure (the transfer's own
         # zero-length move to the docked pose and pauses do not).
-        if kind != "wait" and not np.allclose(current, step_start, atol=1e-9):
-            guard_next = False
+        if kind != "wait" and not np.allclose(current, step_start, rtol=0, atol=1e-9):
+            departing = False
         if transfer_after is not None:
             transfer(transfer_after, index)
         if clock > 300:
@@ -1296,7 +1058,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     blended = []
     if blend:
         blended = blend_joint_moves(pieces, frames, segments, blend_candidates,
-                                    obstacles=payload.get("obstacles", []), offset=offset,
+                                    offset=offset,
                                     collision_pool=collision_pool, deadline=deadline,
                                     check_deadline=check_deadline)
     plan = {
@@ -1317,59 +1079,8 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         "start": start.tolist(),
         "obstacles": payload.get("obstacles", []),
         "tool_offset": offset.tolist(),
-        "validation": "Tesseract CAD collision checks · 2 mm default margin · discrete samples",
+        "validation": "Tesseract CAD self-collision only · discrete samples",
     }
-    # Automatic press to seat: a force move (press not set) whose end is where
-    # the tool is next returned to its holder, with no other force move or
-    # transfer in between (operator request 2026-12-03: it was missed once).
-    for candidate in press_candidates:
-        end = candidate["piece"]["end"]
-        change = next((c for c in tool_changes if c["start"] >= end - 1e-9), None)
-        if (change is None or change["tool_scene"]["attachment"] != "docked"
-                or any(m is not force_moves[candidate["index"]] and m["kind"] == "force"
-                       and end <= m["start"] < change["start"] for m in force_moves)
-                or np.max(np.abs(np.asarray(candidate["piece"]["q1"][:6]) - np.asarray(change["q"][:6])))
-                > PRESS_AUTO_JOINT_RAD):
-            continue
-        try:
-            move = force_move_schedule(candidate["model"], candidate["piece"], offset, candidate["direction"],
-                                       candidate["force_n"], press=True, reference_change=candidate["reference"],
-                                       press_force_n=candidate["press_force_n"])
-        except ValueError as exc:
-            raise ValueError(f"Step {candidate['step'] + 1} ({candidate['name']}) presses the tool into its "
-                             f"holder automatically: {exc}") from exc
-        move["press_auto"] = True
-        force_moves[candidate["index"]] = move
-        if "segment" in candidate:
-            candidate["segment"]["press"] = "auto"
-    if stiff_spans:
-        intervals = []
-        for start, end in sorted(stiff_spans):
-            # Join touching stiff pieces, and two stiff steps around a tool transfer
-            # (the latch settles at the dock between them) into one stiff interval.
-            if intervals and (start - intervals[-1][1] <= 1e-9 or any(
-                    change["start"] >= intervals[-1][1] - 1e-9 and change["end"] <= start + 1e-9
-                    and start - intervals[-1][1] <= change["end"] - change["start"] + 1e-9
-                    for change in tool_changes)):
-                intervals[-1][1] = max(intervals[-1][1], end)
-            else:
-                intervals.append([start, end])
-        plan["stiff"] = {
-            "intervals": intervals, "ramp_s": STIFF_RAMP_S,
-            "note": "All joints use the hardware profile's stiff_gains inside these intervals (steps marked "
-                    f"stiff), blended over {STIFF_RAMP_S:g} s before and after; holds and other steps keep "
-                    "the commissioned gains."}
-    if soft_wrist:
-        intervals = []
-        for start, end in free_space:
-            if intervals and abs(intervals[-1][1] - start) <= 1e-9:
-                intervals[-1][1] = end
-            else:
-                intervals.append([start, end])
-        plan["soft_wrist"] = {
-            "intervals": intervals, "ramp_s": SOFT_WRIST_RAMP_S,
-            "note": "J4-J6 use the hardware profile's free_space_wrist gains inside these Go-to-pose runs, "
-                    f"blended over {SOFT_WRIST_RAMP_S:g} s at each end; every other step and every hold is stiff."}
     if blend:
         plan["blending"] = {
             "passes_through": len(blended), "times": blended,

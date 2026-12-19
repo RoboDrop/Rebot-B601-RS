@@ -13,7 +13,6 @@ from rebot_planner.model import HOME, ROOT, PROFILE, RobotModel, model_xml, robo
 from rebot_planner.hardware import Hardware
 from rebot_planner.planning import plan_sequence
 from rebot_planner.planning_worker import PlanningWorker
-from rebot_planner.collision_monitor import CollisionMonitor, CollisionMonitorError
 from rebot_planner.server import Application
 from rebot_planner.joint_recording import JointRecording, propose_setup
 from tests.test_hardware import ClearMonitor
@@ -90,22 +89,12 @@ class ToolGeometryTests(unittest.TestCase):
         self.assertNotIn(('link4', 'link6'), pairs)
         self.assertEqual(len(pairs), 7)  # Six kinematic joints plus the fixed TCP.
 
-    def test_tcp_is_coupling_face_and_obstacles_include_changer(self):
+    def test_tcp_is_coupling_face(self):
         state = self.model.state(HOME)
         frame = state.link_transforms['link6']
         expected = frame.translation() + frame.rotation() @ [0, 0, .046]
         np.testing.assert_allclose(self.model.tcp(HOME), expected, atol=1e-10)
         self.assertIsNone(self.model.collision(HOME))
-        center = frame.translation() + frame.rotation() @ [0, 0, .035]
-        obstacle = {'center': center.tolist(), 'size': [.012] * 3}
-        model = RobotModel([obstacle], tool='wingman')
-        self.assertIn('obstacle_1', model.collision(HOME))
-        monitor = CollisionMonitor([obstacle], lambda: None, tool='wingman')
-        try:
-            with self.assertRaises(CollisionMonitorError):
-                monitor.initial(HOME, lambda: None)
-        finally:
-            monitor.close()
 
     def test_joint_delta_xyz_and_ik_use_wingman_frame_without_gripper_motion(self):
         payload = {'tool': 'wingman', 'start': HOME, 'speed': 1,

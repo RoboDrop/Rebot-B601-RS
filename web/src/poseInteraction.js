@@ -118,15 +118,16 @@ export function jointGuide(robot, q, locks, index, count = 49, finger = "gripper
   return samples;
 }
 
-// Cartesian editor changes keep the TCP orientation and the other axes fixed.
-// Reject partial solutions instead of allowing an unreachable slider to drift.
-export function translateTool(robot, seed, locks, link, axis, value) {
-  if (!Number.isInteger(axis) || axis < 0 || axis > 2 || !Number.isFinite(value) ||
+// A fixed-orientation offset translates the changer and any carried tip equally.
+export function translateTool(robot, seed, locks, link, deltaMeters, frame = "tool") {
+  if (!Array.isArray(deltaMeters) || deltaMeters.length !== 3 || !deltaMeters.every(Number.isFinite) ||
+      !["tool", "base"].includes(frame) ||
       seed.some((v, i) => v < LOW[i] || v > HIGH[i])) return null;
   applyPose(robot, seed);
   const tcp = robot.links[link];
-  const position = tcp.getWorldPosition(new THREE.Vector3());
-  position.setComponent(axis, value);
+  const delta = new THREE.Vector3(...deltaMeters);
+  if (frame === "tool") delta.applyQuaternion(tcp.getWorldQuaternion(new THREE.Quaternion()));
+  const position = tcp.getWorldPosition(new THREE.Vector3()).add(delta);
   const orientation = robot.joints.joint6.getWorldQuaternion(new THREE.Quaternion());
   const fixed = new Map(locks);
   fixed.set(5, orientation);

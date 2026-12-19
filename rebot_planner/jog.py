@@ -6,10 +6,12 @@ The CAN thread only evaluates already approved polynomials.
 import math
 import uuid
 import numpy as np
-from .model import LOWER, UPPER, tool_pose
+from .model import LOWER, UPPER, base_displacement, tool_pose
 from .motion import motion_limits, edge_timing, PEAKS
 
-JOG_AXES = ('x', 'y', 'z', 'j1', 'j2', 'j3', 'j4', 'j5', 'j6', 'gripper')
+BASE_XYZ = ('x', 'y', 'z')
+TOOL_XYZ = ('tool_x', 'tool_y', 'tool_z')
+JOG_AXES = BASE_XYZ + TOOL_XYZ + ('j1', 'j2', 'j3', 'j4', 'j5', 'j6', 'gripper')
 CARTESIAN_RATE = .100  # m/s at full deflection, 100%
 JOINT_RATE = math.radians(45)
 FINGER_RATE = .010
@@ -42,7 +44,12 @@ def jog_command(direction, speed, tool):
         raise ValueError('Invalid jog direction')
     if type(speed) not in (int, float) or not math.isfinite(speed) or not .01 <= speed <= 1:
         raise ValueError('Jog speed must be 1–100%')
-    xyz = np.array([direction.get(k, 0) for k in ('x', 'y', 'z')], dtype=float)
+    # Axis names encode the frame so all stream values remain signed analog
+    # inputs. Neutral is still {}, including after releasing a tool-axis jog.
+    local = direction.keys() & TOOL_XYZ
+    if local and direction.keys() & BASE_XYZ:
+        raise ValueError('Jog in either tool axes or base axes')
+    xyz = np.array([direction.get(k, 0) for k in (TOOL_XYZ if local else BASE_XYZ)], dtype=float)
     joints = np.array([direction.get(f'j{i}', 0) for i in range(1, 7)] + [direction.get('gripper', 0)], dtype=float)
     if xyz.any() and joints.any():
         raise ValueError('Jog translation or joints separately')
@@ -59,6 +66,7 @@ def desired_velocity(model, q, direction, speed, tool):
     pose = model.tcp_pose(q)
     origin = np.asarray(pose['xyz'])
     rotation = Rotation.from_quat(pose['quaternion'])
+    xyz = base_displacement(xyz, rotation, 'tool' if direction.keys() & TOOL_XYZ else 'base')
     jacobian = np.zeros((6, 6))
     for i in range(6):
         offset = np.array(q); offset[i] += 1e-5
@@ -469,20 +477,20 @@ def _plan_live(payload, model):
             raise LiveMoveRejected('Live goto mode must be joint or line')
         return live_move(pieces, speed, q0, q1, {'kind': 'goto', 'mode': mode})
     if kind in ('nudge', 'move'):
-        # Relative: a straight line from wherever the arm rests now, by delta_m in
-        # robot-base axes, tool orientation held. A move is a taught step; a nudge
-        # is a short jog (<= 20 mm per axis).
+        # Resolve each item at rest, including later items in the same queue.
         speed = _speed(spec.get('speed'))
         delta = np.asarray(spec.get('delta_m'), dtype=float)
         limit = NUDGE_LIMIT_M if kind == 'nudge' else MOVE_LIMIT_M
         if (delta.shape != (3,) or not np.isfinite(delta).all() or np.any(np.abs(delta) > limit)
                 or not np.any(delta)):
-            raise LiveMoveRejected(f'{"Nudges" if kind == "nudge" else "Moves"} need three finite base-axis '
+            raise LiveMoveRejected(f'{"Nudges" if kind == "nudge" else "Moves"} need three finite '
                                    f'offsets of at most {limit * 1000:g} mm, not all zero')
         p0, r0 = _pose(model, q0)
-        path, geometry = _line_path(model, q0, p0 + delta, r0, tool)
+        frame = spec.get('frame', 'base')
+        path, geometry = _line_path(model, q0, p0 + base_displacement(delta, r0, frame), r0, tool)
         pieces = _timed_line(model, path, geometry, speed)
-        return live_move(pieces, speed, q0, path[-1], {'kind': kind, 'mode': 'line', 'delta_m': delta.tolist()})
+        return live_move(pieces, speed, q0, path[-1],
+                         {'kind': kind, 'mode': 'line', 'delta_m': delta.tolist(), 'frame': frame})
     if kind == 'backoff':
         return _plan_backoff(model, q0, spec, tool)
     raise LiveMoveRejected('Unknown live move')

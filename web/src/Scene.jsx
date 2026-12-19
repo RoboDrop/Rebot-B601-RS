@@ -172,10 +172,10 @@ export default function Scene({
     if (editorRef) editorRef.current = {
       clearLocks() { up(); locks.clear(); select(null); },
       toggleLock() { ctx.toggleLock(); },
-      translate(axis, value) {
+      translate(deltaMeters, frame) {
         if (!ctx.robot || !props.current.editable) return null;
         return translateTool(ctx.robot, props.current.q, locks,
-          ctx.robot.userData.tcpLink, axis, value);
+          ctx.robot.userData.tcpLink, deltaMeters, frame);
       },
       constrain(values, index) {
         if (!ctx.robot || !locks.size || index === 6) return values;
@@ -517,14 +517,8 @@ export default function Scene({
   return (
     <>
       <div className="scene" ref={mount} aria-label="Interactive 3D Rebot workspace" />
-      {selection && editable && showJointLocks && <div className="joint-toolbar" ref={toolbar}>
-        {selection.index === 6 ? <div className="gripper-drag-control" title="Drag either finger or this slider to open and close the gripper. Travel per finger, 0–50 mm.">
-          <span aria-hidden="true">↔</span>
-          <input type="range" min="0" max="0.05" step="0.0005" value={q[6]}
-            aria-label="Gripper finger travel" aria-valuetext={`${(q[6] * 1000).toFixed(1)} millimeters per finger`}
-            onPointerDown={() => onEditStart?.()} onPointerUp={() => onEditEnd?.()} onPointerCancel={() => onEditEnd?.()}
-            onChange={e => onPoseChange(gripperPose(q, Number(e.target.value)))} />
-        </div> : <button className={selection.locked ? "joint-lock engaged" : "joint-lock"} aria-label={`${selection.locked ? "Unlock" : "Lock"} joint ${selection.index + 1} orientation`}
+      {selection && selection.index !== 6 && editable && showJointLocks && <div className="joint-toolbar" ref={toolbar}>
+        <button className={selection.locked ? "joint-lock engaged" : "joint-lock"} aria-label={`${selection.locked ? "Unlock" : "Lock"} joint ${selection.index + 1} orientation`}
           aria-pressed={selection.locked}
           title={`${selection.locked ? "Locked — click to unlock" : "Unlocked — click to lock"} (L). Hold this joint’s world orientation while editing. Loading another pose or starting a preview clears locks.`}
           onClick={() => sceneRef.current?.toggleLock()}>
@@ -533,7 +527,7 @@ export default function Scene({
             <path d={selection.locked ? "M8 10V6a4 4 0 0 1 8 0v4" : "M8 10V6a4 4 0 0 1 8 0"} />
             <path d="M12 14v3" />
           </svg>
-        </button>}
+        </button>
       </div>}
     </>
   );

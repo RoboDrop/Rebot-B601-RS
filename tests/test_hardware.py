@@ -216,88 +216,6 @@ class HardwareTests(unittest.TestCase):
         with self.assertRaises(Exception): hw.set_control_rate(50)
         self.assertEqual(hw.control_hz, 100)
 
-    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    def test_soft_wrist_softens_only_j4_j6_inside_free_space_runs(self):
-        self.config['free_space_wrist'] = {'kp': [20, 20, 20], 'kd': [2, 2, 2], 'source': 'test'}
-        hw = self.make()
-        hw.connect()
-        plan = {**self.plan(), 'duration': 1.2, 'interpolation': 'septic',
-                'pieces': [{'start': 0., 'end': 1.2, 'q0': list(HOME), 'q1': list(HOME)}],
-                'soft_wrist': {'intervals': [[0., 1.2]], 'ramp_s': .3}}
-        hw.execute(plan)
-        deadline = time.monotonic() + 8
-        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
-            hw.heartbeat(hw.lease)
-            time.sleep(.01)
-        self.assertEqual(hw.phase, "holding", hw.error)
-        rows = [r for r in hw.motion_trace()["samples"] if r["phase"] == "motion"]
-        kp, kd = hw.config['kp'], hw.config['kd']
-        middle = [r for r in rows if .4 < r["trajectory_time"] < .8]
-        ends = [r for r in rows if r["trajectory_time"] < .02 or r["trajectory_time"] > 1.18]
-        self.assertTrue(middle and ends)
-        for r in middle:
-            self.assertEqual([c[2] for c in r["motor_commands"][:3]], kp[:3])
-            self.assertEqual([c[3] for c in r["motor_commands"][:3]], kd[:3])
-            np.testing.assert_allclose([c[2] for c in r["motor_commands"][3:6]], [20] * 3)
-            np.testing.assert_allclose([c[3] for c in r["motor_commands"][3:6]], [2] * 3)
-        for r in ends:  # blended back to (nearly) the commissioned gains at both ends
-            self.assertGreater(min(c[2] for c in r["motor_commands"][3:6]), 20 + .9 * (kp[3] - 20))
-        self.assertEqual([c[2] for c in hw.hold_commands], kp[:hw.motor_count])
-        self.assertEqual(hw.motion_trace()["hardware"]["free_space_wrist"]["kp"], [20, 20, 20])
-        hw.stop()
-        hw.worker.join(1)
-
-    STIFF = {'kp': [100, 300, 300, 100, 100, 100], 'kd': [6, 20, 20, 5, 5, 5], 'source': 'test'}
-
-    @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    def test_stiff_steps_raise_every_joint_gain_only_inside_their_intervals(self):
-        self.config['stiff_gains'] = dict(self.STIFF)
-        hw = self.make()
-        hw.connect()
-        plan = {**self.plan(), 'duration': 1.2, 'interpolation': 'septic',
-                'pieces': [{'start': 0., 'end': 1.2, 'q0': list(HOME), 'q1': list(HOME)}],
-                'stiff': {'intervals': [[.4, .7]], 'ramp_s': .3}}
-        hw.execute(plan)
-        deadline = time.monotonic() + 8
-        while hw.phase not in ("holding", "fault") and time.monotonic() < deadline:
-            hw.heartbeat(hw.lease)
-            time.sleep(.01)
-        self.assertEqual(hw.phase, "holding", hw.error)
-        rows = [r for r in hw.motion_trace()["samples"] if r["phase"] == "motion"]
-        kp, kd = hw.config['kp'], hw.config['kd']
-        middle = [r for r in rows if .42 < r["trajectory_time"] < .68]
-        outside = [r for r in rows if r["trajectory_time"] < .08]
-        self.assertTrue(middle and outside)
-        for r in middle:
-            np.testing.assert_allclose([c[2] for c in r["motor_commands"][:6]], self.STIFF['kp'])
-            np.testing.assert_allclose([c[3] for c in r["motor_commands"][:6]], self.STIFF['kd'])
-            self.assertEqual(r["stiff_weight"], 1.)
-        for r in outside:
-            self.assertEqual([c[2] for c in r["motor_commands"][:6]], kp[:6])
-            self.assertEqual(r["stiff_weight"], 0.)
-        self.assertEqual([c[2] for c in hw.hold_commands], kp[:hw.motor_count])  # holds stay commissioned
-        self.assertEqual([c[3] for c in hw.hold_commands], kd[:hw.motor_count])
-        self.assertEqual(hw.motion_trace()["hardware"]["stiff_gains"]["kp"], self.STIFF['kp'])
-        hw.stop()
-        hw.worker.join(1)
-
-    def test_stiff_gains_can_only_stiffen_within_bounds_and_are_required_by_stiff_plans(self):
-        for bad in ({**self.STIFF, 'kp': [40, 300, 300, 100, 100, 100]},    # softer than commissioned J1
-                    {**self.STIFF, 'kp': [101, 300, 300, 100, 100, 100]},   # more than double J1
-                    {**self.STIFF, 'kd': [6, 20, 20, 5, 5.5, 5]},           # RS00 kd cap
-                    {**self.STIFF, 'kp': [100, 300, 300]},
-                    {'kp': self.STIFF['kp'], 'kd': self.STIFF['kd']}):
-            self.config['stiff_gains'] = bad
-            with self.assertRaises(ValueError):
-                self.make()
-        self.config.pop('stiff_gains')
-        hw = self.make()
-        hw.connect()
-        with self.assertRaisesRegex(ValueError, "no stiff_gains"):
-            hw.execute({**self.plan(), 'stiff': {'intervals': [[0., .05]], 'ramp_s': .3}})
-        self.assertEqual(hw.phase, "ready")
-
     def test_profile_gains_must_fit_each_drive_mit_range(self):
         # motorbridge silently clamps RS00 (J4-J7) kd to 5; a profile above it would not run as written.
         kd = list(self.config['kd'])
@@ -323,22 +241,6 @@ class HardwareTests(unittest.TestCase):
         self.assertIsNone(live.torque([1., None, 5., 0., 0., 0.]))
         del self.config['reported_torque_offset']
         self.assertNotEqual(self.make()._live_hardware_identity(), sha)  # recorded passes keyed to the offset
-
-    def test_soft_wrist_gains_can_only_soften_and_are_required_by_soft_plans(self):
-        for bad in ({'kp': [20, 20, 200], 'kd': [2, 2, 2], 'source': 'x'},
-                    {'kp': [20, 20, 20], 'kd': [2, 2, 9], 'source': 'x'},
-                    {'kp': [0, 20, 20], 'kd': [2, 2, 2], 'source': 'x'},
-                    {'kp': [20, 20], 'kd': [2, 2, 2], 'source': 'x'},
-                    {'kp': [20, 20, 20], 'kd': [2, 2, 2]}):
-            self.config['free_space_wrist'] = bad
-            with self.assertRaises(ValueError):
-                self.make()
-        del self.config['free_space_wrist']
-        hw = self.make()
-        hw.connect()
-        with self.assertRaisesRegex(ValueError, "no free_space_wrist gains"):
-            hw.execute({**self.plan(), 'soft_wrist': {'intervals': [[0., .05]], 'ramp_s': .3}})
-        self.assertEqual(hw.phase, "ready")
 
     def test_force_guard_keeps_its_50_hz_cadence_at_any_command_rate(self):
         from rebot_planner.hardware import _LiveControl, GUARD_PERIOD_S
@@ -627,7 +529,7 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(hw.config["model_offset"][2], -.010950909636449069)
 
     @patch("rebot_planner.hardware.CollisionMonitor", ClearMonitor)
-    def test_generated_plan_sends_velocity_and_holds_gains_during_alignment_dwell_and_hold(self):
+    def test_matched_start_sends_motion_without_alignment_and_keeps_gains(self):
         hw = self.make()
         hw.connect()
         hw.config["model_sign"] = [-1, 1, 1, 1, 1, 1, -1]
@@ -677,7 +579,8 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(trace["plan_id"], plan["id"])
         self.assertGreater(trace["summary"]["motion_samples"], 0)
         self.assertTrue(any(r["desired_velocity"][0] > 0 for r in trace["samples"]))
-        self.assertTrue(any(r["phase"] == "alignment" for r in trace["samples"]))
+        self.assertEqual(trace["startup_alignment"]["duration"], 0.)
+        self.assertFalse(any(r["phase"] == "alignment" for r in trace["samples"]))
         self.assertTrue(any(r["phase"] == "settling" for r in trace["samples"]))
         self.assertEqual(len(trace["summary"]["rms_tracking_error"]), 7)
         self.assertEqual(trace["plan"]["pieces"], plan["pieces"])

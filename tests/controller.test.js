@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ControllerInput, controllerDirection, DEFAULT_MAPPING, sanitizeMapping, loadMapping, MAPPING_KEY, deadzone, stickVelocity, jogFeedback } from '../web/src/controller.js';
+import { ControllerInput, controllerDirection, DEFAULT_MAPPING, sanitizeMapping, loadMapping, MAPPING_KEY, deadzone, stickVelocity, jogDirection, jogFeedback } from '../web/src/controller.js';
 const neutral = {connected:true, axes:{lx:0,ly:0,rx:0,ry:0},buttons:[]};
+
+test('tool-axis jogging preserves analog diagonals, neutral, joints and gripper mappings', () => {
+  const xyz = controllerDirection({ ...neutral, axes: { ly: .5 }, buttons: ['up', 'right'] }, DEFAULT_MAPPING, 'wingman');
+  assert.deepEqual(jogDirection(xyz, 'tool'), { tool_x: 1, tool_y: -1, tool_z: xyz.z });
+  assert.deepEqual(jogDirection(xyz, 'base'), { x: 1, y: -1, z: xyz.z });
+  for (const command of [{}, { j1: -1 }, { j4: .5, j5: .2 }, { gripper: 1 }])
+    assert.deepEqual(jogDirection(command, 'tool'), command);
+});
 
 test('stick response gives fine proportional movement while retaining full speed', () => {
   assert.equal(stickVelocity(.15,.15),0);

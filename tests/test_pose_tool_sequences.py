@@ -45,6 +45,19 @@ class PoseToolSequenceTests(unittest.TestCase):
             return plan_sequence({'tool': 'wingman', 'tool_scene': selected, 'start': start,
                                   'steps': steps, 'speed': 1})
 
+    def test_explicit_transfer_inherits_across_repeats_without_an_approach(self):
+        pickup = {'kind': 'tool_change', 'tool_context': tool_context('wingman', self.loaded)}
+        drop = {'kind': 'tool_change', 'tool_context': tool_context('wingman', self.empty)}
+        with self.assertRaisesRegex(ValueError, 'docking pose'):
+            self.plan(self.empty, self.away, [pickup])
+        with patch('rebot_planner.planning.RobotModel', Geometry), patch.object(Path, 'is_file', return_value=False):
+            plan = plan_sequence({'tool': 'wingman', 'tool_scene': self.empty, 'start': DOCK,
+                                  'inherit_tools': True, 'steps': [{'kind': 'loop', 'count': 2, 'steps': [
+                                      pickup, self.move(self.away, self.empty), self.move(DOCK, self.loaded), drop]}]})
+        self.assertEqual([c['tool_scene']['attachment'] for c in plan['tool_changes']],
+                         ['attached', 'docked'] * 2)
+        self.assertTrue(any(state == 'attached' and q == self.away for state, q in Geometry.calls))
+
     def test_return_approaches_loaded_and_leaves_empty_with_stationary_transfer(self):
         plan = self.plan(self.loaded, self.away,
                          [self.move(DOCK, self.empty), self.move(self.away, self.empty)])

@@ -1,17 +1,25 @@
 export const degrees = (n) => (n * 180) / Math.PI,
   radians = (n) => (n * Math.PI) / 180;
 export async function api(path, data, options = {}) {
-  const r = await fetch(
-    "/api/" + path,
-    { ...options, ...(data === undefined ? {} : {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    }) },
-  );
-  const body = await r.json();
-  if (!r.ok) throw Error(body.error || "Request failed");
-  return body;
+  // Only replay read-only geometry requests refused before the worker
+  // accepted them. A command or an ambiguous network failure never retries.
+  const retry = ["plan", "pose", "ik", "ik-pose", "tool-scene/model"].includes(path);
+  const deadline = performance.now() + 20000;
+  for (let delay = 80; ; delay = Math.min(delay * 2, 800)) {
+    const r = await fetch(
+      "/api/" + path,
+      { ...options, ...(data === undefined ? {} : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      }) },
+    );
+    const body = await r.json();
+    if (r.ok) return body;
+    if (!retry || !isPlannerBusy(body.error) || performance.now() >= deadline)
+      throw Error(body.error || "Request failed");
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
 }
 export function download(name, value) {
   const url = URL.createObjectURL(

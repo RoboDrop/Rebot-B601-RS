@@ -13,7 +13,7 @@ export default function PoseToolEditor({ pose, doc, locked, edit, message, close
     if (locked || error || !changed) return;
     if (saveTool) saveTool(draft);
     else edit(d => ({ ...d, poses: d.poses.map(p => p.id === pose.id ? { ...p, tool_context: structuredClone(draft) } : p) }));
-    message(`“${pose.name}”: ${toolContextLabel(draft)} saved.${!allowUnassigned ? " This is the starting tool for planning." : pose.kind ? " Replan to use this step’s tool." : " Load the pose to use its tool as the starting state; existing sequence snapshots stay unchanged."}`);
+    message(`Saved · ${toolContextLabel(draft)}`);
     close();
   }}>
     <label>Tool saved with this pose
@@ -35,15 +35,11 @@ export default function PoseToolEditor({ pose, doc, locked, edit, message, close
       <p>Mass: {(load.mass_kg * 1000).toFixed(1)} g<br />
         Center of mass (mm): {load.com_m.map(v => (v * 1000).toFixed(2)).join(' / ')}<br />
         Tool tip (mm): {scene.tcp_m.map(v => (v * 1000).toFixed(2)).join(' / ')}</p>
-      <p>{load.source}</p>
-      <p>For custom values, open Settings → Load model & tool tip, then use “Use editor tool and load” here.</p>
+      <span title={load.source}>Source ⓘ</span>
     </details>}
     <button type="button" disabled={locked || doc.tool !== tool} onClick={() => { setDraft(toolContext(doc)); setError(''); }}>
       Use editor tool and load
     </button>
-    <p className="muted">{!allowUnassigned ? 'Select what is on the wrist at the start of planning.' : pose.kind
-      ? 'Applies to this sequence step. Replan after saving.'
-      : 'Saved with this pose. Existing sequence steps keep their own editable tool snapshots.'}</p>
     {error && <p className="error-text" role="alert">{error}</p>}
     <div className="pose-rename-actions">
       <button type="submit" className="accent" disabled={locked || Boolean(error) || !changed}>Save tool</button>

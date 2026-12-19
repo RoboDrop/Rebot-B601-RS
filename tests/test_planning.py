@@ -99,14 +99,6 @@ class PlanningTests(unittest.TestCase):
         np.testing.assert_allclose(sample_plan(plan, 1e6), target, atol=1e-10)
         self.assertTrue(all(self.model.collision(f["q"]) is None for f in frames))
 
-    def test_wait_only_cannot_bypass_collision(self):
-        box = {"center": self.model.tcp(HOME), "size": [0.1, 0.1, 0.1]}
-        model = RobotModel([box])
-        with self.assertRaisesRegex(ValueError, "Start collides"):
-            plan_sequence(
-                {"start": HOME, "steps": [{"kind": "wait", "seconds": 1}]}, model
-            )
-
     def test_analytic_commands_match_checked_frames_and_obey_limits_between_them(self):
         target = np.array(HOME)
         target[0] = -0.13
@@ -176,32 +168,16 @@ class PlanningTests(unittest.TestCase):
         np.testing.assert_allclose(q, (np.array(HOME) + target) / 2)
         np.testing.assert_array_equal(velocity, np.zeros(7))
 
-    def test_scene_box_blocks_target(self):
-        box = {
-            "center": self.model.tcp(HOME),
-            "size": [0.12, 0.12, 0.12],
-            "enabled": True,
-        }
+    def test_visual_box_preserves_direct_path_and_export_metadata(self):
+        box = {"center": self.model.tcp(HOME), "size": [.12] * 3, "enabled": True}
+        start, end = np.array(HOME), np.array(HOME)
+        start[0], end[0] = -.2, .2
         model = RobotModel([box])
-        self.assertIn("obstacle", model.collision(HOME))
-        with self.assertRaises(ValueError):
-            plan_sequence(
-                {"start": HOME, "steps": [{"kind": "move", "q": HOME}]}, model
-            )
-        disabled = RobotModel([{**box, "enabled": False}])
-        self.assertIsNone(disabled.collision(HOME))
-
-    def test_real_mesh_detour_preserves_gripper(self):
-        model = RobotModel([{"center": [0.38, 0, 0.63], "size": [0.06, 0.07, 0.1]}])
-        a = np.array(HOME)
-        a[0] = -0.55
-        b = a.copy()
-        b[0] = 0.55
-        self.assertFalse(edge_valid(model, a, b))
-        path, method = route(model, a, b)
-        self.assertEqual(method, "RRT detour")
-        self.assertTrue(all(edge_valid(model, x, y) for x, y in zip(path, path[1:])))
-        self.assertTrue(all(abs(q[6] - 0.025) < 1e-10 for q in path))
+        self.assertIsNone(model.collision_report(HOME))
+        plan = plan_sequence({"start": start, "steps": [{"q": end}], "obstacles": [box]}, model)
+        self.assertEqual(plan["segments"][0]["method"], "Direct")
+        self.assertEqual(plan["obstacles"], [box])
+        self.assertIn("self-collision only", plan["validation"])
 
     def test_gripper_actions_never_move_arm(self):
         plan = plan_sequence(

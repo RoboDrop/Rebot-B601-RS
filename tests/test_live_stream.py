@@ -143,18 +143,10 @@ class LivePlanningTests(unittest.TestCase):
         self.assertIsNone(live_items([good, {'kind': 'rewind'}], 'gripper')[1]['force_n'])
         self.assertEqual(live_items([{'kind': 'rewind', 'force_n': 7}], 'gripper')[0]['force_n'], 7.)
         self.assertEqual(live_items([{**good, 'force_n': 10}], 'gripper')[0]['force_n'], 10.)
-        self.assertIs(live_items([good], 'gripper')[0]['stiff'], False)
-        self.assertIs(live_items([{**good, 'stiff': True}], 'gripper')[0]['stiff'], True)
-        move = {'kind': 'move', 'id': 'm', 'delta_m': [.01, 0, 0], 'speed': .5}
-        self.assertIs(live_items([{**move, 'stiff': True}], 'gripper')[0]['stiff'], True)
-        for bad in ([{**good, 'stiff': 1}], [{'kind': 'nudge', 'id': 'n', 'delta_m': [.001, 0, 0], 'speed': .5, 'stiff': True}],
-                    [{'kind': 'rewind', 'stiff': True}]):
-            with self.assertRaises(ValueError):
-                live_items(bad, 'gripper')
         with self.assertRaises(ValueError):
-            live_items([{'kind': 'rewind', 'force_n': 2}], 'gripper')
+            live_items([{'kind': 'rewind', 'force_n': 0}], 'gripper')
         for bad in ([], [good] * 61, [{**good, 'id': ''}], [{**good, 'id': 'x' * 65}], [{**good, 'speed': .01}],
-                    [{**good, 'force_n': 101}], [{**good, 'dwell_s': 31}], [{**good, 'q': [0] * 6}],
+                    [{**good, 'force_n': True}], [{**good, 'dwell_s': 31}], [{**good, 'q': [0] * 6}],
                     [{**good, 'q': [5.] * 7}], [{**good, 'speed': True}], [{**good, 'baseline': []}],
                     [{'kind': 'nudge', 'id': 'n', 'delta_m': [.021, 0, 0], 'speed': .5}], [{'kind': 'jump'}],
                     [{'kind': 'move', 'id': 'm', 'delta_m': [1.001, 0, 0], 'speed': .5}],

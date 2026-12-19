@@ -111,6 +111,7 @@ class GravityTests(unittest.TestCase):
                      payload,
                      {**profile(config), 'tool_manifest_sha256': 'wrong'},
                      {**profile(config), 'max_effort_nm': [float('nan')]*6},
+                     {**profile(config), 'max_effort_nm': [11., 11., 11., 5., 5., 5.1]},
                      {**profile(config), 'teaching_kd': [0]*6},
                      {**profile(config), 'loads': {'link6': None, 'wingman_tcp': {}}}]
             for data in cases:

@@ -53,7 +53,7 @@ class RemovableToolTests(unittest.TestCase):
         moved = list(DOCK); moved[0] -= .8
         self.assertIsNone(self.attached.collision(moved))
 
-    def test_mating_allowance_keeps_arm_payload_and_obstacle_checks(self):
+    def test_self_checks_include_carried_meshes_and_exclude_stationary_tools(self):
         for attachment in ('attached', 'docked'):
             selected = scene('pipette', attachment)
             original = robot_root('wingman', selected)
@@ -66,21 +66,19 @@ class RemovableToolTests(unittest.TestCase):
             self.assertEqual(meshes(root), meshes(original))
             disabled = {frozenset((p.get('link1'), p.get('link2')))
                         for p in ET.fromstring(semantic).findall('disable_collisions')}
-            for pair in (('tool_holder', 'wingman_changer'), ('tool_holder', 'wingman_tool_side'),
-                         ('wingman_changer', 'wingman_tool_side')):
-                self.assertIn(frozenset(pair), disabled)
-            payload = 'wingman_payload' if attachment == 'attached' else 'docked_tool'
-            for pair in (('tool_holder', 'link6'), ('tool_holder', payload),
-                         ('tool_holder', 'link3'), ('wingman_changer', 'link3'),
-                         ('wingman_tool_side', 'link3')):
-                self.assertNotIn(frozenset(pair), disabled)
+            for name in ('tool_holder', 'docked_tool'):
+                self.assertFalse(root.findall(f"link[@name='{name}']/collision"))
+            changer = root.find("link[@name='wingman_changer']")
+            self.assertTrue(changer.findall('collision'))
             rotor = root.find("link[@name='link6']")
             self.assertEqual([Path(c.find('geometry/mesh').get('filename')).name
                               for c in rotor.findall('collision')], ['rotor_collision.stl'])
-        # A real box intersecting the changer still blocks, even at the dock.
-        box = {'center': self.attached.tcp(DOCK), 'size': [.04]*3}
-        blocked = RobotModel([box], tool='wingman', tool_scene=scene())
-        self.assertIn('obstacle_1', blocked.collision(DOCK))
+            if attachment == 'attached':
+                self.assertIn(frozenset(('wingman_changer', 'wingman_tool_side')), disabled)
+                for name in ('wingman_changer', 'wingman_tool_side', 'wingman_payload'):
+                    self.assertNotIn(frozenset((name, 'link3')), disabled)
+            else:
+                self.assertIsNone(root.find("link[@name='wingman_tool_side']"))
 
     def test_current_docked_reference_passes_in_planner_and_isolated_worker(self):
         from rebot_planner.collision_monitor import CollisionMonitor
@@ -117,20 +115,13 @@ class RemovableToolTests(unittest.TestCase):
         dock_effort, _ = GravityModel(self.docked, profile).evaluate(DOCK)
         np.testing.assert_allclose(dock_effort, base_effort, atol=1e-12)
 
-    def test_completed_pipette_lower_section_participates_in_collision(self):
-        selected = scene('pipette')
-        q = np.array(DOCK); q[0] -= .8
-        model = RobotModel(tool='wingman', tool_scene=selected)
-        self.assertIsNone(model.collision(q))
-        # This lies in the new nozzle, well beyond the previous housing end.
-        tip = np.array(selected['tcp_m']); tip[0] += .010
-        self.assertLess(tip[0], -.1)
-        frame = model.state(q).link_transforms['wingman_payload'].matrix()
-        center = frame[:3, :3] @ tip + frame[:3, 3]
-        box = {'name': 'Nozzle obstacle', 'center': center.tolist(),
-               'size': [.008]*3, 'enabled': True}
-        blocked = RobotModel([box], tool='wingman', tool_scene=selected)
-        self.assertIn('wingman_payload', blocked.collision(q))
+    def test_carried_pipette_intersects_arm_while_bare_and_docked_are_clear(self):
+        q = [0., .44, .78, -1.67, -.78, .25, 0.]
+        model = RobotModel(tool='wingman', tool_scene=scene('pipette'))
+        self.assertIsNone(self.bare.collision(q))
+        self.assertIsNone(self.docked.collision(q))
+        self.assertIn('link2 / wingman_payload', model.collision(q))
+        self.assertEqual(model.collision_report(q)['detail'], model.collision(q))
 
     def test_unknown_or_nonphysical_inertia_is_rejected(self):
         missing = scene(); missing['loads'] = {}

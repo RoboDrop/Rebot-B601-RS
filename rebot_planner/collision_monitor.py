@@ -18,13 +18,13 @@ class GravityPoseLag(RuntimeError):
     """Healthy worker result no longer represents the moving arm closely enough."""
 
 
-def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_collisions=True, tool_scene=None, tool_scenes=None):
+def _serve(pipe, limits, tool, gravity_profile, tool_scene, tool_scenes):
     q = None
     try:
         configure_limits(limits)
         models = []
         for scene in tool_scenes or [tool_scene]:
-            model = RobotModel(obstacles, tool=tool, tool_scene=scene)
+            model = RobotModel(tool=tool, tool_scene=scene, kinematics_only=gravity_profile is not None)
             if gravity_profile is not None:
                 from .gravity import GravityModel
                 gravity = GravityModel(model, gravity_profile)
@@ -40,8 +40,9 @@ def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_
             if isinstance(q, dict):
                 selected, q = q['tool_index'], q['q']
             model, gravity = models[selected]
-            report = model.collision_report(q) if check_collisions else None
-            result = {"collision": report["detail"] if report else None, "q": list(q), 'tool_index': selected}
+            # The planner's fast query obtains a full signed report on hits.
+            collision = model.collision(q) if gravity is None else None
+            result = {"collision": collision, "q": list(q), 'tool_index': selected}
             if gravity is not None:
                 # Rigid model gravity (no measured bias) and the TCP force map from
                 # the same frames, returned together so both describe one pose.
@@ -61,28 +62,28 @@ def _serve(pipe, obstacles, limits, tool="gripper", gravity_profile=None, check_
 
 
 class _ModelWorker:
-    def __init__(self, obstacles, check_abort, tool="gripper", gravity_profile=None, check_collisions=True, tool_scene=None, tool_scenes=None):
+    def __init__(self, *, tool, tool_scene, tool_scenes, gravity_profile=None):
         self.tool_index = 0
         self.tool_count = len(tool_scenes) if tool_scenes else 1
-        self.disabled = not check_collisions and gravity_profile is None
-        if self.disabled:
-            check_abort()
-            return
         context = multiprocessing.get_context("spawn")
         self.pipe, child = context.Pipe()
         self.process = context.Process(
-            target=_serve, args=(child, obstacles if check_collisions else [], active_limits(), tool, gravity_profile, check_collisions, tool_scene, tool_scenes), daemon=True
+            target=_serve, args=(child, active_limits(), tool, gravity_profile, tool_scene, tool_scenes), daemon=True
         )
         self.pending_since = None
         self.latest = None
         self.latest_at = None
-        self.process.start()
-        child.close()
         try:
-            self._wait(15, check_abort)
+            self.process.start()
         except Exception:
-            self.close()
+            self.pipe.close()
             raise
+        finally:
+            child.close()
+        self.ready_deadline = time.monotonic() + 15
+
+    def wait_ready(self, check_abort):
+        self._wait(self.ready_deadline - time.monotonic(), check_abort)
 
     def _receive(self):
         result = self.pipe.recv()
@@ -107,9 +108,6 @@ class _ModelWorker:
         raise RuntimeError("Collision monitor timed out")
 
     def initial(self, q, check_abort):
-        if self.disabled:
-            check_abort()
-            return
         self.pending_since = time.monotonic()
         self._send(q)
         self._wait(5, check_abort)
@@ -164,8 +162,6 @@ class _ModelWorker:
         self.pipe.send({'q': list(q), 'tool_index': self.tool_index} if self.tool_count > 1 else list(q))
 
     def check(self, q):
-        if self.disabled:
-            return
         # Only one outstanding request. Always send the latest measured pose,
         # never build a backlog of old states. Deadline includes child CPU time.
         if not self.process.is_alive():
@@ -182,8 +178,6 @@ class _ModelWorker:
             self.pending_since = now
 
     def close(self):
-        if self.disabled:
-            return
         try:
             self.pipe.send(None)
             self.process.join(timeout=0.2)
@@ -209,14 +203,18 @@ class CollisionMonitor:
         self.collision = self.gravity = None
         options = dict(tool=tool, tool_scene=tool_scene, tool_scenes=tool_scenes)
         try:
+            # The two independent processes can load the model concurrently.
+            # Both must be ready before returning to hardware preflight.
             check_abort()
             if check_collisions:
-                self.collision = _ModelWorker(obstacles, check_abort, **options)
+                self.collision = _ModelWorker(**options)
                 self.workers.append(self.collision)
             if gravity_profile is not None:
-                self.gravity = _ModelWorker([], check_abort, gravity_profile=gravity_profile,
-                                            check_collisions=False, **options)
+                check_abort()
+                self.gravity = _ModelWorker(gravity_profile=gravity_profile, **options)
                 self.workers.append(self.gravity)
+            for worker in self.workers:
+                worker.wait_ready(check_abort)
         except Exception:
             self.close()
             raise

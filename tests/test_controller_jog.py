@@ -85,6 +85,23 @@ class JogPlanningTests(unittest.TestCase):
             self.check_curve(plan)
             self.assertTrue(plan['jog'])
 
+    def test_tool_axis_jog_matches_the_equivalent_base_direction(self):
+        from scipy.spatial.transform import Rotation
+        model = RobotModel(tool='wingman')
+        q = [.06, 1.2, 1.6, .08, .22, .05, 0.]
+        rotation = Rotation.from_quat(model.tcp_pose(q)['quaternion'])
+        local = [.1, -.2, .3]
+        def jog(direction):
+            return plan_jog(payload(q, tool='wingman', direction=direction), model)
+        tool = jog(dict(zip(('tool_x', 'tool_y', 'tool_z'), local)))
+        base = jog(dict(zip('xyz', rotation.apply(local).tolist())))
+        np.testing.assert_allclose(tool['velocity'], base['velocity'], atol=1e-10)
+        self.assertFalse(np.allclose(tool['velocity'], jog(dict(zip('xyz', local)))['velocity']))
+        self.check_curve(tool)
+        for mixed in [{'tool_z': 1, 'x': 1}, {'tool_x': .1, 'j1': 1}]:
+            with self.assertRaises(ValueError):
+                jog(mixed)
+
     def test_joined_curves_reach_full_rate_and_reverse_without_derivative_jumps(self):
         model=ClearModel();state=np.array(payload()['state'])
         velocities=[]
@@ -130,18 +147,13 @@ class JogPlanningTests(unittest.TestCase):
             for direction in ({'j1':1},{'z':-.1}):
                 self.check_curve(plan_jog(payload(direction=direction),self.model))
 
-    def test_isolated_worker_accepts_continuous_payload(self):
+    def test_isolated_jog_model_cannot_bypass_later_sequence_checks(self):
         worker=PlanningWorker();self.addCleanup(worker.close)
         plan=worker.plan(payload(jog_stream=True),HOME,timeout=15)
         self.check_curve(plan)
-
-    def test_isolated_jog_ignores_obstacle_that_blocks_sequence(self):
-        obstacle={'center':[.383,0,.634],'size':[.1,.1,.1]}
-        worker=PlanningWorker();self.addCleanup(worker.close)
-        self.check_curve(worker.plan(payload(jog_stream=True,obstacles=[obstacle]),HOME,timeout=15))
-        with self.assertRaisesRegex(ValueError,'colli'):
-            worker.plan({'tool':'gripper','start':list(HOME),'obstacles':[obstacle],
-                         'waypoints':[{'q':list(HOME),'method':'Hold','hold':.1}]},HOME,timeout=15)
+        folded = [0., 0., 0., 0., -.5, 0., .025]
+        with self.assertRaisesRegex(ValueError, 'link2 / link5'):
+            worker.plan({'start': folded, 'steps': [{'kind': 'wait'}]}, folded, timeout=15)
 
     def test_small_inputs_and_one_percent_speed_have_no_minimum_step(self):
         distances=[]

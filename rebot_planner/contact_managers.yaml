@@ -1,0 +1,9 @@
+# The planner samples joint poses. Only the discrete Bullet manager is used.
+contact_manager_plugins:
+  search_libraries:
+    - tesseract_collision_bullet_factories
+  discrete_plugins:
+    default: BulletDiscreteBVHManager
+    plugins:
+      BulletDiscreteBVHManager:
+        class: BulletDiscreteBVHManagerFactory

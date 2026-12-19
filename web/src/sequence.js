@@ -1,12 +1,10 @@
-import { toolContext } from './toolScene.js';
+import { toolContext, sameInstalledTool } from './toolScene.js';
 
 // Editable sequence structure. Loops contain ordinary steps, not other loops.
 export const MAX_SEQUENCE_STEPS = 60;
 export const MAX_LOOP_COUNT = 20;
-// Planner limits for force moves (TripleA Wingman: robot force <= 100 N).
-export const FORCE_MOVE_MAX_FORCE_N = 100;
-export const FORCE_MOVE_DEFAULT_FORCE_N = 35;
-export const FORCE_MOVE_MAX_STROKE_M = 0.1;
+export const DEFAULT_PUSH_N = 35;
+export const motionStep = step => ['move', 'delta_xyz', 'force_xyz'].includes(step.kind);
 export function sequenceEntries(steps) {
   return steps.flatMap((step, index) => [
     { step, parentId: null, index, number: String(index + 1), path: [index] },
@@ -19,31 +17,73 @@ export function sequenceEntries(steps) {
 // The first movement declares what is already carried at sequence start.
 // The editor pose supplies coordinates, not an implicit initial tool transfer.
 export function sequenceStartContext(doc) {
-  const first = sequenceEntries(doc.steps).find(({ step }) =>
+  const entries = sequenceEntries(doc.steps);
+  const first = entries.find(({ step }) =>
     ['move', 'cartesian', 'delta_xyz', 'force_xyz'].includes(step.kind ?? 'move'))?.step;
-  const context = toolContext(first?.tool_context ?? doc);
+  const saved = doc.start_tool ?? first?.tool_context;
+  const context = toolContext(saved?.tool === doc.tool ? saved : doc);
+  // The first pickup determines which assembly rests in the single holder.
+  // Preserve its taught coordinates. A later pickup must match the return.
+  const pickup = entries.find(({step}) => step.kind === "tool_change")?.step.tool_context?.tool_scene;
+  if (context.tool === "wingman" && context.tool_scene?.attachment !== "attached" && pickup?.attachment === "attached") {
+    const dock = context.tool_scene?.dock ?? doc.tool_scene?.dock ?? pickup.dock;
+    context.tool_scene = { ...structuredClone(pickup), attachment: "docked", dock: structuredClone(dock), loads: {} };
+  }
   if (context.tool === 'wingman' && !context.tool_scene && doc.tool_scene) {
     context.tool_scene = { ...structuredClone(doc.tool_scene), attachment: 'docked', loads: {} };
   }
   return context;
 }
-// A straight-line move carries whatever the last movement carries; it cannot
-// change tools, so a new one starts from that snapshot, not the editor's.
-export function carriedToolContext(doc) {
-  const last = sequenceEntries(doc.steps).reverse().find(({ step }) =>
-    ['move', 'cartesian', 'delta_xyz', 'force_xyz'].includes(step.kind ?? 'move') && step.tool_context)?.step;
-  return last ? structuredClone(last.tool_context) : toolContext(doc);
+// Materialize inherited snapshots only at the document boundary. Reordering,
+// deleting a change and retargeting the holder all use the same forward pass.
+export function inheritTools(doc) {
+  const start_tool = sequenceStartContext(doc);
+  let carried = start_tool;
+  function visit(step) {
+    if (step.kind === 'loop') return { ...step, steps: step.steps.map(visit) };
+    if (step.kind === 'tool_change') carried = step.tool_context;
+    return motionStep(step) ? { ...step, tool_context: carried } : step;
+  }
+  const declared = doc.start_tool || sequenceEntries(doc.steps).some(({step}) => motionStep(step) || step.kind === "tool_change");
+  return { ...doc, start_tool: declared ? start_tool : null, steps: doc.steps.map(visit) };
 }
+export function carriedToolContext(doc) {
+  const change = sequenceEntries(doc.steps).reverse().find(({step}) => step.kind === 'tool_change');
+  return change ? structuredClone(change.step.tool_context) : sequenceStartContext(doc);
+}
+
+// Old projects declared transfers on arrival at, or departure from, a joint
+// pose. Preserve its exact coordinates and expose the transfer as its own row.
+export function migrateTransfers(doc, makeId) {
+  const start_tool = sequenceStartContext(doc);
+  let carried = start_tool;
+  function visit(step) {
+    if (step.kind === 'loop') return [{ ...step, steps: step.steps.flatMap(visit) }];
+    const next = step.tool_context;
+    if (!motionStep(step) || !next || sameInstalledTool(next, carried)) return [step];
+    const dock = next.tool_scene?.dock ?? carried.tool_scene?.dock;
+    const arrival = dock && step.q?.every((v, i) => Math.abs(dock.q[i] - v) < 1e-7);
+    const change = { kind: 'tool_change', id: makeId(), name: 'Tool change', tool_context: next };
+    carried = next;
+    return arrival ? [step, change] : [change, step];
+  }
+  return { ...doc, start_tool: doc.steps.length ? start_tool : null, steps: doc.steps.flatMap(visit) };
+}
+
+export const planSteps = steps => steps.map(({ live, id, steps: children, ...step }) =>
+  children ? { ...step, steps: planSteps(children) } : step);
+
 export const sequenceSize = steps => sequenceEntries(steps).length;
 export const executedStepCount = steps => steps.reduce((n, s) => n + (s.kind === 'loop' ? s.count * s.steps.length : 1), 0);
 export function sequenceProblem(steps, tool) {
   const entries = sequenceEntries(steps);
   if (entries.some(({step}) => step.kind === 'delta_xyz' && Math.hypot(...step.delta_xyz) < 1e-6))
-    return 'Enter a nonzero X/Y/Z distance for each move before planning.';
+    return 'Move needs a nonzero XYZ distance.';
   if (entries.some(({step}) => step.kind === 'force_xyz' && Math.hypot(...step.delta_xyz) < 1e-6))
-    return 'Enter the force move direction and distance before planning.';
-  if (entries.some(({step}) => step.kind === 'force_xyz' && Math.hypot(...step.delta_xyz) > FORCE_MOVE_MAX_STROKE_M + 1e-9))
-    return `Force moves are limited to ${FORCE_MOVE_MAX_STROKE_M * 1000} mm.`;
+    return 'Push needs a direction and distance.';
+  if (entries.some(({step}) => step.kind === 'tool_change' && !step.tool_context?.tool_scene))
+    return 'Set the holder in Scene before changing tools.';
+  if (tool === 'gripper' && entries.some(({step}) => step.kind === 'tool_change')) return 'Tool changes require Wingman.';
   if (tool === 'wingman' && entries.some(({step}) => step.kind === 'gripper')) return 'Gripper actions require J7. Remove those steps before planning with Wingman.';
   if (steps.some(s => s.kind === 'loop' && !s.steps.length)) return 'Drag at least one step into each repeat block.';
   if (executedStepCount(steps) > MAX_SEQUENCE_STEPS) return 'Repeats exceed 60 executed steps. Reduce the repeat count or remove steps.';

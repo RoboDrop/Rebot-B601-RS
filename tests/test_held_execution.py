@@ -1,5 +1,4 @@
 """Fake-motor checks for observing and replanning without releasing the arm."""
-from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -107,17 +106,13 @@ class HeldExecutionTests(unittest.TestCase):
         worker.join(1)
         self.assertFalse(any(m.enabled for m in self.hw.motors))
 
-    def test_wrong_owner_changed_geometry_and_simulation_cannot_continue(self):
+    def test_wrong_owner_and_simulation_cannot_continue(self):
         lease = self.start_hold()
         with self.assertRaisesRegex(ValueError, "different execution session"):
             self.held_plan("wrong-owner")
         plan = self.held_plan(lease)
         with self.assertRaisesRegex(ValueError, "different execution session"):
             self.hw.continue_plan(plan, "wrong-owner")
-        changed = deepcopy(plan)
-        changed["obstacles"] = [{"center": [0, 0, -0.1], "size": [1, 1, 0.1]}]
-        with self.assertRaisesRegex(ValueError, "collision geometry"):
-            self.hw.continue_plan(changed, lease)
         with self.assertRaisesRegex(ValueError, "ordinary physical"):
             self.hw.continue_plan({**plan, "simulation_only": True}, lease)
         with self.assertRaisesRegex(ValueError, "preserve the held command"):

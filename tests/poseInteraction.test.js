@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { createServer } from 'vite';
 import { URDFRobot, URDFJoint } from 'urdf-loader/src/URDFClasses.js';
 import { applyPose, solvePose, rotationError, jointGuide, gripperPose, translateTool } from '../web/src/poseInteraction.js';
 import { applyJointProfile, applyJointLimits } from '../web/src/jointProfile.js';
@@ -147,13 +148,26 @@ test('measured poses display outside planner bounds without relaxing editable li
   assert.equal(robot.joints.joint1.position.z,.075);
  });
 
- test('browser TCP matches the calibrated planner reference', () => {
+test('editor and pose-difference calculator match the calibrated planner FK', async () => {
   const robot = robotModel();
   const tcp = robot.links.gripper_end.getWorldPosition(new THREE.Vector3());
   // Independent Python/Tesseract FK with the measured home angle references.
   const expected = new THREE.Vector3(.4113905344070474, .00000170309767617122, .6103727214882496);
   assert.ok(tcp.distanceTo(expected) < 1e-10);
- });
+  const server = await createServer({configFile: false, server: {middlewareMode: true, hmr: false}, appType: 'custom'});
+  try {
+    const { posePosition, poseDelta } = await server.ssrLoadModule('/web/src/coordinates.js');
+    assert.ok(new THREE.Vector3(...posePosition(HOME, 'gripper')).distanceTo(expected) < 1e-10);
+    // rebot_planner.model.coupling_transform at the two rotations, in meters.
+    const a = [0, 1.2, 1.6, 0, 0, 0, 0], b = [.06, 1.2, 1.6, .08, .22, .05, 0];
+    const start = new THREE.Vector3(.29757758611249246, .0000015609730651337564, .571680901933197);
+    const end = new THREE.Vector3(.2914938398790987, .0005085433486194798, .5835425857051443);
+    const local = new THREE.Vector3(-.010655134811091194, .007788768938101813, -.001942092133104435);
+    assert.ok(new THREE.Vector3(...posePosition(a, 'wingman')).distanceTo(start) < 1e-10);
+    assert.ok(new THREE.Vector3(...poseDelta(a, b, 'wingman', 'base')).add(start).distanceTo(end) < 1e-10);
+    assert.ok(new THREE.Vector3(...poseDelta(a, b, 'wingman', 'tool')).distanceTo(local) < 1e-10);
+  } finally { await server.close(); }
+});
 
 
 test('new recorded limits reach existing 3D joints without changing CAD transforms', () => {
@@ -173,15 +187,18 @@ test('new recorded limits reach existing 3D joints without changing CAD transfor
 });
 
 
-test('XYZ edits translate each axis while preserving TCP orientation and finger travel', () => {
-  for (const axis of [0, 1, 2]) {
+test('XYZ edits preserve TCP orientation and finger travel in both frames', () => {
+  for (const frame of ['base', 'tool']) {
     const robot = robotModel();
     const tcp = robot.links.gripper_end;
     const start = tcp.getWorldPosition(new THREE.Vector3());
     const rotation = tcp.getWorldQuaternion(new THREE.Quaternion());
-    const target = start.clone(); target.setComponent(axis, start.getComponent(axis) + 0.003);
-    const result = translateTool(robot, HOME, new Map(), 'gripper_end', axis, target.getComponent(axis));
-    assert.ok(result, `axis ${axis} should reach a nearby target`);
+    const delta = [.003, -.002, .001];
+    const offset = new THREE.Vector3(...delta);
+    if (frame === 'tool') offset.applyQuaternion(rotation);
+    const target = start.clone().add(offset);
+    const result = translateTool(robot, HOME, new Map(), 'gripper_end', delta, frame);
+    assert.ok(result, `${frame} translation should reach a nearby target`);
     assert.ok(tcp.getWorldPosition(new THREE.Vector3()).distanceTo(start) < 1e-9, 'solver restores the displayed pose');
     applyPose(robot, result);
     assert.ok(tcp.getWorldPosition(new THREE.Vector3()).distanceTo(target) < 0.0001);
@@ -193,7 +210,7 @@ test('XYZ edits translate each axis while preserving TCP orientation and finger 
 
 test('XYZ edits reject unreachable targets and preserve the original pose', () => {
   const robot = robotModel();
-  assert.equal(translateTool(robot, HOME, new Map(), 'gripper_end', 2, 3), null);
+  assert.equal(translateTool(robot, HOME, new Map(), 'gripper_end', [0, 0, 3]), null);
   HOME.forEach((value, i) => {
     if (i < 6) assert.equal(robot.joints[`joint${i + 1}`].jointValue[0], value);
   });

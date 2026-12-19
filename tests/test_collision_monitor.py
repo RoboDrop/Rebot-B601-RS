@@ -48,8 +48,9 @@ class CollisionMonitorTests(unittest.TestCase):
         finally:
             monitor.close()
 
-    def test_real_child_validates_initial_pose_and_reports_obstacle(self):
-        monitor = CollisionMonitor([], lambda: None)
+    def test_real_child_ignores_visual_box_but_detects_dead_worker(self):
+        box = {"center": [.383, 0, .634], "size": [.1] * 3}
+        monitor = CollisionMonitor([box], lambda: None)
         try:
             monitor.initial(HOME, lambda: None)
             monitor.check(HOME)
@@ -58,13 +59,6 @@ class CollisionMonitorTests(unittest.TestCase):
             monitor.collision.process.join(1)
             with self.assertRaisesRegex(RuntimeError, "stopped"):
                 monitor.check(HOME)
-        finally:
-            monitor.close()
-        obstacle = {"center": [0.383, 0, 0.634], "size": [0.1, 0.1, 0.1]}
-        monitor = CollisionMonitor([obstacle], lambda: None)
-        try:
-            with self.assertRaisesRegex(RuntimeError, "collision"):
-                monitor.initial(HOME, lambda: None)
         finally:
             monitor.close()
 
@@ -78,7 +72,6 @@ class CollisionMonitorTests(unittest.TestCase):
                 return False
 
         monitor = _ModelWorker.__new__(_ModelWorker)
-        monitor.disabled = False
         monitor.process, monitor.pipe = Process(), Pipe()
         monitor.pending_since = time.monotonic() - 0.3
         with self.assertRaisesRegex(RuntimeError, "250 ms"):
@@ -136,7 +129,7 @@ class IndependentGravityWorkerTests(unittest.TestCase):
 
         def create(*args, gravity_profile=None, **kwargs):
             worker = worker_type.__new__(worker_type)
-            worker.disabled = False
+            worker.wait_ready = Mock()
             worker.tool_index, worker.tool_count = 0, 2
             worker.process = Mock()
             worker.process.is_alive.return_value = True
@@ -168,7 +161,7 @@ class IndependentGravityWorkerTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 monitor, clock = self.make_monitor()
                 if failure == 'timeout': monitor.collision.pipe.stalled = True
-                if failure == 'contact': monitor.collision.pipe.collision = 'arm / holder'
+                if failure == 'contact': monitor.collision.pipe.collision = 'link2 / link5'
                 monitor.check([0.] * 7)
                 clock.now += .02
                 monitor.check([0.] * 7)
@@ -176,7 +169,7 @@ class IndependentGravityWorkerTests(unittest.TestCase):
                 if failure == 'death': monitor.collision.process.is_alive.return_value = False
                 clock.now += .26 if failure == 'timeout' else .04
                 with self.assertRaisesRegex(RuntimeError, {'timeout': '250 ms', 'death': 'stopped',
-                                                          'contact': 'arm / holder'}[failure]):
+                                                          'contact': 'link2 / link5'}[failure]):
                     monitor.check([0.] * 7)
 
     def test_gravity_stall_still_enforces_pose_lag_and_deadline(self):
@@ -213,14 +206,18 @@ class IndependentGravityWorkerTests(unittest.TestCase):
         monitor.check(q)
         self.assertEqual(monitor.latest['tool_index'], 1)
 
-    def test_partial_startup_failure_closes_the_started_collision_worker(self):
+    def test_startup_failure_closes_every_launched_worker(self):
         from unittest.mock import Mock, patch
-        collision = Mock()
-        with patch('rebot_planner.collision_monitor._ModelWorker',
-                   side_effect=[collision, RuntimeError('gravity startup failed')]):
-            with self.assertRaisesRegex(RuntimeError, 'gravity startup failed'):
-                CollisionMonitor([], lambda: None, gravity_profile={})
-        collision.close.assert_called_once()
+        for launched in (1, 2):
+            collision, gravity = Mock(), Mock()
+            failure = RuntimeError('startup failed')
+            collision.wait_ready.side_effect = failure
+            with patch('rebot_planner.collision_monitor._ModelWorker',
+                       side_effect=[collision, gravity if launched == 2 else failure]):
+                with self.assertRaisesRegex(RuntimeError, 'startup failed'):
+                    CollisionMonitor([], lambda: None, gravity_profile={})
+            collision.close.assert_called_once()
+            self.assertEqual(gravity.close.call_count, launched - 1)
 
     def test_force_map_shares_gravity_freshness_pose_lag_and_request(self):
         monitor, clock = self.make_monitor()

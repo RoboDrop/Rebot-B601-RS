@@ -1,8 +1,8 @@
-import { toolContext, toolContextLabel } from "../toolScene.js";
+import { toolContext, toolContextLabel, sameInstalledTool } from "../toolScene.js";
 import { sequenceSize, MAX_SEQUENCE_STEPS } from "../sequence.js";
 import PoseToolEditor from "./PoseToolEditor.jsx";
 import PosePositionEditor from "./PosePositionEditor.jsx";
-import Help from "../Help.jsx";
+import LivePanel from "./LivePanel.jsx";
 import React, { useEffect, useState } from "react";
 import { projectHome, projectHomeTool, withProjectHome, withProjectHomeTool, uid, capturedRobotPose } from "../document.js";
 
@@ -23,9 +23,11 @@ function Expansion({ id, children }) {
 }
 
 export default function PosePanel({
-  doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcp, updateCartesian, task, message, edit, addMove,
+  doc, q, locked, programLocked, online, hardware, live, captureRobotPose, showPoseEditor, setShowPoseEditor, updateFinger, replacePose, tcp, updateCartesian, task, message, edit, addMove,
 }) {
-  const [poseName, setPoseName] = useState("New pose");
+  const [poseName, setPoseName] = useState("");
+  const title = poseName || "Pose " + (doc.poses.length + 1);
+  const [menuId, setMenuId] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [toolEditingId, setToolEditingId] = useState(null);
@@ -35,95 +37,107 @@ export default function PosePanel({
   }, [showPoseEditor]);
   const home = { id: HOME_ID, name: 'Default Home', q: projectHome(doc), tool_context: projectHomeTool(doc) };
   const teaching = hardware.teaching === true && ["teaching", "support_hold"].includes(hardware.phase);
+  const libraryLocked = programLocked ?? (locked && !teaching);
   let captureReason = "";
   try { capturedRobotPose(hardware, doc.tool); }
   catch (error) { captureReason = error.message; }
   function closeEditors() {
-    setEditingId(null); setToolEditingId(null); setRenaming(null); setShowPoseEditor(false);
+    setMenuId(null); setEditingId(null); setToolEditingId(null); setRenaming(null); setShowPoseEditor(false);
   }
   function openPosition(p) {
+    if (p.tool_context && p.tool_context.tool !== doc.tool) {
+      message("Pose uses another motor assembly.", true);
+      return;
+    }
+    setMenuId(null);
     if (showPoseEditor && editingId === p.id) { closeEditors(); return; }
     replacePose(p.q, p.tool_context);
     setEditingId(p.id); setToolEditingId(null); setRenaming(null); setShowPoseEditor(true);
   }
-  const controls = <PosePositionEditor {...{ doc, q, locked, online, updateJoint, replacePose, tcp, updateCartesian, task, message }} />;
+  const controls = <PosePositionEditor {...{ doc, q, locked, online, updateFinger, replacePose, tcp, updateCartesian, task, message }} />;
   return <aside className="left panel">
+    {hardware.live && live && <LivePanel {...{live, hardware, edit}} />}
     <div className="panel-title">
       <h2>Pose library</h2>
-      <button className="editor-toggle" disabled={locked} aria-expanded={showPoseEditor && editingId === null}
+      {!locked && <button className="editor-toggle" disabled={locked} aria-expanded={showPoseEditor && editingId === null}
         aria-controls="current-pose-editor" title="Edit the current preview and save a new pose"
         onClick={() => { const open = !showPoseEditor || editingId !== null; closeEditors(); setShowPoseEditor(open); }}>
         <PoseIcon kind="plus" /> New pose
-      </button>
+      </button>}
     </div>
     <div className="scroll pose-library-scroll">
-      <div className="pose-card">
+      {doc.tool === "wingman" && !locked && <div className="pose-card">
         <button className="pose-tool-button" disabled={locked} aria-expanded={currentToolEditing}
-          onClick={() => setCurrentToolEditing(open => !open)}>Current pose tool · {toolContextLabel(toolContext(doc))} ▾</button>
+          onClick={() => setCurrentToolEditing(open => !open)}>Wrist · {toolContextLabel(toolContext(doc))} ▾</button>
         {currentToolEditing && <PoseToolEditor key={JSON.stringify(toolContext(doc))} pose={{name: 'Current pose', tool_context: toolContext(doc)}}
           {...{doc, locked, edit, message}} allowUnassigned={false} close={() => setCurrentToolEditing(false)}
           saveTool={context => edit(d => ({...d, ...context, tool_scene: context.tool_scene
             ? {...context.tool_scene, loads: {...d.tool_scene?.loads, ...context.tool_scene.loads}} : null}))} />}
-      </div>
-      <div className="save-pose">
-        <input aria-label="Pose name" placeholder="Name this pose" maxLength="80" disabled={locked && !teaching}
+      </div>}
+      {(showPoseEditor || hardware.phase !== "disconnected") && <div className="save-pose">
+        <input aria-label="Pose name" placeholder={"Pose " + (doc.poses.length + 1)} maxLength="80" disabled={libraryLocked}
           value={poseName} onChange={e => setPoseName(e.target.value)} />
-        <button className="accent" disabled={(locked && !teaching) || !online || Boolean(captureReason) || !poseName.trim() || doc.poses.length >= 200}
+        {hardware.phase !== "disconnected" && <button className="accent" disabled={libraryLocked || !online || Boolean(captureReason) || !title.trim() || doc.poses.length >= 200}
           title={captureReason || "Read fresh motor positions and save them to the pose library. No motion is commanded."}
-          onClick={() => captureRobotPose(poseName)}>⌖ Save robot pose</button>
-        <Help label="Capture tips">{!online ? "Motion Studio must be online to read the robot." : captureReason ||
-          (hardware.phase === "support_hold" && teaching ? "Motors are holding. Save this pose, then Resume gravity mode to teach the next one." :
-            teaching ? "Guide slowly, pause your hand, then save the measured pose." :
-              "Position the supported arm by hand with motors off, then save. This does not move the robot.")}</Help>
-      </div>
+          onClick={() => captureRobotPose(title)}>⌖ Save robot pose</button>
+        }
+      </div>}
       {showPoseEditor && editingId === null && <div className="pose-card editing current-pose-card">
         <div className="pose-card-row"><span className="pose-editor-title">Current preview</span></div>
         <Expansion id="current-pose-editor">
           {controls}
           <div className="pose-edit-actions">
-            <button className="accent" disabled={locked || !poseName.trim() || doc.poses.length >= 200} onClick={() => {
-              edit(d => ({ ...d, poses: [...d.poses, { id: uid(), name: poseName.trim(), q: [...q], tool_context: toolContext(d) }] }));
-              message(`Saved editor pose “${poseName.trim()}”.`); closeEditors();
+            <button className="accent" disabled={locked || !title.trim() || doc.poses.length >= 200} onClick={() => {
+              edit(d => ({ ...d, poses: [...d.poses, { id: uid(), name: title.trim(), q: [...q], tool_context: toolContext(d) }] }));
+              message(`Saved “${title.trim()}”.`); setPoseName(""); closeEditors();
             }}>＋ Save editor pose</button>
             <button disabled={locked} onClick={closeEditors}>Close</button>
           </div>
         </Expansion>
       </div>}
-      <div className="section-label pose-list-heading">SAVED POSES <span>{doc.poses.length}</span></div>
+
       <div className="pose-list">
         {[home, ...doc.poses].map(p => {
           const isHome = p.id === HOME_ID;
+          const go = live?.owned && hardware.phase !== "support_hold";
+          const mismatch = p.tool_context && !sameInstalledTool(p.tool_context, hardware.tool_context);
+          const icon = <><PoseIcon kind={isHome ? 'home' : 'pose'} /><span>{p.name}</span></>;
+          const menu = menuId === p.id;
+          const canEditTool = !locked && doc.tool === "wingman";
           const expanded = showPoseEditor && editingId === p.id;
           return <div className={`pose-card${expanded || toolEditingId === p.id ? ' editing' : ''}`} key={p.id}>
             <div className="pose-card-row">
-              <button className="pose-load" title={isHome ? 'Load default Home in the editor; does not move the robot.' : `Load ${p.name}`}
-                disabled={locked} onClick={() => { closeEditors(); replacePose(p.q, p.tool_context); }}>
-                <PoseIcon kind={isHome ? 'home' : 'pose'} /><span>{p.name}</span>
-              </button>
+              {locked ? <span className="pose-load">{icon}</span> : <button className="pose-load" title={isHome ? 'Load default Home in the editor; does not move the robot.' : `Load ${p.name}`}
+                onClick={() => { closeEditors(); replacePose(p.q, p.tool_context); }}>{icon}</button>}
               <div className="pose-actions">
-                <button className="pose-action" disabled={locked} aria-label={`Edit ${p.name}`} title={`Edit ${p.name}`}
-                  aria-expanded={expanded} aria-controls={`pose-editor-${p.id}`} onClick={() => openPosition(p)}><PoseIcon kind="edit" /></button>
-                <button className="pose-action" disabled={locked || sequenceSize(doc.steps) >= MAX_SEQUENCE_STEPS}
+                {go && <button className="go" disabled={!!live.commandProblem || !!mismatch}
+                  aria-label={`Go to ${p.name} now`} title={mismatch ? "Different carried tool" : live.commandProblem || "Move to this pose in Live"}
+                  onClick={() => live.actions.gotoPose(p)}>Go</button>}
+                {!locked && <button className="pose-action" aria-label={`Edit ${p.name}`} title={`Edit ${p.name}`}
+                  aria-expanded={expanded} aria-controls={`pose-editor-${p.id}`} onClick={() => openPosition(p)}><PoseIcon kind="edit" /></button>}
+                <button className="pose-action" disabled={libraryLocked || sequenceSize(doc.steps) >= MAX_SEQUENCE_STEPS}
                   aria-label={isHome ? 'Add default Home to sequence' : `Add ${p.name} to sequence`}
                   title={`Add a Go to pose step for ${p.name} to the sequence`} onClick={() => addMove(isHome ? { ...p, name: 'Home' } : p)}><PoseIcon kind="plus" /></button>
+                {(canEditTool || !isHome) && <button className="pose-action" aria-label={`Options for ${p.name}`}
+                  aria-expanded={menu} title={toolContextLabel(p.tool_context)}
+                  onClick={() => { closeEditors(); setMenuId(menu ? null : p.id); }}>⋯</button>}
               </div>
             </div>
-            <div className="pose-card-footer">
-              <button className="pose-tool-button" disabled={locked} aria-label={`${p.tool_context ? 'Edit' : 'Assign'} tool for ${p.name}`}
+            {menu && <div className="pose-card-footer">
+              {canEditTool && <button className="pose-tool-button" aria-label={`${p.tool_context ? 'Edit' : 'Assign'} tool for ${p.name}`}
                 aria-expanded={toolEditingId === p.id} aria-controls={`pose-tool-${p.id}`}
                 title="Choose the tool and load saved with this pose" onClick={() => {
                   const open = toolEditingId !== p.id; closeEditors(); if (open) setToolEditingId(p.id);
-                }}>{toolContextLabel(p.tool_context)} <span aria-hidden="true">⌄</span></button>
+                }}>{toolContextLabel(p.tool_context)} <span aria-hidden="true">⌄</span></button>}
               {!isHome && <div className="pose-actions">
-                <button className="pose-action subtle" disabled={locked} aria-label={`Rename ${p.name}`} title={`Rename ${p.name}`}
+                <button className="pose-action subtle" disabled={libraryLocked} aria-label={`Rename ${p.name}`} title={`Rename ${p.name}`}
                   onClick={() => { closeEditors(); setRenaming({ id: p.id, name: p.name }); }}><PoseIcon kind="rename" /></button>
-                <button className="pose-action subtle" disabled={locked} aria-label={`Delete ${p.name}`} title={`Delete ${p.name}`}
-                  onClick={() => { if (editingId === p.id || toolEditingId === p.id || renaming?.id === p.id) closeEditors();
+                <button className="pose-action subtle" disabled={libraryLocked} aria-label={`Delete ${p.name}`} title={`Delete ${p.name}`}
+                  onClick={() => { closeEditors();
                     edit(d => ({ ...d, poses: d.poses.filter(x => x.id !== p.id) })); }}><PoseIcon kind="close" /></button>
               </div>}
-            </div>
+            </div>}
             {expanded && <Expansion id={`pose-editor-${p.id}`}>
-              <div className="pose-editor-heading"><strong>Edit {p.name}</strong><span>Preview only</span></div>
               {controls}
               <div className="pose-edit-actions">
                 <button className="accent" disabled={locked} onClick={() => {
@@ -142,14 +156,14 @@ export default function PosePanel({
             </Expansion>}
             {renaming?.id === p.id && <Expansion id={`pose-rename-${p.id}`}>
               <form className="pose-rename" onSubmit={event => {
-                event.preventDefault(); const name = renaming.name.trim(); if (locked || !name) return;
+                event.preventDefault(); const name = renaming.name.trim(); if (libraryLocked || !name) return;
                 edit(d => ({ ...d, poses: d.poses.map(x => x.id === p.id ? { ...x, name } : x) }));
                 setRenaming(null); message(`Renamed pose to “${name}”.`);
               }}>
-                <input autoFocus aria-label={`New name for ${p.name}`} maxLength="80" value={renaming.name} disabled={locked}
+                <input autoFocus aria-label={`New name for ${p.name}`} maxLength="80" value={renaming.name} disabled={libraryLocked}
                   onChange={e => setRenaming({ id: p.id, name: e.target.value })}
                   onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setRenaming(null); } }} />
-                <div className="pose-rename-actions"><button disabled={locked || !renaming.name.trim()}>Save name</button>
+                <div className="pose-rename-actions"><button disabled={libraryLocked || !renaming.name.trim()}>Save name</button>
                   <button type="button" onClick={() => setRenaming(null)}>Cancel</button></div>
               </form>
             </Expansion>}

@@ -1,144 +1,83 @@
 import React from "react";
-import { toolContextLabel } from "../toolScene.js";
-import { MAX_SPEED, speedPercent } from "../document.js";
-import { degrees, download } from "../utils.js";
-import Help from "../Help.jsx";
+import { sequenceStartContext, sequenceProblem, sequenceSize, MAX_SEQUENCE_STEPS } from "../sequence.js";
+import { download } from "../utils.js";
+import { legacySteps } from "../live.js";
+import { Numeric } from "../NumberInput.jsx";
 import SequenceEditor from "./SequenceEditor.jsx";
-import { sequenceStartContext, sequenceProblem } from "../sequence.js";
-import RobotStopControls from "../RobotStopControls.jsx";
+import { ToolPicker, PlannedSpeed } from "./StepFields.jsx";
+
+function Options({ doc, edit, locked, message, plan }) {
+  const set = patch => edit(d => ({...d, ...patch}));
+  const setLive = patch => edit(d => ({...d, live: {...d.live, ...patch}}));
+  function importTake() {
+    const rows = legacySteps(doc.live);
+    if (sequenceSize(doc.steps) + rows.length > MAX_SEQUENCE_STEPS) {
+      message("Insufficient space. Export the program and clear it first.", true);
+      return;
+    }
+    set({steps:[...doc.steps, ...rows], live:{...doc.live, steps:[]}});
+  }
+  return <details className="program-options">
+    <summary>Program settings</summary>
+    <fieldset className="fields" disabled={locked}>
+      <label>Ramps<select value={doc.ramp} onChange={e => set({ramp:Number(e.target.value)})}>
+        <option value="1">Standard</option>
+        <option value="0.5">Gentle</option><option value="0.25">Extra gentle</option>
+        {![1,.5,.25].includes(doc.ramp) && <option value={doc.ramp}>Custom</option>}
+      </select></label>
+      <label>Between poses<select value={doc.blend ? "flow" : "stop"} onChange={e => set({blend:e.target.value === "flow"})}>
+        <option value="stop">Stop</option><option value="flow">Flow through</option>
+      </select></label>
+      {doc.tool === "wingman" && <>
+        <label>Live speed · %<Numeric min={5} max={100} value={doc.live.speed * 100} set={n => setLive({speed:n/100})} /></label>
+        <label>Back-off · mm<Numeric min={1} max={20} value={doc.live.backoff_mm} set={backoff_mm => setLive({backoff_mm})} /></label>
+      </>}
+      {doc.live.steps.length > 0 && <button onClick={importTake}>Append old Live take ({doc.live.steps.length})</button>}
+      {doc.steps.length > 0 && <button title="Undo restores all steps" onClick={() => set({steps:[],start_tool:null})}>Clear sequence</button>}
+      {plan && <button onClick={() => download("rebot-trajectory.json", {...plan, model:"B601-RS", units:"joint radians / finger meters / seconds"})}>Export trajectory</button>}
+    </fieldset>
+  </details>;
+}
 
 export default function SequencePanel({
-  doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, buildPlan,
-  hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching,
+  doc, q, edit, locked, programLocked, online, busy, plan, currentStep, preview, demo, buildPlan,
+  hardware, active, startMatches, executePlan, message, live,
 }) {
-  return (
-    <>
-      <p><strong>Starting tool: {toolContextLabel(sequenceStartContext(doc))}</strong><br />Uses the first move’s selected tool. Starting position comes from the editor or live robot.</p>
-      <SequenceEditor {...{ doc, q, edit, locked, plan, currentStep, preview, demo, message }} />
-      {sequenceProblem(doc.steps, doc.tool) && <p className="error-text">{sequenceProblem(doc.steps, doc.tool)}</p>}
-      <div className="sequence-options">
-        <div className="section-label">
-          MOTION SPEED <b>{speedPercent(doc.speed).toFixed(2).replace(/\.?0+$/, "")}%</b>
-        </div>
-        <input
-          title={`${degrees(0.25 * doc.speed).toFixed(1)}°/s arm${doc.tool === "gripper" ? ` · ${(10 * Math.min(doc.speed, 1) * Math.max(1, doc.speed / 10)).toFixed(1)} mm/s gripper` : ""} · continuous jerk`}
-          aria-label="Motion speed"
-          type="range"
-          min=".05"
-          max={MAX_SPEED}
-          step=".05"
-          value={doc.speed}
-          disabled={locked}
-          onChange={(e) =>
-            edit((d) => ({ ...d, speed: Number(e.target.value) }))
-          }
-        />
-
-        <label className="section-label">
-          MOTION RAMPS
-          <select aria-label="Motion ramps" value={doc.ramp} disabled={locked}
-            onChange={(e) => edit((d) => ({ ...d, ramp: Number(e.target.value) }))}>
-            <option value="1">Standard</option>
-            <option value="0.5">Gentle</option>
-            <option value="0.25">Extra gentle</option>
-            {![1, 0.5, 0.25].includes(doc.ramp) && <option value={doc.ramp}>Custom ({Math.round(doc.ramp * 100)}%)</option>}
-          </select>
-        </label>
-
-        <label className="section-label">
-          BETWEEN POSES
-          <select aria-label="Motion between poses" value={doc.blend ? "blend" : "stop"} disabled={locked}
-            title="Flow through: consecutive Go-to-pose moves pass through their shared pose without stopping where every moving joint keeps its direction. Same durations and limits; stops remain at waits, tool transfers, gripper, Delta XYZ and force steps. Blended curves are collision-checked."
-            onChange={(e) => edit((d) => ({ ...d, blend: e.target.value === "blend" }))}>
-            <option value="stop">Stop at each pose</option>
-            <option value="blend">Flow through poses</option>
-          </select>
-        </label>
-
-        <label className="section-label">
-          WRIST IN FREE SPACE
-          <select aria-label="Wrist stiffness in free space" value={doc.soft_wrist ? "soft" : "stiff"} disabled={locked}
-            title="Soft: during runs of Go-to-pose moves J4-J6 blend to the hardware profile's softer free-space gains (0.3 s each way), absorbing drive ripple like the MakerMods arms. Delta XYZ, force, tool transfer, gripper and wait steps and every hold stay stiff."
-            onChange={(e) => edit((d) => ({ ...d, soft_wrist: e.target.value === "soft" }))}>
-            <option value="stiff">Stiff everywhere</option>
-            <option value="soft">Soft between poses</option>
-          </select>
-        </label>
+  const session = Boolean(hardware.live && live?.owned && hardware.phase !== "support_hold");
+  const problem = sequenceProblem(doc.steps, doc.tool);
+  const configured = hardware.configured && hardware.phase !== "disconnected";
+  const showLive = doc.tool === "wingman" && configured && !active;
+  const canExecute = plan && !plan.simulation_only && startMatches && hardware.phase === "ready" &&
+    hardware.allowed && hardware.calibrated && online;
+  const set = patch => edit(d => ({ ...d, ...patch }));
+  return <>
+    {configured && (showLive || session || hardware.teaching || !active) && <div className="live-actions">
+      <button className="accent" title={live.captureProblem || "Record in library and sequence · M"}
+        disabled={programLocked || !!live.captureProblem} onClick={live.actions.mark}>Record pose</button>
+      {showLive && <>
+        <button title={live.startProblem || "Enable motors and hold position · no collision checks"}
+          disabled={!!live.startProblem || !!live.pending} onClick={live.actions.start}>Start Live</button>
+        <button title={live.startProblem || "Enable motors and enter hand guidance"}
+          disabled={!!live.startProblem || !!live.pending} onClick={live.actions.gravity}>Gravity</button>
+      </>}
+    </div>}
+    <SequenceEditor {...{doc, q, edit, plan, currentStep, preview, demo, message, live, session}} locked={programLocked} />
+    <div className="program-footer">
+      <Options {...{doc, edit, message, plan}} locked={programLocked} />
+      <div className="fields">
+        {doc.tool === "wingman" && <label>Starting tool
+          <ToolPicker {...{doc, message}} label="Starting tool" context={sequenceStartContext(doc)}
+            disabled={programLocked} set={start_tool => set({start_tool})} />
+        </label>}
+        <PlannedSpeed speed={doc.speed} set={speed => set({speed})} disabled={programLocked} />
       </div>
-      <button
-        className="primary full"
-        disabled={locked || !doc.steps.length || !online || !ready || Boolean(sequenceProblem(doc.steps, doc.tool))}
-        onClick={buildPlan}
-      >
-        {busy ? "Planning…" : "◇ Plan sequence"}
-        <span>↗</span>
-      </button>
-      {!recording && <div className="planning-note">
-        <Help label="Playback safety">
-          {hardware.gravity?.ready
-            ? "Playback uses gravity support. Stop or heartbeat loss holds position; faults retain support attempts and report unverified support. Position errors are reported without pausing."
-            : "Stop or loss of contact disables torque. Support the arm if it may fall."}
-        </Help>
+      {!active && <div className="plan-actions">
+        <button className="primary" disabled={locked || !online || !doc.steps.length}
+          title={problem || (!online ? "Planner offline" : !doc.steps.length ? "Add a step first" : "Plan and check self-collisions")}
+          onClick={buildPlan}>{busy ? "Working…" : plan && !startMatches && configured ? "Replan from robot" : "Plan sequence"}</button>
+        {canExecute && <button className="execute" disabled={locked} title="Double-click to execute on the robot"
+          onDoubleClick={executePlan}>Execute ×2</button>}
       </div>}
-      {plan && !active && hardware.actual && (
-        <div className="planning-note">
-          <p>{plan.simulation_only
-            ? "Simulation only · replan from live pose."
-            : startMatches
-            ? "Start pose matches."
-            : "Start pose changed · replan."}</p>
-          {(plan.simulation_only || !startMatches) && <button disabled={locked || startSource !== "live"} onClick={() =>
-            buildPlan()}>
-            Replan from live pose
-          </button>}
-        </div>
-      )}
-      <button
-        className="primary full"
-        disabled={
-          !plan ||
-          plan.simulation_only ||
-          !startMatches ||
-          locked ||
-          !online ||
-          !hardware.allowed ||
-          !hardware.calibrated ||
-          hardware.phase !== "ready"
-        }
-        title="Double-click to execute on Rebot"
-        onDoubleClick={executePlan}
-      >
-        Physically Execute ↗
-      </button>
-      <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching, recording }} />
-      {plan && (
-        <>
-          <Help label="Plan checks">{plan.validation}</Help>
-          {plan.cartesian && <Help label="Path accuracy">
-            Straight-path checks: ≤ {(plan.cartesian.position_tolerance_m * 1000).toFixed(1)} mm position / {degrees(plan.cartesian.angular_tolerance_rad).toFixed(2)}° orientation.
-            {" "}Model checks; physical accuracy depends on calibration and tracking.
-          </Help>}
-          <button
-            className="full"
-            onClick={() =>
-              download("rebot-trajectory.json", {
-                ...plan,
-                model: "B601-RS",
-                units: "joint radians / finger meters / seconds",
-              })
-            }
-          >
-            Export trajectory
-          </button>
-        </>
-      )}
-      <button
-        className="text-button clear"
-        disabled={locked || !doc.steps.length}
-        onClick={() => edit((d) => ({ ...d, steps: [] }))}
-      >
-        Clear sequence
-      </button>
-    </>
-  );
+    </div>
+  </>;
 }

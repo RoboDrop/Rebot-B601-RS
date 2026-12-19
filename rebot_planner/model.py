@@ -5,7 +5,7 @@ import time
 import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
-from .tool_loads import tool_scene as validate_tool_scene, CATALOGUE, carried_load
+from .tool_loads import tool_scene as validate_tool_scene, CATALOGUE, carried_load, identity
 
 ROOT = Path(__file__).resolve().parents[1]
 URDF = ROOT / "public/robot/urdf/ReBot_Arm_RS.urdf"
@@ -59,6 +59,16 @@ def robot_root(tool="gripper", tool_scene=None):
     return root
 
 
+def tool_preview(scene):
+    """Render a normalized Wingman scene without creating a collision manager.
+
+    Preserve the taught dock even if it lies outside current motion limits.
+    """
+    return {'tool_scene': scene, 'identity': identity(scene),
+            'dock_transform': coupling_transform(scene['dock']['q']).tolist(),
+            'urdf': ET.tostring(robot_root('wingman', scene), encoding='unicode')}
+
+
 def coupling_transform(q):
     """Pure FK of the commissioned chain, also used to freeze the rack datum.
 
@@ -88,7 +98,11 @@ def add_tool_scene(root, scene):
     def part_link(name, parts, parent, frame):
         link = ET.SubElement(root, 'link', name=name)
         for part in parts:
-            geometries = [('visual', part+'.stl')] + [('collision', filename) for filename in CATALOGUE['parts'][part]['collision_files']]
+            geometries = [('visual', part+'.stl')]
+            # The fixed holder and docked assembly retain their visual frames
+            # and transfer datum. Only a carried assembly is part of the arm.
+            if parent == 'link6':
+                geometries.extend(('collision', f) for f in CATALOGUE['parts'][part]['collision_files'])
             for kind, filename in geometries:
                 item = ET.SubElement(link, kind)
                 mesh = ET.SubElement(ET.SubElement(item, 'geometry'), 'mesh',
@@ -187,6 +201,19 @@ def tool_offset_vector(raw):
     return offset
 
 
+def base_displacement(delta, rotation, frame):
+    """Resolve a relative translation once at the start of a planned or live stroke.
+
+    Wingman tool TCP offsets are translations in the coupling frame, so the TCP
+    and changer share axes. Holding orientation translates both equally.
+    """
+    if frame == "tool":
+        return rotation.apply(delta)
+    if frame == "base":
+        return delta
+    raise ValueError("Move frame must be tool or base")
+
+
 def cartesian_target(target):
     """Parse a robot-base pose with a unit XYZW quaternion."""
     if not isinstance(target, dict):
@@ -210,7 +237,8 @@ def cartesian_target(target):
     return xyz, Rotation.from_quat(quaternion)
 
 
-def model_xml(obstacles, tool="gripper", tool_scene=None):
+def model_xml(obstacles, tool="gripper", tool_scene=None, *, kinematics_only=False):
+    """Build the arm's self-collision graph. Legacy scene boxes are visual only."""
     root = robot_root(tool, tool_scene)
     # Keep motor/encoder and saved-pose coordinates unchanged. Apply the
     # measured model references in the joints' fixed parent transforms.
@@ -224,9 +252,20 @@ def model_xml(obstacles, tool="gripper", tool_scene=None):
         index = min(i, 6)
         limit.set("lower", str(LOWER[index]))
         limit.set("upper", str(UPPER[index]))
+    root.set("name", "rebot_rs")
+    root.set("xmlns:tesseract", "http://wiki.ros.org/tesseract")
+    root.set("tesseract:make_convex", "true")
+    srdf = ET.Element("robot", name="rebot_rs")
     for link in root.findall("link"):
         for visual in link.findall("visual"):
             link.remove(visual)
+        if kinematics_only:
+            for collision in link.findall("collision"):
+                link.remove(collision)
+    if kinematics_only:
+        # Gravity and manual jogging need the same transforms, without loading
+        # a second copy of the meshes or creating any contact managers.
+        return ET.tostring(root, encoding="unicode"), ET.tostring(srdf, encoding="unicode")
     for mesh in root.iter("mesh"):
         mesh.set(
             "filename", "file://" + str((URDF.parent / mesh.get("filename")).resolve())
@@ -257,7 +296,6 @@ def model_xml(obstacles, tool="gripper", tool_scene=None):
         ("link6", "gripper_left"),
         ("link6", "gripper_right"),
     ]
-    mating_pairs = []
     if tool == "wingman" and tool_scene:
         # Collision-only children keep the original visual, load and TCP frames.
         # Never waive a whole payload or wrist just to allow changer contact.
@@ -279,70 +317,26 @@ def model_xml(obstacles, tool="gripper", tool_scene=None):
             split_links[parent] = [parent, name]
 
         separate("link6", "wingman_changer", {"adapter_collision.stl", "robot_side_collision.stl"})
-        payload = "wingman_payload" if tool_scene["attachment"] == "attached" else "docked_tool"
-        separate(payload, "wingman_tool_side", set(CATALOGUE["parts"]["tool_side"]["collision_files"]))
+        if tool_scene["attachment"] == "attached":
+            separate("wingman_payload", "wingman_tool_side", set(CATALOGUE["parts"]["tool_side"]["collision_files"]))
         pairs = [(first, second) for a, b in pairs
                  for first in split_links.get(a, [a]) for second in split_links.get(b, [b])]
         pairs += [(parent, children[1]) for parent, children in split_links.items()]
-        mating = ["tool_holder", "wingman_changer", "wingman_tool_side"]
-        mating_pairs = [(first, second) for i, first in enumerate(mating) for second in mating[i+1:]]
 
-    root.set("name", "rebot_rs")
-    root.set("xmlns:tesseract", "http://wiki.ros.org/tesseract")
-    root.set("tesseract:make_convex", "true")
-    srdf = ET.Element("robot", name="rebot_rs")
     ET.SubElement(
         srdf,
         "contact_managers_plugin_config",
-        filename="package://tesseract_support/urdf/contact_manager_plugins.yaml",
+        filename=Path(__file__).with_name("contact_managers.yaml").resolve().as_uri(),
     )
     for a, b in pairs:
         ET.SubElement(
             srdf, "disable_collisions", link1=a, link2=b, reason="Connected assembly"
         )
-    for a, b in mating_pairs:
-        ET.SubElement(srdf, "disable_collisions", link1=a, link2=b,
-                      reason="Tool-changer mating contact")
-    # The reference grid is not a measured table/ground obstacle.
-    items = []
-    if not isinstance(obstacles, list) or len(obstacles) > 20:
-        raise ValueError("Use at most 20 box obstacles")
-    for i, obstacle in enumerate(obstacles):
-        if not isinstance(obstacle, dict):
-            raise ValueError("Invalid obstacle")
-        if not obstacle.get("enabled", True):
-            continue
-        center = np.asarray(obstacle.get("center"), dtype=float)
-        size = np.asarray(obstacle.get("size"), dtype=float)
-        if (
-            center.shape != (3,)
-            or size.shape != (3,)
-            or not np.all(np.isfinite([center, size]))
-        ):
-            raise ValueError("Box center and size must have three finite values")
-        if np.any(size < 0.005) or np.any(size > 3) or np.any(np.abs(center) > 3):
-            raise ValueError("Box sizes must be 5–3000 mm and positions within 3 m")
-        items.append(
-            {
-                "name": f"obstacle_{i + 1}",
-                "center": center.tolist(),
-                "size": size.tolist(),
-            }
-        )
-    for box in items:
-        link = ET.SubElement(root, "link", name=box["name"])
-        col = ET.SubElement(link, "collision")
-        geo = ET.SubElement(col, "geometry")
-        ET.SubElement(geo, "box", size=" ".join(map(str, box["size"])))
-        joint = ET.SubElement(root, "joint", name=box["name"] + "_fixed", type="fixed")
-        ET.SubElement(joint, "parent", link="base_link")
-        ET.SubElement(joint, "child", link=box["name"])
-        ET.SubElement(joint, "origin", xyz=" ".join(map(str, box["center"])))
     return ET.tostring(root, encoding="unicode"), ET.tostring(srdf, encoding="unicode")
 
 
 class RobotModel:
-    def __init__(self, obstacles=None, tool="gripper", tool_scene=None):
+    def __init__(self, obstacles=None, tool="gripper", tool_scene=None, *, kinematics_only=False):
         from tesseract_robotics import ensure_configured
         from tesseract_robotics.tesseract_common import (
             GeneralResourceLocator,
@@ -363,13 +357,16 @@ class RobotModel:
         self.tool_scene = validate_tool_scene(tool_scene, self.tool)
         attached = self.tool_scene and self.tool_scene['attachment'] == 'attached'
         self.tcp_link = 'tool_tcp' if attached else TOOLS[self.tool]["tcp"]
-        xml, semantic = model_xml(obstacles or [], self.tool, self.tool_scene)
+        xml, semantic = model_xml(obstacles or [], self.tool, self.tool_scene, kinematics_only=kinematics_only)
         graph = parseURDFString(xml, self.locator)
         srdf = SRDFModel()
         srdf.initString(graph, semantic, self.locator)
         self.env = Environment()
         if not self.env.init(graph, srdf):
             raise RuntimeError("Unable to load the B601-RS collision model")
+        if kinematics_only:
+            self.manager = None
+            return
         self.manager = self.env.getDiscreteContactManager()
         if self.manager is None:
             raise RuntimeError("Tesseract collision manager unavailable")
@@ -379,17 +376,9 @@ class RobotModel:
             + (["wingman_changer"] if self.tool_scene else [])
             + (["wingman_payload", "wingman_tool_side"] if attached else [])
         )
-        margins = CollisionMarginData(0.002)
-        # Operator-selected tolerance for shallow modeled self-contact. Apply
-        # it in the native query so FIRST and ALL contacts, including isolated
-        # workers, use the same threshold. Workcell obstacles retain 2 mm clearance.
-        robot_links = ["base_link", *[f"link{i}" for i in range(1, 7)],
-                       *(["gripper_end", "gripper_left", "gripper_right"] if self.tool == "gripper" else [])]
-        if self.tool_scene:
-            robot_links.append("wingman_changer")
-        for i, first in enumerate(robot_links):
-            for second in robot_links[i + 1:]:
-                margins.setPairCollisionMargin(first, second, -SELF_COLLISION_TOLERANCE_M)
+        # Every collision body belongs to the robot, including the base,
+        # wrist and carried tool. FIRST and ALL use the same contact threshold.
+        margins = CollisionMarginData(-SELF_COLLISION_TOLERANCE_M)
         # Measured folded-Home rest: the J4 motor physically rests on J2 (see
         # REST_CONTACT_EVIDENCE). Only this pair gets the wider allowance.
         margins.setPairCollisionMargin("link2", "link5", -LINK2_LINK5_REST_CONTACT_M)
@@ -398,14 +387,8 @@ class RobotModel:
         self.request.calculate_distance = True
         self.request.calculate_penetration = True
         self.collision_request = ContactRequest(ContactTestType_FIRST)
-        # Every robot/robot pair has a negative penetration margin. With no workcell objects,
-        # computing distances between separated CAD shells cannot affect the
-        # collision decision and dominates dense Cartesian validation time.
-        # Positive workcell margins DO require distance queries, even when the
-        # objects do not touch. Keep the full signed query for diagnostics.
-        self.collision_request.calculate_distance = any(
-            name not in robot_links for name in self.manager.getCollisionObjects()
-        )
+        # Only penetrations can block a self check. Keep the full signed query for diagnostics.
+        self.collision_request.calculate_distance = False
         self.collision_request.calculate_penetration = True
 
     def state(self, q):
@@ -470,6 +453,8 @@ class RobotModel:
     def collision(self, q):
         from tesseract_robotics.tesseract_collision import ContactResultMap
 
+        if self.manager is None:
+            raise RuntimeError("Self-collision query requires a geometry model")
         self.manager.setCollisionObjectsTransform(self.state(q).link_transforms)
         result = ContactResultMap()
         self.manager.contactTest(result, self.collision_request)
@@ -489,6 +474,8 @@ class RobotModel:
             ContactResultVector,
         )
 
+        if self.manager is None:
+            raise RuntimeError("Self-collision query requires a geometry model")
         self.manager.setCollisionObjectsTransform(self.state(q).link_transforms)
         result = ContactResultMap()
         self.manager.contactTest(result, self.request)

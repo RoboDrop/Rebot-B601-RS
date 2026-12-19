@@ -38,13 +38,13 @@ export function useLiveController(latest) {
   const KEEPS_INPUT = ["slower", "faster", "reset_speed", "release_hint", "rename"];
   function handle(action, L) {
     if (!KEEPS_INPUT.includes(action)) input.current.reset();
-    // Motion from a button needs the Live tab showing, as the stick does.
+    // Motion from a button needs the Program tab showing, as the stick does.
     const session = L.owned && (L.visible || ["pause", "release"].includes(action));
     if (action === "pause") { waiting.current = null; if (session) L.actions.halt(); }
     else if (action === "save") {
       // Brake to a settled hold first; capture only reads measured encoders.
       if (session) { waiting.current = { kind: "mark", until: performance.now() + SETTLE_MS }; say("Holding, then recording the measured pose…"); }
-      else L.actions.mark();
+
     } else if (action === "rewind" || action === "redo") {
       if (session) { waiting.current = { kind: action, until: performance.now() + SETTLE_MS };
         say(action === "rewind" ? "Stopping, then rewinding the last movement…" : "Stopping, then redoing the movement…"); }
@@ -54,7 +54,7 @@ export function useLiveController(latest) {
     else if (action === "faster") setSpeed(speedRef.current + .1);
     else if (action === "reset_speed") setSpeed(LIVE_JOG_SPEED.initial);
     else if (action === "release_hint") say("Press that button again within 0.7 s to release motor torque.");
-    else if (action === "release") { waiting.current = null; L.actions.release(); }
+    else if (action === "release") { waiting.current = null; if (session) L.actions.release(); }
   }
   function settle(L) {
     const w = waiting.current;

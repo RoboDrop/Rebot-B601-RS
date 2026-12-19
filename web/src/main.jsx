@@ -10,8 +10,6 @@ import {
   isReferenceHome,
   TOOLS,
   poseForTool,
-  LOW,
-  HIGH,
   setJointLimits,
   uid,
   loadDocument,
@@ -21,10 +19,10 @@ import {
   matchesPlanStart,
   capturedRobotPose,
 } from "./document.js";
-import { api, download, isPlannerBusy } from "./utils.js";
+import { api, download } from "./utils.js";
 import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
-import { sequenceStartContext, sequenceProblem, sequenceSize, executedStepCount, MAX_SEQUENCE_STEPS, carriedToolContext } from "./sequence.js";
+import { sequenceStartContext, sequenceProblem, sequenceSize, MAX_SEQUENCE_STEPS, inheritTools, planSteps, updateSequenceStep } from "./sequence.js";
 import ScenePanel from "./panels/ScenePanel.jsx";
 import { toolContext, sameInstalledTool, planToolScene } from './toolScene.js';
 import ToolPanel from './panels/ToolPanel.jsx';
@@ -33,16 +31,15 @@ import Help from "./Help.jsx";
 import HardwarePanel from "./panels/HardwarePanel.jsx";
 import RobotStopControls from "./RobotStopControls.jsx";
 import ControllerJogDialog from "./panels/ControllerJogDialog.jsx";
-import LivePanel from "./panels/LivePanel.jsx";
+import { jogDirection } from "./controller.js";
+
 import { useLiveController } from "./liveController.js";
 import {
-  defaultLiveTape, initialLiveTrack, advanceLiveTrack, liveQueues, liveStartProblem, liveCommandProblem,
-  liveKeyAction, liveStepIndex, liveTripSummary, stepItem, nudgeItem, newLiveStep, newLiveMove, nextLiveStepName,
-  liveNudgeGate, liveAtMeasured,
-  insertLiveStep, touchUpLiveStep, baselineRequests, storeBaseline, DEFAULT_FORCE_N, LIVE_KEYS,
-  removeLiveStep, trackAfterDelete, liveOwnedBy, liveHiddenHalt, liveBaselineIdentity, liveCursorMissing,
-  liveSources as projectLiveSources, liveStepFromSource, insertLiveSteps, sourceItem, liveImportSequence, isMove,
-  deltaText, queueSummary,
+  initialLiveTrack, advanceLiveTrack, liveQueues, liveStartProblem, liveCommandProblem, liveProgram,
+  liveKeyAction, liveStepIndex, liveTripSummary, stepItem, nudgeItem, nextLiveStepName, liveNudgeGate,
+  liveAtMeasured, baselineRequests, storeBaseline, DEFAULT_FORCE_N, LIVE_KEYS, LIVE_PROTOCOL,
+  trackAfterDelete, liveOwnedBy, liveHiddenHalt, liveBaselineIdentity, liveCursorMissing,
+  deltaText, queueSummary, isMove,
 } from "./live.js";
 import "./style.css";
 
@@ -58,7 +55,7 @@ function App() {
       "Ready.",
     ),
     [error, setError] = useState(false);
-  const [tab, setTab] = useState("sequence"),
+  const [tab, setTab] = useState("program"),
     [ready, setReady] = useState(false),
     [check, setCheck] = useState(null),
     [showPoseEditor, setShowPoseEditor] = useState(false);
@@ -66,7 +63,7 @@ function App() {
     [online, setOnline] = useState(false),
     [cameraView, setCameraView] = useState({ view: "iso" });
   const [cameraLocked, setCameraLocked] = useState(false),
-    [showJointLocks, setShowJointLocks] = useState(true),
+    [showJointLocks, setShowJointLocks] = useState(false),
     [showHotkeys, setShowHotkeys] = useState(false),
     [showJog, setShowJog] = useState(false);
   const history = useRef(createHistory()), docRef = useRef(doc), hotkeyDialog = useRef(null);
@@ -82,7 +79,7 @@ function App() {
     executionPending = useRef(false),
     capturePending = useRef(false),
     jogInputSequence = useRef(0);
-  // Live tab session state stays here: switching tabs unmounts LivePanel.
+  // Program edits and session state survive tab switches.
   const [liveTrack, setLiveTrack] = useState(initialLiveTrack),
     [livePending, setLivePending] = useState("");
   // liveSession: the plan id of the live session this tab started (null: none).
@@ -92,14 +89,20 @@ function App() {
   // Controller jogging in live sessions: its ticks replace the keepalive while
   // they arrive. liveGuideAfterStart: Gravity mode pressed with no session.
   const liveControllerLatest = useRef(null), liveControllerAt = useRef(-Infinity), liveGuideAfterStart = useRef(false),
-    liveImportAnchor = useRef({ cursor: null, after: null });
+    liveTapeRef = useRef(null);
   const liveController = useLiveController(liveControllerLatest);
   const active = ["preparing", "running", "holding", "stopping", "teaching", "teaching_transition", "support_hold"].includes(hardware.phase) ||
       (hardware.live != null && !["ready", "fault", "disconnected", "recording"].includes(hardware.phase)),
     recording = hardware.phase === "recording",
-    locked = busy || playing || active || recording || showJog,
+    locked = busy || playing || active || recording || showJog || !!livePending,
     startSource = planStartSource(hardware),
     startMatches = matchesPlanStart(plan, hardware.actual);
+  const liveOwned = hardware.phase !== "support_hold" && liveOwnedBy(hardware, executionLease.current, liveSession.current);
+  const liveTape = useMemo(() => liveProgram(doc, hardware.live ? hardware.tool_context : null),
+    [doc, hardware.live != null, hardware.gravity?.tool_identity]);
+  liveTapeRef.current = liveTape;
+  const teachingCapture = !hardware.live && hardware.teaching && ["teaching", "support_hold"].includes(hardware.phase);
+  const programLocked = busy || playing || recording || showJog || (!!livePending && !liveOwned) || (active && !liveOwned && !teachingCapture);
   const displayTool = active || recording || recordingPreview ? (hardware.tool ?? doc.tool) : doc.tool;
   const rawQ =
     (active || recording) && hardware.actual
@@ -119,7 +122,7 @@ function App() {
       setupRevision.current = state.setup_revision;
       toolRevision.current = state.tool;
     }
-    if (state.live) setLiveTrack(track => advanceLiveTrack(track, state, (docRef.current.live?.steps ?? []).map(s => s.id)));
+    if (state.live) setLiveTrack(track => advanceLiveTrack(track, state, liveTapeRef.current.steps.map(s => s.id)));
     updateHardware(state);
   }
   function message(text, bad = false) {
@@ -132,12 +135,13 @@ function App() {
     setPreview(false);
     setTime(0);
     setPlaying(false);
-    setCheck(null);
     setRecordingPreview(null);
   }
   function edit(fn) {
     const previous = docRef.current;
-    const next = fn(previous);
+    const changed = fn(previous);
+    const next = changed.steps === previous.steps && changed.start_tool === previous.start_tool && changed.tool === previous.tool
+      ? changed : inheritTools(changed);
     if (JSON.stringify(next) === JSON.stringify(previous)) return;
     history.current.record(previous);
     docRef.current = next;
@@ -145,7 +149,7 @@ function App() {
     invalidatePlan();
   }
   function restoreHistory(direction) {
-    if (locked) return;
+    if (programLocked) return;
     const next = history.current[direction](docRef.current);
     if (!next) return;
     poseEditor.current?.clearLocks();
@@ -199,6 +203,10 @@ function App() {
   }
   useEffect(() => {
     try {
+      if (doc.recovery) {
+        setStorageError("Autosave paused · project recovery required");
+        return;
+      }
       localStorage.setItem("rebot-project-v1", JSON.stringify(doc));
       setStorageError("");
     } catch {
@@ -242,10 +250,11 @@ function App() {
     async function tick() {
       if (pending) return;
       pending = true;
+      const before = jogInputSequence.current, lease = executionLease.current;
       try {
         const h = await api("status", undefined, { signal: AbortSignal.timeout?.(10000) });
         if (alive) {
-          setHardware(h);
+          if (before === jogInputSequence.current && lease === executionLease.current) setHardware(h);
           setOnline(true);
         }
       } catch {
@@ -269,8 +278,9 @@ function App() {
       if (pending) return;
       pending = true;
       try {
+        const before = jogInputSequence.current;
         const state = await api("heartbeat", { lease: executionLease.current }, { signal: controller.signal });
-        if (!controller.signal.aborted) setHardware(state);
+        if (!controller.signal.aborted && before === jogInputSequence.current) setHardware(state);
       } catch (e) {
         if (!controller.signal.aborted) message(e.message, true);
       } finally {
@@ -292,9 +302,9 @@ function App() {
   useEffect(() => {
     if (hardware.phase === "support_hold")
       message(hardware.teaching
-        ? "Arm is holding. Save robot pose in the Pose library, then Resume gravity mode to continue teaching."
+        ? "Teaching paused · holding"
         : `${hardware.support_reason || hardware.error} Arm is holding position; use Release motors to turn motors off.`, true);
-    else if (hardware.phase === "teaching" && !hardware.live) message("Hand guidance active. Pause before saving a robot pose.");
+    else if (hardware.phase === "teaching" && !hardware.live) message("Hand guidance active");
   }, [hardware.phase, hardware.error, hardware.support_reason]);
   useEffect(() => {
     // "disconnected" too: a launcher/server disconnect can skip a visible "ready".
@@ -303,6 +313,7 @@ function App() {
     executionLease.current = null;
     const wasLive = liveSession.current != null;
     liveSession.current = null;
+    if (wasLive && liveController.connected) liveController.disconnect();
     if (wasLive) setLiveTrack(track => ({ ...initialLiveTrack(), cursor: track.cursor }));
     setTime(hardware.elapsed || 0);
     if (hardware.error) message(hardware.error, true);
@@ -321,7 +332,7 @@ function App() {
   useEffect(() => {
     if (!hardware.live?.trip) return;
     liveNudgeNeedsPress.current = true;
-    message(liveTripSummary(hardware.live.trip, docRef.current.live), true);
+    message(liveTripSummary(hardware.live.trip, liveTapeRef.current), true);
   }, [liveTripKey]);
   // Live keepalive: the server's input deadman stops live motion when these
   // stop (tab hidden, closed or offline). Responses give ~10 Hz status.
@@ -382,7 +393,7 @@ function App() {
         return;
       }
       if (e.target.closest?.("input, textarea, select, [contenteditable=true]")) return;
-      if (tab === "live" && !showHotkeys && !showJog && liveApi.current?.key(e)) return;
+      if (tab === "program" && !showHotkeys && !showJog && liveApi.current?.key(e)) return;
       if (e.repeat) return;
       const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && key === "z") {
@@ -392,7 +403,7 @@ function App() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey || showHotkeys || showJog) return;
       if (key === "c") { e.preventDefault(); setCameraLocked(v => !v); }
-      if (key === "e") { e.preventDefault(); setShowPoseEditor(v => !v); }
+      if (key === "e" && !locked) { e.preventDefault(); setShowPoseEditor(v => !v); }
       if (key === "l" && !locked) { e.preventDefault(); poseEditor.current?.toggleLock(); }
       if (["1", "2", "3"].includes(key) && !cameraLocked) {
         e.preventDefault(); setCameraView({ view: ["iso", "front", "top"][Number(key) - 1] });
@@ -401,7 +412,7 @@ function App() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [active, locked, cameraLocked, showHotkeys, showJog, tab]);
+  }, [active, locked, cameraLocked, showHotkeys, showJog, tab, programLocked]);
   useEffect(() => {
     if (!playing || !plan) return;
     let id;
@@ -420,34 +431,31 @@ function App() {
     return () => cancelAnimationFrame(id);
   }, [playing, plan, speed]);
   useEffect(() => {
-    if (!online || busy || playing || active || recording || showJog) return;
-    let cancelled = false, id, attempts = 0;
-    const run = () =>
-      api("pose", { q: doc.q, tool: doc.tool, tool_scene: doc.tool_scene, obstacles: doc.obstacles })
-        .then((v) => {
-          if (!cancelled) setCheck(v);
-        })
-        .catch(e => {
-          if (cancelled) return;
-          // Another request (or another Studio tab) holding the planner is not
-          // a pose failure. Retry instead of showing a stale red check.
-          if (isPlannerBusy(e.message) && ++attempts <= 20) id = setTimeout(run, 1000);
-          else setCheck({ error: e.message });
-        });
-    id = setTimeout(run, 500);
-    return () => {
-      cancelled = true;
-      clearTimeout(id);
-    };
-  }, [doc.q, doc.tool, doc.tool_scene, doc.obstacles, online, busy, playing, active, recording, showJog, hardware.setup_revision]);
+    setCheck(null);
+    if (!online || busy || playing || active || recording || showJog || preview) return;
+    if (hardware.tool && doc.tool !== hardware.tool) {
+      setCheck({ error: "Project and installed tool differ · Settings" });
+      return;
+    }
+    const controller = new AbortController();
+    const id = setTimeout(() => {
+      api("pose", { q: doc.q, tool: doc.tool, tool_scene: doc.tool_scene }, { signal: controller.signal })
+        .then(v => { if (!controller.signal.aborted) setCheck(v); })
+        .catch(e => { if (!controller.signal.aborted) setCheck({ error: e.message }); });
+    }, 500);
+    return () => { controller.abort(); clearTimeout(id); };
+  }, [doc.q, doc.tool, doc.tool_scene, online, busy, playing, active, recording, showJog, preview, hardware.tool, hardware.setup_revision]);
   function replacePose(values, context) {
+    if (context && context.tool !== docRef.current.tool) {
+      message("Pose uses another motor assembly.", true); return;
+    }
     poseEditor.current?.clearLocks();
     edit(d => ({ ...d, ...(context ? { ...context, tool_scene: context.tool_scene
       ? { ...structuredClone(context.tool_scene), loads: { ...d.tool_scene?.loads, ...structuredClone(context.tool_scene.loads) } }
       : null } : {}), q: [...values] }));
   }
   async function captureRobotPose(name) {
-    if (capturePending.current || busy || playing || (locked && !(hardware.teaching && ["teaching", "support_hold"].includes(hardware.phase))) || !online) return;
+    if (capturePending.current || programLocked || !online) return;
     const previous = docRef.current, title = name.trim();
     if (!title || title.length > 80 || previous.poses.length >= 200) return;
     capturePending.current = true;
@@ -458,47 +466,38 @@ function App() {
         if (docRef.current !== previous)
           throw Error("The project changed during capture. Save the robot pose again.");
         const measured = capturedRobotPose(state, previous.tool);
-        if (state.motor_states?.some(Boolean) && !sameInstalledTool(toolContext(previous), state.tool_context))
-          throw Error("The selected pose tool differs from the active powered session. End that session before changing its load.");
+        const context = state.motor_states?.some(Boolean) ? state.tool_context : toolContext(previous);
         poseEditor.current?.clearLocks();
         edit(d => ({ ...d, q: [...measured], poses: [
-          ...d.poses, { id: uid(), name: title, q: [...measured], tool_context: toolContext(previous) },
+          ...d.poses, { id: uid(), name: title, q: [...measured], tool_context: structuredClone(context) },
         ] }));
-        message(`Saved robot pose “${title}” to the library. Plan before moving to it.`);
+        message(`Saved “${title}”.`);
       });
     } finally {
       capturePending.current = false;
     }
   }
-  function updateCartesian(axis, millimeters) {
-    if (locked || !Number.isFinite(millimeters)) return;
-    const values = poseEditor.current?.translate(axis, millimeters / 1000);
-    if (!values) {
-      message("XYZ target cannot be reached with the current orientation, locks, and joint limits.", true);
-      return;
-    }
+  function updateCartesian(delta, frame) {
+    if (locked || !delta.every(Number.isFinite)) return;
+    const values = poseEditor.current?.translate(delta, frame);
+    if (!values) { message("Offset unreachable with current rotation and locks.", true); return; }
     edit(d => ({ ...d, q: values }));
-    message("XYZ editor pose updated. Plan a sequence to check collisions and the motion path.");
+    message("Preview updated.");
   }
-  function updateJoint(i, value) {
-    if (locked || !Number.isFinite(value)) return;
-    const values = [...q];
-    values[i] = Math.max(LOW[i], Math.min(HIGH[i], value));
-    const constrained = poseEditor.current?.constrain(values, i) ?? values;
-    edit((d) => ({ ...d, q: constrained }));
+  function updateFinger(travel) {
+    if (!locked) edit(d => ({ ...d, q: [...q.slice(0, 6), travel] }));
   }
   function addMove(p) {
-    if (sequenceSize(doc.steps) >= MAX_SEQUENCE_STEPS) { message("The sequence is limited to 60 entries.", true); return; }
-    edit((d) => ({
-      ...d,
-      steps: [
-        ...d.steps,
-        { id: uid(), kind: "move", name: p.name, q: [...p.q], tool_context: structuredClone(p.tool_context ?? null) },
-      ],
-    }));
-    message(`Added a Go to pose step for “${p.name}” to the sequence.`);
+    if (programLocked) return;
+    if (p.tool_context && p.tool_context.tool !== doc.tool) { message("Pose uses another motor assembly.", true); return; }
+    if (sequenceSize(doc.steps) >= MAX_SEQUENCE_STEPS) { message("Sequence full.", true); return; }
+    edit(d => ({ ...d, steps: [...d.steps, { id: uid(), kind: "move", name: p.name,
+      q: poseForTool(p.q, d.tool), tool_context: p.tool_context ?? toolContext(d) }] }));
+    setTab("program");
+    message(`Added “${p.name}”.`);
   }
   async function buildPlan() {
+    if (hardware.live_protocol !== LIVE_PROTOCOL) { message("Reload the updated server before planning.", true); return; }
     const problem = sequenceProblem(doc.steps, doc.tool);
     if (problem) {
       message(problem, true);
@@ -517,11 +516,11 @@ function App() {
         tool: doc.tool,
         tool_scene: sequenceStartContext(doc).tool_scene,
         start: doc.q,
-        steps: doc.steps,
+        steps: planSteps(doc.steps),
+        inherit_tools: true,
         speed: doc.speed,
         ramp: doc.ramp,
         blend: Boolean(doc.blend),
-        soft_wrist: Boolean(doc.soft_wrist),
         obstacles: doc.obstacles,
       }).catch(error => {
         if (/saved docking pose|fixed holder reference/.test(error.message))
@@ -532,41 +531,38 @@ function App() {
       setPlan(result);
       setTime(0);
       setPreview(true);
-      message(
-        `Plan ready from ${result.start_source === "live" ? "live robot" : "editor pose"} · ${result.duration.toFixed(1)} s · ${result.frames.length.toLocaleString()} checked samples`,
-      );
+      message(result.start_source === "live" ? "Planned from robot" : "Planned from editor");
     });
   }
   function demo() {
     poseEditor.current?.clearLocks();
     edit((d) => ({
       ...d,
-      q: [...HOME],
+      q: poseForTool(HOME, d.tool),
       steps: [
         {
           id: uid(),
           kind: "move",
           name: "Look left",
-          q: [0.55, 1.2, 1.6, 0, 0, 0, 0.025],
+          q: poseForTool([0.55, 1.2, 1.6, 0, 0, 0, 0.025], d.tool),
         },
         { id: uid(), kind: "wait", name: "Inspect", seconds: 1 },
         {
           id: uid(),
           kind: "move",
           name: "Look right",
-          q: [-0.55, 1.2, 1.6, 0, 0, 0, 0.025],
+          q: poseForTool([-0.55, 1.2, 1.6, 0, 0, 0, 0.025], d.tool),
         },
         ...(d.tool === "gripper" ? [{ id: uid(), kind: "gripper", name: "Open gripper", opening: 0.045 }] : []),
-        { id: uid(), kind: "move", name: "Ready", q: [...HOME] },
+        { id: uid(), kind: "move", name: "Ready", q: poseForTool(HOME, d.tool) },
       ],
     }));
   }
   async function selectTool(tool) {
     await task(async () => {
-      const state = await api("tool", { tool });
-      setHardware(state);
+      if (tool !== hardware.tool) setHardware(await api("tool", { tool }));
       poseEditor.current?.clearLocks();
-      edit(d => ({ ...d, tool, tool_scene: tool === d.tool ? d.tool_scene : null }));
+      edit(d => tool === d.tool ? d : { ...d, tool, start_tool: null, tool_scene: null });
       message(`Selected ${TOOLS[tool]}. Replan before execution.`);
     });
   }
@@ -678,24 +674,12 @@ function App() {
     history.current.end();
     edit(d => ({ ...d, poses: d.poses.map(p => p.id === id ? { ...p, name: title } : p) }));
   }
-  // ---- Live tab -------------------------------------------------------
-  const liveTape = doc.live ?? defaultLiveTape();
-  // Owned only when the server reports the session this tab started.
-  const liveOwned = liveOwnedBy(hardware, executionLease.current, liveSession.current);
-  // A non-live run keeps its plan: no tape/pose/sequence edits from the Live tab
-  // (as in the Pose and Sequence panels), except measured captures while teaching.
-  const teachingCapture = hardware.teaching === true && ["teaching", "support_hold"].includes(hardware.phase);
-  const liveTapeLocked = recording || showJog || (active && hardware.live == null && !teachingCapture);
-  const liveTapeBlocked = () => {
-    if (!liveTapeLocked) return false;
-    message("Finish the active run before editing the live tape.", true);
-    return true;
-  };
+  // Live transport shares sequence rows and uses a separate execution lease.
   const liveCommandIssue = liveCommandProblem(hardware, { owned: liveOwned, pending: Boolean(livePending) });
-  const liveQueue = liveQueues(liveTape, liveTrack, hardware);
+  const liveQueue = useMemo(() => liveQueues(liveTape, liveTrack, hardware), [liveTape, liveTrack, hardware.live?.trip]);
   let liveCaptureIssue = "";
   try { capturedRobotPose(hardware, doc.tool); } catch (e) { liveCaptureIssue = e.message; }
-  function liveEdit(fn) { edit(d => ({ ...d, live: fn(d.live ?? defaultLiveTape()) })); }
+
   // Resolves true when the reply is still the latest command; false when a newer
   // one (e.g. an Esc halt) superseded it, so its success text must not show.
   async function liveCommand(path, data) {
@@ -710,21 +694,22 @@ function App() {
     } finally { liveInFlight.current--; }
   }
   async function liveRun(items, label, quiet = false) {
-    if (!items?.length || livePendingRef.current) return;
+    if (!items?.length || items.some(item => !item) || livePendingRef.current) return;
     const problem = liveCommandProblem(hardware, { owned: liveOwned });
     if (problem) { if (!quiet) message(problem, true); return; }
     livePendingRef.current = true;
     setLivePending(label);
     try {
-      const tape = docRef.current.live ?? defaultLiveTape();
+      const tape = liveTapeRef.current;
       if (await liveCommand("live/run", { items, jog_speed: tape.speed ?? .3, backoff_mm: tape.backoff_mm ?? 5 }))
-        message(`${label}. Esc halts.`);
+        message(label);
     } catch (e) { message(e.message, true); }
     finally { livePendingRef.current = false; setLivePending(""); }
   }
-  // Esc and the Halt button fall back to Stop when live/halt is refused; the
+  // Esc and the Pause button fall back to Stop when live/halt is refused; the
   // automatic page-hidden halt does not (the input deadman stops motion).
-  async function liveHalt(text = "Halted. Motors are holding the commanded pose.", { fallbackStop = true } = {}) {
+  async function liveHalt(text = "Live paused · motors holding", { fallbackStop = true } = {}) {
+    liveGuideAfterStart.current = false;
     try {
       await liveCommand("live/halt", {});
       message(text);
@@ -740,59 +725,49 @@ function App() {
       message("The trip can only be acknowledged while the live session is holding.", true);
       return;
     }
+    liveGuideAfterStart.current = false;
     try {
       await liveCommand("live/halt", {});
       message("Trip acknowledged. Holding the commanded pose.");
     } catch (e) { message(e.message, true); }
   }
   async function liveGuide() {
-    const on = !["guide", "guide_transition"].includes(hardware.live?.mode);
+    const on = !["guide", "guide_transition"].includes(hardware.live?.mode) && hardware.live?.guide_pending !== "on";
     if (on) {
       const problem = liveCommandProblem(hardware, { owned: liveOwned }) ||
         (hardware.tool !== "wingman" || !hardware.gravity?.active ? "Gravity mode needs Wingman gravity support." : "");
       if (problem) { message(problem, true); return; }
     }
-    if (livePendingRef.current) return;
+    if (livePendingRef.current) {
+      if (!on) liveHalt();
+      return;
+    }
     livePendingRef.current = true;
     setLivePending(on ? "Starting gravity mode" : "Ending gravity mode");
     try {
-      if (await liveCommand("live/guide", { on })) message(on ? "Gravity mode on: hand-guide the arm. The force guard keeps rated-torque limits."
-        : "Gravity mode off. Holding the measured pose; movement history was cleared.");
+      if (await liveCommand("live/guide", { on })) message(on ? "Entering gravity mode…" : "Holding measured pose.");
     } catch (e) { message(e.message, true); }
     finally { livePendingRef.current = false; setLivePending(""); }
   }
-  async function liveCapture() {
-    const tool = docRef.current.tool;
-    const state = await api("read", {});
-    setHardware(state);
-    return poseForTool(capturedRobotPose(state, tool), tool);
-  }
   async function liveMark() {
-    if (capturePending.current || liveTapeBlocked()) return;
+    if (capturePending.current || programLocked || !online) return;
+    const before = docRef.current;
+    if (sequenceSize(before.steps) >= MAX_SEQUENCE_STEPS || before.poses.length >= 200) {
+      message("Sequence or pose library full.", true); return;
+    }
     capturePending.current = true;
     try {
-      const q = await liveCapture();
-      const tape = docRef.current.live ?? defaultLiveTape();
-      const step = newLiveStep(q, { name: nextLiveStepName(tape), speed: tape.speed });
-      const after = liveTrackRef.current.cursor;
-      insertLiveStep(tape, step, after); // throws when the tape is full
-      liveEdit(t => insertLiveStep(t, step, after));
-      setLiveTrack(track => ({ ...track, cursor: step.id, at: liveAtMeasured(hardware) }));
-      message(`Marked “${step.name}” at the measured pose.`);
-    } catch (e) { message(e.message, true); }
-    finally { capturePending.current = false; }
-  }
-  async function liveTouchUp() {
-    const id = liveTrackRef.current.cursor;
-    const step = liveTape.steps.find(s => s.id === id);
-    if (!step || capturePending.current || liveTapeBlocked()) return;
-    if (isMove(step)) { message(`“${step.name}” is a move: edit its X/Y/Z distances instead, or Record pose.`, true); return; }
-    capturePending.current = true;
-    try {
-      const q = await liveCapture();
-      liveEdit(t => touchUpLiveStep(t, id, q));
-      setLiveTrack(track => track.cursor === id ? { ...track, at: liveAtMeasured(hardware) } : track);
-      message(`Touched up “${step.name}” to the measured pose. Its recorded baseline was cleared.`);
+      const state = await api("read", {});
+      setHardware(state);
+      const q = capturedRobotPose(state, before.tool);
+      if (before !== docRef.current) throw Error("Project changed during capture. Record again.");
+      const name = nextLiveStepName(liveTapeRef.current);
+      const context = state.motor_states.some(Boolean) ? state.tool_context : toolContext(before);
+      const pose = { id: uid(), name, q, tool_context: structuredClone(context) };
+      const step = { ...pose, kind: "move", q: [...q], id: uid() };
+      edit(d => ({ ...d, poses: [...d.poses, pose], steps: [...d.steps, step] }));
+      setLiveTrack(track => ({ ...track, cursor: step.id, at: liveAtMeasured(state) }));
+      message(`Recorded “${name}” · library + program`);
     } catch (e) { message(e.message, true); }
     finally { capturePending.current = false; }
   }
@@ -809,39 +784,12 @@ function App() {
   }
   function liveNudge(axis, sign, quiet = false) {
     const step = liveTape.steps[liveStepIndex(liveTape, liveTrack.cursor)];
-    liveRun([nudgeItem(axis, sign, liveTape.nudge_mm, { speed: liveTape.speed, force_n: step?.force_n ?? DEFAULT_FORCE_N })],
+    liveRun([nudgeItem(axis, sign, liveTape.nudge_mm, { frame: liveTape.frame ?? "tool", speed: liveTape.speed, force_n: step?.force_n ?? DEFAULT_FORCE_N })],
       `Nudging ${sign > 0 ? "+" : "−"}${axis.toUpperCase()} ${liveTape.nudge_mm} mm`, quiet);
   }
   function liveGoto(id) {
     const step = liveTape.steps.find(s => s.id === id);
     if (step) liveRun([stepItem(step)], isMove(step) ? `Moving “${step.name}” ${deltaText(step.delta_m)}` : `Going to “${step.name}”`);
-  }
-  function liveSaveAsPose(id) {
-    const step = docRef.current.live?.steps.find(s => s.id === id);
-    if (!step || isMove(step) || liveTapeBlocked()) return;
-    if (docRef.current.poses.length >= 200) { message("The pose library holds 200 poses.", true); return; }
-    edit(d => ({ ...d, poses: [...d.poses, { id: uid(), name: step.name.trim() || "Live step", q: poseForTool(step.q, d.tool), tool_context: toolContext(d) }] }));
-    message(`Saved “${step.name}” to the pose library.`);
-  }
-  function liveCopyToSequence() {
-    const steps = docRef.current.live?.steps ?? [];
-    if (!steps.length || liveTapeBlocked()) return;
-    if (sequenceSize(docRef.current.steps) + steps.length > MAX_SEQUENCE_STEPS) {
-      message(`The sequence is limited to ${MAX_SEQUENCE_STEPS} entries.`, true); return;
-    }
-    // Poses become Go-to-pose steps and moves Move steps (relative, carrying the
-    // tool of the movement before them, as a Move added in the Sequence editor).
-    edit(d => {
-      const added = [];
-      for (const s of steps) {
-        const name = s.name.trim() || (isMove(s) ? "Move" : "Pose");
-        const tool_context = isMove(s) ? carriedToolContext({ ...d, steps: [...d.steps, ...added] }) : toolContext(d);
-        added.push(isMove(s) ? { id: uid(), kind: "delta_xyz", name, delta_xyz: [...s.delta_m], tool_context }
-          : { id: uid(), kind: "move", name, q: poseForTool(s.q, d.tool), tool_context });
-      }
-      return { ...d, steps: [...d.steps, ...added] };
-    });
-    message(`Copied ${steps.length} live step${steps.length === 1 ? "" : "s"} to the Sequence (poses as Go-to-pose steps, moves as Move steps). Plan there to check collisions.`);
   }
   async function startLiveSession() {
     const problem = liveStartProblem(hardware, doc.tool, { online, locked });
@@ -852,7 +800,7 @@ function App() {
     try {
       const current = docRef.current;
       const held = await api("jog/prepare", { tool: current.tool, obstacles: [], tool_context: toolContext(current), live: true });
-      if (document.hidden || docRef.current.tool !== current.tool) { message("Live session not started.", true); return false; }
+      if (document.hidden || !sameInstalledTool(toolContext(docRef.current), toolContext(current))) { message("Live session not started.", true); return false; }
       const state = await api("execute", { plan_id: held.id, confirm: "EXECUTE ON REBOT" });
       executionLease.current = state.lease;
       liveSession.current = state.plan_id ?? held.id;
@@ -861,12 +809,12 @@ function App() {
       setHardware(state);
       invalidatePlan();
       if (document.hidden) { setHardware(await api("stop", {})); return false; }
-      message("Live session started. Collision checking is off; joint limits, tracking, watchdog and the force guard stay on.");
+      message("Live · no collision checks");
       return true;
     } catch (e) { message(e.message, true); return false; }
     finally { executionPending.current = false; setLivePending(""); }
   }
-  // Gravity mode from the Live tab: in a session it toggles hand-guiding; with
+  // Gravity mode from the Program tab: in a session it toggles hand-guiding; with
   // no session it starts one (motors on, holding the measured pose) and then
   // switches to hand-guiding once the session is ready for commands.
   async function liveGravity() {
@@ -879,11 +827,12 @@ function App() {
   useEffect(() => {
     const pending = liveGuideAfterStart.current;
     if (!pending || pending === "starting" || livePending) return;
+    if (hardware.phase === "preparing" && liveSession.current === pending) return;
     if (hardware.live == null || hardware.plan_id !== pending || liveSession.current !== pending) {
       liveGuideAfterStart.current = false; // that session ended (or another started) before it was ready
       return;
     }
-    if (liveOwned && !liveCommandIssue) {
+    if (liveOwned && !liveCommandIssue && hardware.phase === "holding" && !hardware.live.trip && !hardware.live.error) {
       liveGuideAfterStart.current = false;
       liveGuide();
     } else if (["support_hold", "fault", "disconnected"].includes(hardware.phase) || (hardware.live != null && !liveOwned) ||
@@ -900,20 +849,29 @@ function App() {
   const liveIdentityKey = JSON.stringify(liveIdentity);
   useEffect(() => {
     if (!liveOwned || !liveRecordedKey) return;
-    const tape = docRef.current.live ?? defaultLiveTape();
+    const tape = liveTapeRef.current;
     for (const id of baselineRequests(tape, hardware.live.recorded_ids, liveIdentity)) {
       const step = tape.steps.find(s => s.id === id);
-      const attempt = JSON.stringify([id, liveRecordedKey, liveIdentityKey, step.q ?? step.delta_m, step.mode, step.speed]);
+      const attempt = JSON.stringify([id, liveRecordedKey, liveIdentityKey, step.q ?? step.delta_m, step.frame, step.mode, step.speed]);
       if (liveTried.current.has(attempt)) continue;
       liveTried.current.add(attempt);
       api("live/recording", { lease: executionLease.current, id })
-        .then(result => liveEdit(t => storeBaseline(t, id, result?.baseline ?? result, liveIdentity)))
+        .then(result => {
+          const current = liveTapeRef.current;
+          const saved = storeBaseline(current, id, result?.baseline ?? result, liveIdentity);
+          if (saved === current) return;
+          const row = saved.steps.find(s => s.id === id);
+          if (row.sourceId !== step.sourceId || row.frame !== step.frame ||
+              JSON.stringify(row.delta_m) !== JSON.stringify(step.delta_m)) return;
+          edit(d => ({ ...d, steps: updateSequenceStep(d.steps, row.sourceId, s =>
+            ({ ...s, live: { ...s.live, baseline: row.baseline } })) }));
+        })
         .catch(() => {}); // No recording: the model baseline stays in use.
     }
-  }, [liveOwned, liveRecordedKey, liveIdentityKey, doc.live]);
+  }, [liveOwned, liveRecordedKey, liveIdentityKey, liveTape]);
   function liveKey(e) {
     const action = liveKeyAction(e);
-    if (!action || (action.session && !liveOwned)) return false;
+    if (!action || (action.session && !liveOwned) || (action.action === "mark" && hardware.phase === "disconnected")) return false;
     e.preventDefault();
     if (e.repeat && !action.repeat) return true;
     // A held arrow key never keeps nudging toward a contact after a trip, even
@@ -925,73 +883,13 @@ function App() {
     }
     if (action.action === "nudge") liveNudge(action.axis, action.sign, e.repeat);
     else if (action.action === "mark") liveMark();
-    else if (action.action === "touch_up") liveTouchUp();
     else if (action.action === "guide") liveGuide();
     else liveTransport(action.action);
     return true;
   }
   function liveDeleteStep(id) {
-    const tape = docRef.current.live ?? defaultLiveTape();
-    if (!tape.steps.some(s => s.id === id)) return;
-    liveEdit(t => removeLiveStep(t, id));
-    // A deleted cursor moves to its predecessor so Next/Back keep explicit targets.
+    const tape = liveTapeRef.current;
     setLiveTrack(track => trackAfterDelete(track, tape, id));
-  }
-  // Poses (pose library, Sequence Go-to-pose steps) and moves (Sequence Move and
-  // Force move steps, or typed X/Y/Z) into the tape. Consecutive adds (cursor
-  // unchanged) keep their order after the cursor, so Next reaches the first one.
-  const liveSources = projectLiveSources(doc);
-  function liveInsertSteps(steps, text) {
-    if (liveTapeBlocked() || !steps.length) return false;
-    const tape = docRef.current.live ?? defaultLiveTape();
-    const cursor = liveTrackRef.current.cursor, anchor = liveImportAnchor.current;
-    const after = anchor.cursor === cursor && liveStepIndex(tape, anchor.after) >= 0 ? anchor.after : cursor;
-    insertLiveSteps(tape, steps, after); // throws when they do not fit
-    liveEdit(t => insertLiveSteps(t, steps, after));
-    liveImportAnchor.current = { cursor, after: steps.at(-1).id };
-    message(text);
-    return true;
-  }
-  const addedText = step => isMove(step)
-    ? `Added move “${step.name}” ${deltaText(step.delta_m)}: it runs as a straight line from wherever the arm is.`
-    : `Added pose “${step.name}”. ▶ Go or Next moves there.`;
-  function liveAddSource(key) {
-    const source = liveSources.find(s => s.key === key);
-    if (!source) return;
-    try {
-      const step = liveStepFromSource(source, docRef.current.live ?? defaultLiveTape(), docRef.current.tool);
-      liveInsertSteps([step], addedText(step));
-    } catch (e) { message(e.message, true); }
-  }
-  function liveAddMove(delta) {
-    try {
-      const tape = docRef.current.live ?? defaultLiveTape();
-      const step = newLiveMove(delta, { name: `Move ${deltaText(delta).slice(2)}`, speed: tape.speed });
-      return liveInsertSteps([step], addedText(step));
-    } catch (e) { message(e.message, true); return false; }
-  }
-  function liveAddSequence() {
-    if (liveTapeBlocked()) return;
-    try {
-      const tape = docRef.current.live ?? defaultLiveTape();
-      const { steps, waits, skipped, errors } = liveImportSequence(docRef.current, tape, docRef.current.tool);
-      if (!steps.length) throw Error(errors[0] ?? "The Sequence has no poses or moves to add.");
-      const poses = steps.filter(s => !isMove(s)).length;
-      const notes = [waits && `${waits} wait${waits === 1 ? "" : "s"} became dwell`,
-        skipped.length && `skipped ${skipped.length} (${skipped.slice(0, 3).join(", ")})`,
-        errors.length && `${errors.length} not added: ${errors[0]}`].filter(Boolean);
-      liveInsertSteps(steps, `Added ${steps.length} Sequence steps to the live tape: ${poses} pose${poses === 1 ? "" : "s"}, ${steps.length - poses} move${steps.length - poses === 1 ? "" : "s"}${notes.length ? `; ${notes.join("; ")}` : ""}.`);
-      if (errors.length) message(`Added ${steps.length} steps; ${errors.length} not added: ${errors.join(" · ")}`, true);
-    } catch (e) { message(e.message, true); }
-  }
-  function liveGotoSource(key) {
-    const source = liveSources.find(s => s.key === key);
-    if (!source) return;
-    const step = liveTape.steps[liveStepIndex(liveTape, liveTrack.cursor)];
-    try {
-      liveRun([sourceItem(source, liveTape, doc.tool, step?.force_n ?? DEFAULT_FORCE_N)],
-        source.type === "move" ? `Moving ${deltaText(source.delta_m)} (“${source.name}”)` : `Going to “${source.name}”`);
-    } catch (e) { message(e.message, true); }
   }
   // Controller ticks: one jog/input each (direction or {}), never overtaking an
   // operator command already in flight (its lower sequence would be refused).
@@ -999,12 +897,13 @@ function App() {
     if (!executionLease.current || !liveApi.current?.owned() || liveInFlight.current) return;
     const sequence = ++jogInputSequence.current;
     liveControllerAt.current = performance.now();
-    const state = await api("jog/input", { lease: executionLease.current, sequence, direction, jog_speed: speed });
+    const state = await api("jog/input", { lease: executionLease.current, sequence,
+      direction: jogDirection(direction, doc.live.frame ?? "tool"), jog_speed: speed });
     liveControllerAt.current = performance.now();
     if (sequence === jogInputSequence.current) setHardware(state);
   }
   liveControllerLatest.current = { hardware, tool: doc.tool, owned: liveOwned, keepalive: liveKeepalive, commandProblem: liveCommandIssue,
-    visible: tab === "live" && !showJog && !showHotkeys,
+    visible: tab === "program" && !showJog && !showHotkeys,
     actions: { jog: liveJog, history: (action, speed) => liveCommand("jog/history", { action, jog_speed: speed }),
       mark: liveMark, halt: () => liveHalt(), gravity: liveGuide, next: () => liveTransport("next"),
       release: () => api("release", { confirm: "RELEASE SUPPORTED ARM" }).then(state => { setHardware(state); message("Motors released."); })
@@ -1013,12 +912,16 @@ function App() {
   const liveActions = {
     start: startLiveSession, transport: liveTransport, halt: () => liveHalt(),
     acknowledge: liveAcknowledge, guide: liveGuide, gravity: liveGravity,
-    addSource: liveAddSource, addSequence: liveAddSequence, gotoSource: liveGotoSource, addMove: liveAddMove,
-    mark: liveMark, touchUp: liveTouchUp, nudge: liveNudge, gotoStep: liveGoto,
-    selectStep: id => setLiveTrack(track => ({ ...track, cursor: id, at: false })),
+    mark: liveMark, nudge: liveNudge, gotoStep: liveGoto,
+    gotoPose: pose => liveRun([stepItem({ ...pose, kind: "pose", id: "library-" + pose.id, mode: "joint",
+      q: poseForTool(pose.q, doc.tool), speed: liveTape.speed, force_n: DEFAULT_FORCE_N, dwell_s: 0 })], "Going to “" + pose.name + "”"),
+    selectStep: id => setLiveTrack(track => ({ ...track, cursor: id, at: false, origin: null, stack: [] })),
     deleteStep: liveDeleteStep,
-    editTape: liveEdit, saveAsPose: liveSaveAsPose, copyToSequence: liveCopyToSequence,
   };
+  const live = { tape: liveTape, track: liveTrack, owned: liveOwned, pending: livePending,
+    queues: liveQueue, actions: liveActions, captureProblem: liveCaptureIssue,
+    startProblem: liveStartProblem(hardware, doc.tool, { online, locked }),
+    commandProblem: liveCommandIssue, controller: liveController };
   const currentStep = plan
     ? plan.segments.findIndex((s) => time >= s.start && time < s.end)
     : -1;
@@ -1026,29 +929,34 @@ function App() {
     <div className="app" onPointerDownCapture={e => {
       if (e.target.matches?.('input[type="range"]')) history.current.begin();
     }} onClick={e => {
-      // On the Live tab a mouse-clicked control drops focus so Space keeps
+      // On the Program tab a mouse-clicked control drops focus so Space keeps
       // meaning Next; keyboard activation (detail 0) keeps focus.
-      if (tab === "live" && e.detail > 0) e.target.closest?.("button, summary")?.blur();
+      if (tab === "program" && e.detail > 0) e.target.closest?.("button, summary")?.blur();
     }}>
       <header className="header">
         <div className="brand" aria-label="Motion Studio">
           <span className="brand-icon">
             r<span>•</span>
           </span>
+          <strong>Motion Studio</strong>
         </div>
         {active && <div className="header-center"><span className="dot" /> PHYSICAL CONTROL</div>}
         <div className="header-actions">
-          <button className="accent" disabled={busy || playing || recording || (active && !hardware.jog) || hardware.live != null}
+          {(!active || liveOwned || (hardware.jog && !hardware.live)) && <button className="accent" disabled={busy || recording || Boolean(livePending)} title={hardware.live ? "Use the USB controller in this session" : "Open controller and mapping"}
             onClick={() => {
               setPlaying(false);
-              if (liveController.connected) liveController.disconnect("Controller handed to the Controller jog dialog.");
-              setShowJog(true);
-            }}>Controller jog</button>
-          <button title="How the arm's motors work: recorded runs replayed with torques (opens a new tab)"
-            onClick={() => window.open("/explain.html", "_blank", "noopener")}>Explain</button>
-          <button title="Undo (⌘Z / Ctrl+Z)" disabled={locked || !history.current.canUndo} onClick={() => restoreHistory("undo")} aria-label="Undo">↶</button>
-          <button title="Redo (⇧⌘Z / Ctrl+Shift+Z)" disabled={locked || !history.current.canRedo} onClick={() => restoreHistory("redo")} aria-label="Redo">↷</button>
-          <ConnectionControls {...{ hardware, setHardware, locked, online, task, message, replacePose }} />
+              if (hardware.live) {
+                setTab("program");
+                if (liveController.connected && liveController.sample.connected) liveController.disconnect();
+                else liveController.connect();
+              } else {
+                if (liveController.connected) liveController.disconnect();
+                setShowJog(true);
+              }
+            }}>{liveController.connecting ? "Connecting…" : hardware.live && liveController.sample.connected ? "End controller jog" : "Controller jog"}</button>}
+          <button title="Undo (⌘Z / Ctrl+Z)" disabled={programLocked || !history.current.canUndo} onClick={() => restoreHistory("undo")} aria-label="Undo">↶</button>
+          <button title="Redo (⇧⌘Z / Ctrl+Shift+Z)" disabled={programLocked || !history.current.canRedo} onClick={() => restoreHistory("redo")} aria-label="Redo">↷</button>
+          <ConnectionControls docTool={doc.tool} {...{ hardware, setHardware, locked, online, task, message, replacePose }} />
           <span className={"connection " + (online ? "connected" : "")}>
             {online ? "● Planner online" : "○ Planner offline"}
           </span>
@@ -1078,7 +986,7 @@ function App() {
         }}
       />
       <main>
-        <PosePanel {...{ doc, q, locked, online, hardware, captureRobotPose, showPoseEditor, setShowPoseEditor, updateJoint, replacePose, tcp, updateCartesian, task, message, edit, addMove }} />
+        <PosePanel {...{ doc, q, locked, programLocked, online, hardware, live, captureRobotPose, showPoseEditor, setShowPoseEditor, updateFinger, replacePose, tcp, updateCartesian, task, message, edit, addMove }} />
         <section className="workspace">
           <div className="viewport">
             <Scene
@@ -1116,14 +1024,10 @@ function App() {
               <span
                 className={"status-dot " + (check?.collision || check?.error ? "bad" : "")}
               />
-              {recordingPreview ? "Recorded setup preview · no motion" : check?.error
-                ? (/joint limits/i.test(check.error) ? "Pose outside joint limits" : "Pose check failed")
-                : check?.collision
-                ? "Pose in collision"
-                : check
-                  ? "Pose checked"
-                  : "Editing pose"}
-              <small>{check?.error || check?.collision || (displayTool === "wingman" ? "Adapter v2 · nominal CAD" : "Official RS geometry")}</small>
+              {recordingPreview ? "Setup preview" : active ? (hardware.jog ? "Live · unchecked" : "Physical control")
+                : preview && plan ? "Preview · self-check" : check?.error ? "Pose check failed"
+                : check?.collision ? "Self-contact" : check ? "Self-check clear" : "Editing"}
+              <small>{!active && !preview && (check?.error || check?.collision)}</small>
             </div>
             <div className="view-tools">
               {["iso", "front", "top"].map((v) => (
@@ -1153,41 +1057,34 @@ function App() {
               </button>
             </div>
             <div className="view-legend">
-              <span>
-                <i /> Planned TCP path
-              </span>
-              <span>Grid 50 mm</span>
+              {tcp && <b title="Tool position in base coordinates">{tcp.map((v,i) => "XYZ"[i]+" "+(1000*v).toFixed(1)).join("   ")} mm</b>}
+              {plan && <span>Path</span>}
               <Help label="Controls">Drag a joint to pose. Drag empty space to orbit. Shift-drag anywhere to pan. Scroll to zoom.</Help>
             </div>
           </div>
-          <section className="timeline panel">
+          {active && <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching }} floating />}
+          {plan && !hardware.live && <section className="timeline panel">
             <div className="timeline-header">
-              <div>
-                <span className="eyebrow">MOTION PREVIEW</span>
-                <h2>
-                  {plan ? "Trajectory ready" : "Motion preview"}
-                </h2>
-              </div>
+              <h2>Trajectory ready</h2>
               <div className="metrics">
                 <span>
-                  {plan ? plan.duration.toFixed(1) : "—"}
+                  {plan.duration.toFixed(1)}
                   <small>SECONDS</small>
                 </span>
                 <span>
-                  {plan ? plan.segments.length : executedStepCount(doc.steps)}
+                  {plan.segments.length}
                   <small>STEPS</small>
                 </span>
                 <span>
-                  {plan ? plan.frames.length.toLocaleString() : "—"}
+                  {plan.frames.length.toLocaleString()}
                   <small>SAMPLES</small>
                 </span>
               </div>
             </div>
             <div className="timeline-track">
-              {plan ? (
-                plan.segments.map((s, i) => (
+              {plan.segments.map((s, i) => (
                   <button
-                    key={i}
+                    key={i} disabled={active}
                     className={
                       "timeline-segment " + (currentStep === i ? "current" : "")
                     }
@@ -1202,22 +1099,17 @@ function App() {
                     <small>{String(i + 1).padStart(2, "0")}</small>
                     <span>{s.name}</span>
                   </button>
-                ))
-              ) : (
-                <div className="empty-track">
-                  No trajectory
-                </div>
-              )}
+                ))}
             </div>
             <input
               className="scrubber"
               aria-label="Trajectory time"
               type="range"
               min="0"
-              max={plan?.duration || 1}
+              max={plan.duration}
               step=".01"
               value={time}
-              disabled={!plan || active}
+              disabled={active}
               onChange={(e) => {
                 setTime(Number(e.target.value));
                 setPreview(true);
@@ -1228,7 +1120,7 @@ function App() {
               <div>
                 <button
                   aria-label="Rewind preview"
-                  disabled={!plan || active}
+                  disabled={active}
                   onClick={() => {
                     setTime(0);
                     setPlaying(false);
@@ -1239,7 +1131,7 @@ function App() {
                 </button>
                 <button
                   className="play"
-                  disabled={!plan || active}
+                  disabled={active}
                   onClick={() => {
                     if (time >= plan.duration) setTime(0);
                     setPreview(true);
@@ -1249,7 +1141,7 @@ function App() {
                   {playing ? "Ⅱ Pause" : "▶ Play preview"}
                 </button>
                 <span className="timecode">
-                  {time.toFixed(1)} / {(plan?.duration || 0).toFixed(1)} s
+                  {time.toFixed(1)} / {(plan.duration).toFixed(1)} s
                 </span>
               </div>
               <label>
@@ -1267,11 +1159,11 @@ function App() {
                 </select>
               </label>
             </div>
-          </section>
+          </section>}
         </section>
         <aside className="right panel">
           <nav className="tabs">
-            {["sequence", "live", "scene", "settings"].map((t) => (
+            {["program", "scene", "settings"].map((t) => (
               <button
                 className={tab === t ? "active" : ""}
                 key={t}
@@ -1281,16 +1173,13 @@ function App() {
               </button>
             ))}
           </nav>
-          <div className="scroll right-body">
-            {tab === "sequence" && <SequencePanel {...{ doc, q, edit, locked, online, ready, busy, plan, currentStep, preview, demo, buildPlan, hardware, setHardware, active, recording, startMatches, startSource, executePlan, message, resumeTeaching }} />}
-            {tab === "live" && <LivePanel {...{ doc, hardware, online, setHardware, message, resumeTeaching }}
-              tape={liveTape} track={liveTrack} owned={liveOwned} pending={livePending} queues={liveQueue}
-              startProblem={liveStartProblem(hardware, doc.tool, { online, locked })} captureProblem={liveCaptureIssue}
-              commandProblem={liveCommandIssue} tapeLocked={liveTapeLocked} actions={liveActions}
-              sources={liveSources} controller={liveController} />}
+          <div className={tab === "program" ? "program-body" : "scroll right-body"}>
+            {tab === "program" && <SequencePanel {...{ doc, q, edit, locked, programLocked, live, online, ready, busy, plan, currentStep,
+              preview, demo, buildPlan, hardware, active, startMatches, executePlan, message }} />}
             {tab === "scene" && <ScenePanel {...{ doc, edit, locked, hardware, transferTool, message }} />}
             {tab === "settings" && <>
               <div className="settings-actions">
+                <button title="Recorded runs and motor torques" onClick={() => window.open("/explain.html", "_blank", "noopener")}>Explain</button>
                 <button onClick={() => setShowHotkeys(true)}>Hotkeys</button>
                 <button disabled={locked} onClick={() => file.current.click()}>Import project</button>
                 <button onClick={() => download("rebot-project.json", doc)}>Export project</button>
@@ -1315,12 +1204,10 @@ function App() {
           {[["⌘Z / Ctrl+Z", "Undo edit"], ["⇧⌘Z / Ctrl+Shift+Z", "Redo edit"],
             ["C", "Lock / unlock camera"], ["L", "Lock / unlock selected joint"],
             ["Shift + drag", "Pan model view"], ["E", "Show / hide pose editor"], ["1 / 2 / 3", "Isometric / front / top view"],
-            ["?", "Show shortcuts"], ["Esc", "Deselect · pause preview · stop robot (Live tab session: halt)"],
+            ["?", "Show shortcuts"], ["Esc", "Pause preview or hold arm"],
             ...LIVE_KEYS.map(k => [k.keys, k.description])].map(([keys, description]) =>
             <div key={keys}><dt>{description}</dt><dd><kbd>{keys}</kbd></dd></div>)}
         </dl>
-        <p>Text fields keep their normal editing shortcuts. Undo changes the project, never the physical robot.
-          Live keys work on the Live tab; motion keys need a live session started in this tab.</p>
       </dialog>
       <footer>
         <div className={error || otherTab ? "notice error" : "notice"} role="status">
@@ -1334,7 +1221,6 @@ function App() {
               (storageError ? "SAVE FAILED" : otherTab ? "OTHER TAB OPEN" : "AUTOSAVED")}
         </span>
       </footer>
-      {active && <RobotStopControls {...{ hardware, setHardware, message, resumeTeaching }} floating />}
     </div>
   );
 }

@@ -9,7 +9,7 @@ export default function ControllerDrawing({ mapping, sample }) {
   const button = (key, x, y, text, radius = 20, square = false) => <g className={`pad-button ${held.has(key) ? 'pressed' : ''}`} key={key}>
     {square ? <rect className="pad-key" x={x-radius} y={y-radius} width={2*radius} height={2*radius} rx="4" />
       : <circle className="pad-key" cx={x} cy={y} r={radius} />}
-    <text className="pad-symbol" x={x} y={y+1}>{text}</text><title>{key}: {ACTIONS[mapping.buttons[key]]}</title>
+    <text className="pad-symbol" x={x} y={y+1}>{text}</text><title>{key + ": " + ACTIONS[mapping.buttons[key]]}</title>
   </g>;
   const stick = (side, x, y) => <g className={`pad-stick ${held.has(side === 'l' ? 'LS' : 'RS') ? 'pressed' : ''}`}>
     <circle cx={x} cy={y} r="49" fill={fill('well')} />

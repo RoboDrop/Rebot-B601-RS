@@ -9,12 +9,33 @@
 
 # Project purpose
 
-Keep one small Motion Studio for the B601-RS: pose editing, collision-checked
+Keep one small Motion Studio for the B601-RS: pose editing, self-collision-checked
 sequences, live (on-arm) sequence building, supervised robot control, and
 offline motion/physics analysis.
 Bottle missions, camera/vision automation, grasp policies, and damping/tuning
 experiment harnesses were removed intentionally. Do not reintroduce them or
 background services without a new explicit request.
+
+# Motion Studio design rules
+
+- Keep one Program for poses, relative moves, tool changes and Live. Read
+  [the extension guide](docs/program.md) before changing its state or protocol.
+- Never introduce checkboxes, joint sliders or inline explanations. Keep labels,
+  values, results, faults and alerts concise. Put guidance and unavailable-action
+  reasons in hover or focus help. Use the existing Numeric component for number
+  boxes. No wheel stepping or validation during typing. Commit on blur or Enter
+  and report invalid entries after editing.
+- Never introduce artificial safety limits or new force, torque or motor caps.
+  Derive motor limits from the actual motor specifications in force_guard.RATED_NM
+  and cite their source. Keep the manufacturer's changer constraints local to
+  automatic changes. A Live contact setting is an operator input. Do not add
+  hard-coded ranges to it or copy hardware policy into a panel.
+- Keep checks for real drive constraints, measured travel, self-contact and
+  loss of control. No workcell collision checks. Fixed scene geometry is visual.
+  Keep the existing explicit execution, ownership, Stop and Release semantics.
+- Retired features include Slide down, Press to seat, Stiffness, the soft wrist
+  option, Touch up and the independent Live tape editor. Only migration may
+  consume their obsolete project fields. Preserve original user recordings.
 
 # Location, scope and live-arm hazards
 
@@ -52,8 +73,7 @@ background services without a new explicit request.
   tracking, holds and traces keep the raw measurement, except the live-session
   unload hold (force trip, guide end), which commands that projected pose because
   a reading past the stop cannot be commanded; the trip keeps the raw reading.
-- Live sessions (Live tab, operator decisions 2026-12-03; see
-  `docs/operator-guide.md` "Live sequencing"): no collision checking (no scene, self-collision or RRT planner);
+- Live sessions (Program, see `docs/operator-guide.md`): no collision checking (no scene, self-collision or RRT planner);
   Wingman with gravity support required, because the force guard
   (`force_guard.py`, model baseline on a step's first pass, then its recorded
   pass, with the model guard always kept as a ceiling) is the only contact
@@ -62,20 +82,16 @@ background services without a new explicit request.
   operator command. That back-off is the only automatic motion after a guard
   event. It never resumes the original motion. Overruns, drive faults, lost
   feedback or heartbeat and watchdog problems keep their fixed powered hold. Do
-  not widen guard thresholds, grace or the back-off without new measured traces
+  not widen measured residual floors, grace or the back-off without new measured traces
   and operator direction. Keep guard work in the CAN thread to small numpy;
   finalize recordings off it.
 - Command rate: 50/100/200/400 Hz per server session. The live force guard runs on
   its measured 50 Hz cadence (`GUARD_PERIOD_S`) at any rate; Live sessions are
   refused above `LIVE_MAX_CONTROL_HZ` (200). Keep guard filter/debounce changes
   tied to new measured live traces.
-- Soft free-space wrist (`soft_wrist`, profile `free_space_wrist`) is opt-in and
-  measured worse for tracking; never let it apply outside Go-to-pose runs.
-  Stiff steps (per-step `stiff`, profile `stiff_gains`, operator request
-  2026-12-06) apply only to steps the operator marks, never to holds, waits,
-  teaching or Guide; `stiff_gains` stays between the commissioned gains and
-  twice them, inside each drive's MIT range. `ControlTiming` owns the session's
-  GIL switch interval; restore it on every exit path.
+- Use commissioned drive gains. Legacy gain presets in measured profiles
+  are inert. `ControlTiming` owns the session's GIL switch interval. Restore
+  it on every exit path.
 - Sequence blending (`blend`, off by default) never retimes: it only adds end
   velocities to Go-to-pose edges inside the bounds proven in `motion.py`, and
   each blended curve is re-checked. Keep stops at waits, transfers, gripper,
@@ -93,7 +109,7 @@ background services without a new explicit request.
 
 - `web/src/main.jsx` owns shared state (including the live session lease,
   keepalive and keys, because tab switches unmount panels); `web/src/panels/` owns
-  focused controls; `web/src/live.js` holds pure live-tape logic and
+  focused controls; `web/src/live.js` projects Program into Live queues and
   `web/src/liveController.js` the live controller polling that main.jsx owns.
   `Scene.jsx` renders on changes, not continuously while idle. Preserve numeric
   controls, direct pose editing, XYZ IK, history, playback, and project import/export.
@@ -104,16 +120,13 @@ background services without a new explicit request.
   Geometry during control belongs in the existing isolated workers.
 - `server.py` serves `/robot/` meshes in place from `public/robot/`; builds do
   not copy them (`copyPublicDir: false`).
-- Poses vs moves (operator request 2026-12-04): a pose is a place (joint
-  angles); a move is relative X/Y/Z from wherever the arm is and is never
-  resolved into or tied to a pose. Keep this wording and behavior coherent in
-  the Sequence editor, pose library and Live tab. Stored kinds are unchanged:
-  Sequence `move` is the "Go to pose" step, `delta_xyz` the "Move" step; live
-  tape steps are `kind: "pose"` (goto) or `kind: "move"` (server item `move`).
-- Sequence steps are `move`, `delta_xyz`, `force_xyz` (operator request
-  2026-12-03: a Delta XYZ stroke with a planned force along it, ≤ 100 N for the
-  Wingman levers), `wait`, `gripper` and repeat blocks.
-  The legacy `linear_xy` step was removed; do not reintroduce it.
+- A pose is a location. A move is relative XYZ from the actual starting
+  pose of each stroke. Default new moves to tool axes and legacy moves to base
+  axes. Calculating a move from two poses copies only the displacement.
+- Steps are `move` (Go to pose), `delta_xyz`, `force_xyz` (force or peak
+  assist torque), `tool_change`, `wait`, `gripper` and non-nested `loop`.
+  Live projects poses to `goto` and XYZ to `move`. A transfer, gripper action
+  or planned push must never silently become an ordinary Live move.
 - `physics.py` and `scripts/calculate_physics.py` are offline. Optional physics
   dependencies stay in `.runtime/physics-venv`, outside the live `.venv`.
 - `public/robot/joint_profile.json` is the shared measured profile. Preserve
@@ -126,8 +139,8 @@ background services without a new explicit request.
 - `cad_joint_origins` in the shared profile adjusts only fixed model transforms.
   Keep Python `model_xml` and browser `applyJointProfile` consistent; do not also
   apply these corrections to encoder mappings or saved pose coordinates.
-- Wingman's `home_reference.q` is the measured folded Home. The editor, pose
-  cards, and sequence summaries display J1–J6 relative to it; stored/API angles
+- Wingman's `home_reference.q` is the measured folded Home. Where shown, J1–J6
+  angles are relative to it. Stored/API angles
   retain their existing coordinates. Raw encoder telemetry is a separate
   coordinate system. Loading Home must never send a motor-zero or motion command.
 - Preserve `docs/hardware/model-home-reference-2026-11-28.json` and its previous
@@ -143,12 +156,11 @@ background services without a new explicit request.
   Wingman has six motors: never query or command J7. Model arrays retain the
   legacy seventh slot as zero during Wingman planning; retain J7 calibration
   for returning to the gripper. Changing between gripper and Wingman motor
-  assemblies requires disconnection. Removable tools are selected on poses,
-  without a separate Settings confirmation. Sequence planning takes its starting
-  tool/load from the first movement step, including inside repeats or after pauses;
-  editor/live feedback supplies the starting coordinates. An editor-tool mismatch
-  must not create an initial transfer or require a dock visit. Subsequent tool
-  changes in powered runs occur only at server-planned dock transfers.
+  assemblies requires disconnection. Program inherits the starting tool from the first movement,
+  including inside repeats or after pauses, unless Starting tool is set.
+  Editor or live feedback supplies the starting coordinates. The editor tool
+  must never create a transfer. Only explicit Tool change rows switch loads at
+  the taught dock. Keep legacy API and project import semantics documented.
 - The holder uses a frozen coupling-frame snapshot of the taught Docked pose.
   Preserve `docs/hardware/wingman-dock-reference-2026-12-01.json` and the prior
   reference. Updating a holder reference must keep project scene, pose, sequence,
@@ -199,14 +211,12 @@ background services without a new explicit request.
   joint; avoid blocking disable acknowledgements while retaining support attempts
   on other joints. All-motor disable is for explicit Release, disconnect,
   shutdown, or interrupted startup before the full supported run is established.
-- Never widen limits, suppress collision pairs, clear faults, or change calibration
-  merely to make a test or a live pose pass. The operator explicitly allows mutual
-  contact among the fixed tool holder, robot-side changer/mounting adapter, and
-  removable tool-side connector. Keep that allowance limited to the separated
-  changer collision meshes in `model.py`; retain checks against the arm, wrist
-  rotor, harness, pipette, and workcell obstacles. Apply the same rules in planning
-  and isolated live geometry workers. Keep measured feedback distinct from the
-  bounded planning representation. J7 is nominal per-finger travel, not jaw gap.
+- Never widen limits, suppress self-collision pairs, clear faults or change
+  calibration merely to pass a test or pose. Keep mating allowances scoped to
+  separated changer meshes in `model.py`. Check the robot, base, wrist rotor
+  and any carried harness and pipette consistently in planning and isolated
+  geometry workers. Preserve raw feedback separately from bounded planning
+  coordinates. J7 is nominal per-finger travel.
 - Run `npm test` and `npm run build` for control/planner/UI changes. The suite uses
   fake motors and runs Python tests in parallel shards via `scripts/run_tests.py`
   (`REBOT_TEST_JOBS` limits jobs); see the live-arm CPU rule above first. For physics changes also run

@@ -5,7 +5,9 @@ from unittest.mock import patch
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-from rebot_planner.model import RobotModel
+from rebot_planner.jog import plan_live
+from rebot_planner.jog_stream import live_items
+from rebot_planner.model import RobotModel, coupling_transform
 from rebot_planner.motion import septic
 from rebot_planner.planning import plan_sequence, sample_plan
 
@@ -146,10 +148,40 @@ class CartesianTests(unittest.TestCase):
                       [1.01, 0, 0], [True, 0, 0], [".01", 0, 0], [0, 0, 0]):
             with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "Delta XYZ"):
                 plan_sequence({"start": START, "steps": [{"kind": "delta_xyz", "delta_xyz": delta}]}, self.model)
+        invalid = {"frame": "wrong", "delta_xyz": [.001, 0, 0]}
+        with self.assertRaisesRegex(ValueError, "frame"):
+            plan_sequence({"start": START, "steps": [{"kind": "delta_xyz", **invalid}]}, self.model)
+        with self.assertRaisesRegex(ValueError, "frame"):
+            live_items([{"kind": "move", "id": "a", "speed": 1., "delta_m": invalid["delta_xyz"],
+                         "frame": invalid["frame"]}], "wingman")
         with patch("rebot_planner.planning.route", side_effect=AssertionError("Must not detour")):
             with patch.object(self.model, "ik_pose", side_effect=ValueError("unreachable")):
                 with self.assertRaisesRegex(ValueError, "Cartesian waypoint.*unreachable"):
                     plan_sequence({"start": START, "steps": [{"kind": "delta_xyz", "delta_xyz": [.02, .01, 0]}]}, self.model)
+
+    def test_changer_axes_match_across_repeat_push_and_live_items(self):
+        model = RobotModel(tool="wingman")
+        start = [*START[:6], 0.]
+        turned = [*start[:5], .8, 0.]
+        delta = [.003, -.001, .002]
+        stroke = {"delta_xyz": delta, "frame": "tool"}
+        plan = plan_sequence({"start": start, "speed": 5, "steps": [
+            {"kind": "loop", "count": 2, "steps": [
+                {"kind": "delta_xyz", **stroke}, {"kind": "move", "q": turned}]},
+            {"kind": "force_xyz", **stroke, "force_n": 2.},
+        ]}, model)
+        for i, q, kind in [(0, start, "move"), (2, turned, "nudge")]:
+            origin = coupling_transform(q)
+            displacement = origin[:3, :3] @ delta
+            target = origin[:3, 3] + displacement
+            cart = plan["segments"][i]["cartesian"]
+            self.assertEqual(cart["frame"], "tool")
+            np.testing.assert_allclose(cart["target_pose"]["xyz"], target, atol=1e-10)
+            item, = live_items([{"kind": kind, "frame": "tool", "delta_m": delta,
+                                 "id": "a", "speed": 1.}], "wingman")
+            live = plan_live({"tool": "wingman", "live": item, "state": [q] + [[0.] * 7] * 3}, model)
+            np.testing.assert_allclose(model.tcp(live["end"]), target, atol=2e-5)
+        np.testing.assert_allclose(plan["force_moves"][0]["direction"], displacement / np.linalg.norm(delta))
 
     def test_delta_xyz_moves_the_offset_tool_tip_in_three_base_axes(self):
         delta = np.array([-.005, .003, .004])

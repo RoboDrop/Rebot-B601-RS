@@ -35,25 +35,6 @@ class CollisionQueryTests(unittest.TestCase):
         self.assertGreater(blocked, 0)
         self.assertGreater(clear, 0)
 
-    def test_obstacles_preserve_positive_clearance_margin_and_signed_reports(self):
-        origin = np.array(self.model.tcp(HOME))
-        # A 100 mm box just beyond the fingers: overlap, 0.9 mm clearance
-        # inside the required 2 mm margin, and clearance outside that margin.
-        for dx, expected in ((.05, "overlap"), (.051, "clearance"), (.054, None)):
-            with self.subTest(dx=dx):
-                model = RobotModel([{"center": (origin + [dx, 0, 0]).tolist(),
-                                     "size": [.1, .1, .1]}])
-                report = model.collision_report(HOME)
-                if expected is None:
-                    self.assertIsNone(report)
-                    self.assertIsNone(model.collision(HOME))
-                else:
-                    self.assertIn(expected, report["detail"])
-                    self.assertEqual(model.collision(HOME), report["detail"])
-                    if expected == "clearance":
-                        self.assertGreater(report["distance_m"], 0)
-                        self.assertLess(report["distance_m"], .002)
-
     def test_half_millimeter_self_contact_boundary_preserves_full_depth(self):
         # Original finger CAD has a small gap at zero. Bypass pose limits only
         # to put the opposing surfaces immediately either side of 0.5 mm overlap.
@@ -90,10 +71,6 @@ class CollisionQueryTests(unittest.TestCase):
         plan = plan_sequence({"tool": "wingman", "start": q,
                               "steps": [{"kind": "wait"}]}, model)
         np.testing.assert_array_equal(plan["start"], q)
-        # Tolerated self-contact must not hide a simultaneous obstacle contact.
-        obstacle_model = RobotModel([{"center": model.tcp(q), "size": [.1, .1, .1]}],
-                                    tool="wingman")
-        self.assertIn("obstacle_1", obstacle_model.collision(q))
 
     def test_measured_folded_home_rest_contact_is_not_a_self_collision(self):
         # Released at folded Home on 2026-12-03 the wrist settled twice at
@@ -111,12 +88,6 @@ class CollisionQueryTests(unittest.TestCase):
         self.assertLessEqual(model.collision_report(deeper)["distance_m"], -LINK2_LINK5_REST_CONTACT_M)
         self.assertGreater(LINK2_LINK5_REST_CONTACT_M, SELF_COLLISION_TOLERANCE_M)
         self.assertLess(LINK2_LINK5_REST_CONTACT_M, 0.001)
-
-    def test_disabled_obstacle_does_not_block_a_clear_pose(self):
-        model = RobotModel([{"center": self.model.tcp(HOME),
-                             "size": [.1, .1, .1], "enabled": False}])
-        self.assertIsNone(model.collision(HOME))
-        self.assertIsNone(model.collision_report(HOME))
 
     def test_contact_without_diagnostic_report_fails_closed(self):
         blocked = [*HOME[:6], -.002]

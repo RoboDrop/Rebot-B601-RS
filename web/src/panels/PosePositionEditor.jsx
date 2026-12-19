@@ -1,58 +1,70 @@
-import React, { useState } from 'react';
-import NumberInput from '../NumberInput.jsx';
-import Help from '../Help.jsx';
-import { HOME_REFERENCE, homePose, displayJointAngle, storedJointAngle, LOW, HIGH } from '../document.js';
-import { api, degrees, radians } from '../utils.js';
+import React, { useState } from "react";
+import { Numeric } from "../NumberInput.jsx";
+import { homePose, LOW, HIGH } from "../document.js";
+import { api } from "../utils.js";
 
-export default function PosePositionEditor({ doc, q, locked, online, updateJoint, replacePose, tcp, updateCartesian, task, message }) {
-  const [target, setTarget] = useState(['200', '0', '300']);
-  const referenceHome = doc.tool === HOME_REFERENCE?.tool;
-  const jointNames = ['Base', 'Shoulder', 'Elbow', 'Wrist pitch', 'Wrist roll', 'Tool rotation'];
+const toMeters = values => values.map(v => Number(v) / 1000);
+
+function XYZ({ label, values, onChange, locked }) {
+  return <div className="xyz">{["X", "Y", "Z"].map((axis, i) =>
+    <label key={axis}>{axis}
+      <Numeric aria-label={`${label} ${axis} millimeters`}
+        value={values[i]} disabled={locked}
+        set={n => onChange(values.map((v, j) => i === j ? n : v))} />
+    </label>)}</div>;
+}
+
+export default function PosePositionEditor({
+  doc, q, locked, online, updateFinger, replacePose, tcp, updateCartesian, task, message,
+}) {
+  const [frame, setFrame] = useState("tool");
+  const [delta, setDelta] = useState([0, 0, 0]);
+  const [target, setTarget] = useState(null);
+  const tip = target ?? (tcp?.map(v => Number((v * 1000).toFixed(2))) ?? [null, null, null]);
+
+  function solve(e) {
+    e.preventDefault();
+    task(async () => {
+      const result = await api("ik", { tool: doc.tool, tool_scene: doc.tool_scene, target: toMeters(tip), seed: q });
+      replacePose(result.q);
+      setTarget(null);
+      message("Position updated.");
+    });
+  }
+
   return <div className="pose-position-editor">
-    <div className="pose-control-heading">
-      <span>{referenceHome ? 'Joints · from Home' : 'Joint position'}</span>
-      <Help label="Joint controls">Edit the preview with sliders, numeric values, or − / + in 1° increments.
-        {referenceHome && ` Home is the measured display reference; the model still has a ${HOME_REFERENCE.unresolved_J4_J2_gap_mm.toFixed(2)} mm J4/J2 gap.`}</Help>
-    </div>
-    <div className="compact-axis-controls">
-      {q.slice(0, 6).map((v, i) => <div className="axis-control" key={i}>
-        <span className="axis-name" title={jointNames[i]}>J{i + 1}</span>
-        <input aria-label={`Joint ${i + 1} slider`} type="range" min={LOW[i]} max={HIGH[i]} step="0.001" value={v} disabled={locked}
-          onChange={e => updateJoint(i, Number(e.target.value))} />
-        <label className="axis-value"><NumberInput aria-label={`Joint ${i + 1} degrees`} step="1"
-          min={degrees(displayJointAngle(LOW[i], i, doc.tool))} max={degrees(displayJointAngle(HIGH[i], i, doc.tool))}
-          value={Number(degrees(displayJointAngle(v, i, doc.tool)).toFixed(1))} disabled={locked}
-          onChange={e => { if (e.target.value !== '') updateJoint(i, storedJointAngle(radians(Number(e.target.value)), i, doc.tool)); }} /><span>°</span></label>
-      </div>)}
-      {doc.tool === 'gripper' && <div className="axis-control">
-        <span className="axis-name" title="Nominal per-finger travel, not jaw gap">⇔</span>
-        <input aria-label="Gripper slider" type="range" min="0" max=".05" step=".0005" value={q[6]} disabled={locked}
-          onChange={e => updateJoint(6, Number(e.target.value))} />
-        <label className="axis-value"><NumberInput aria-label="Finger travel millimeters" min="0" max="50" step=".5"
-          value={Number((q[6] * 1000).toFixed(1))} disabled={locked} onChange={e => updateJoint(6, Number(e.target.value) / 1000)} /><span>mm</span></label>
-      </div>}
-    </div>
-    <details className="pose-cartesian"><summary>XYZ position & IK</summary>
-      <Help label="XYZ controls">Move along one world axis with orientation fixed, in 1 mm increments. Unreachable targets are rejected.</Help>
-      <div className="compact-axis-controls">{['X', 'Y', 'Z'].map((axis, i) => <div className="axis-control" key={axis}>
-        <span className="axis-name">{axis}</span>
-        <input aria-label={`Tool ${axis} slider`} type="range" min="-1000" max="1000" step="1" value={tcp ? tcp[i] * 1000 : 0}
-          disabled={locked || !tcp} onChange={e => updateCartesian(i, Number(e.target.value))} />
-        <label className="axis-value"><NumberInput aria-label={`Tool ${axis} millimeters`} step="1" disabled={locked || !tcp}
-          value={tcp ? Number((tcp[i] * 1000).toFixed(1)) : ''}
-          onChange={e => { if (e.target.value !== '') updateCartesian(i, Number(e.target.value)); }} /><span>mm</span></label>
-      </div>)}</div>
-      <details className="pose-ik"><summary>Position target (free orientation)</summary>
-        <div className="xyz">{['X', 'Y', 'Z'].map((axis, i) => <label key={axis}>{axis} · mm
-          <input aria-label={`Target ${axis} millimeters`} type="number" value={target[i]} disabled={locked}
-            onChange={e => setTarget(v => v.map((n, j) => j === i ? e.target.value : n))} /></label>)}</div>
-        <button disabled={locked || !online} onClick={() => task(async () => {
-          const res = await api('ik', { tool: doc.tool, tool_scene: doc.tool_scene, target: target.map(n => Number(n) / 1000), seed: q, obstacles: doc.obstacles });
-          replacePose(res.q); message('Position IK found. Orientation is unconstrained.');
-        })}>Solve position</button>
-      </details>
+    <form onSubmit={e => { e.preventDefault(); updateCartesian(toMeters(delta), frame); }}>
+      <div className="pose-control-heading">
+        <span>Offset · mm</span>
+        <select aria-label="Pose offset frame" value={frame} disabled={locked}
+          title="Translate along the current tool or robot base axes, keeping orientation fixed."
+          onChange={e => setFrame(e.target.value)}>
+          <option value="tool">Tool axes</option>
+          <option value="base">Base axes</option>
+        </select>
+      </div>
+      <XYZ label="Pose offset" values={delta} onChange={setDelta} locked={locked} />
+      <button disabled={locked} title="Shift the preview from its current position. No physical motion.">Apply offset</button>
+    </form>
+    {doc.tool === "gripper" && <div className="pose-control-heading">
+      <span title="Nominal travel of each finger">Finger · mm</span>
+      <Numeric aria-label="Finger travel millimeters" min={LOW[6] * 1000} max={HIGH[6] * 1000}
+        value={q[6] * 1000} disabled={locked} set={n => updateFinger(n / 1000)} />
+    </div>}
+    <details className="pose-ik">
+      <summary title="Set the tool tip in base coordinates. The solver may change the tool orientation.">
+        Tip position · mm · free IK
+      </summary>
+      <form onSubmit={solve}>
+        <XYZ label="Base target" values={tip} onChange={setTarget} locked={locked} />
+        <button disabled={locked || !online || tip.includes(null)} title={online ? "Solve the tip target in base coordinates (mm)" : "Planner offline"}>
+          Solve position
+        </button>
+      </form>
     </details>
-    <button className="text-button pose-reset" disabled={locked} title="Load the reference pose in the preview; does not move the robot"
-      onClick={() => replacePose(homePose(doc.tool))}>{referenceHome ? 'Reset to Home' : 'Reset ready'}</button>
+    <button className="text-button pose-reset" disabled={locked} title="Restore the reference in the preview only"
+      onClick={() => { setTarget(null); replacePose(homePose(doc.tool)); }}>
+      {doc.tool === "wingman" ? "Reset to Home" : "Reset ready"}
+    </button>
   </div>;
 }

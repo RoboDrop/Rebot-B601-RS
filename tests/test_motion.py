@@ -20,11 +20,19 @@ class ClearModel:
 class MotionTests(unittest.TestCase):
     def test_start_alignment_stays_on_line_with_rest_endpoints_and_bounded_derivatives(self):
         start = np.array(HOME)
+        plan = plan_start_alignment(start, {"start": start})
+        self.assertEqual(plan["duration"], 0.)
+        np.testing.assert_array_equal(sample_plan_derivatives(plan, 0.)[0], start)
+        nearby = start.copy()
+        nearby[0] += .00038
+        brief = plan_start_alignment(start, {"start": nearby})
+        self.assertGreater(brief["duration"], 0.)
+        self.assertLess(brief["duration"], 1.)
         target = start + np.array([.034, .02, .02, -.03, .01, .01, .0009])
         for speed, ramp in ((.05, .1), (60, 1)):
             plan = plan_start_alignment(start, {"start": target, "speed": speed, "ramp": ramp})
             limits = motion_limits(min(speed, .6), min(ramp, .25))
-            self.assertGreaterEqual(plan["duration"], 1)
+            self.assertAlmostEqual(plan["duration"], edge_timing(target - start, limits, 0.)[0])
             for t, q in ((0, start), (plan["duration"], target)):
                 state = sample_plan_derivatives(plan, t)
                 np.testing.assert_allclose(state[0], q, atol=1e-14)

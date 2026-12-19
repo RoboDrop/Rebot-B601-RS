@@ -15,7 +15,7 @@ from .planning import SEQUENCE_TIMEOUT_S, UNCHECKED
 
 
 def _serve(pipe):
-    from .model import RobotModel, configure_limits, tool_pose
+    from .model import RobotModel, configure_limits, tool_pose, tool_preview
     from .planning import plan_sequence
     from .jog import plan_jog, JogTransitionUnavailable, JogDirectionBlocked, LiveMoveRejected
 
@@ -30,38 +30,32 @@ def _serve(pipe):
             try:
                 payload = job["payload"]
                 configure_limits(job["joint_limits"])
+                query = payload.get('_query')
+                if query == 'tool-model':
+                    pipe.send({'id': job['id'], 'plan': tool_preview(payload['tool_scene'])})
+                    continue
+                # Pose and IK queries still require self checks on a jog model.
+                kinematics_only = not query and bool(payload.get("jog_stream"))
 
-                def geometry(obstacles, tool, scene, limits=job["joint_limits"]):
+                def geometry(tool, scene, limits=job["joint_limits"]):
                     # Tool transfers revisit the same scenes; reuse warm geometry.
-                    key = json.dumps([obstacles, limits, tool, scene], sort_keys=True, allow_nan=False)
+                    key = json.dumps([limits, tool, scene, kinematics_only], sort_keys=True, allow_nan=False)
                     if key not in models:
-                        models[key] = RobotModel(obstacles, tool=tool, tool_scene=scene)
+                        models[key] = RobotModel(tool=tool, tool_scene=scene, kinematics_only=kinematics_only)
                         if len(models) > 3:
                             models.popitem(last=False)
                     models.move_to_end(key)
                     return models[key]
 
-                model = geometry(payload.get("obstacles", []), payload.get("tool", "gripper"), payload.get('tool_scene'))
-                query = payload.get('_query')
+                model = geometry(payload.get("tool", "gripper"), payload.get('tool_scene'))
                 if query:
-                    # Rendering preserves saved dock evidence even outside the
-                    # active travel limits; motion/IK still enforce those limits.
-                    if query != 'tool-model':
-                        q = tool_pose(payload.get('q', payload.get('seed')), model.tool)
+                    q = tool_pose(payload.get('q', payload.get('seed')), model.tool)
                     if query == 'pose':
                         answer = {'tcp': model.tcp(q), 'pose': model.tcp_pose(q, payload.get('tool_offset')), 'collision': model.collision(q)}
                     elif query == 'ik':
                         answer = {'q': model.ik(payload.get('target'), q)}
                     elif query == 'ik-pose':
                         answer = {'q': model.ik_pose(payload.get('target'), q, payload.get('tool_offset'))}
-                    elif query == 'tool-model':
-                        import xml.etree.ElementTree as ET
-                        from .model import robot_root, coupling_transform
-                        from .tool_loads import identity
-                        scene = model.tool_scene
-                        answer = {'tool_scene': scene, 'identity': identity(scene),
-                                  'dock_transform': coupling_transform(scene['dock']['q']).tolist(),
-                                  'urdf': ET.tostring(robot_root(model.tool, scene), encoding='unicode')}
                     else:
                         raise ValueError('Unknown geometry query')
                     pipe.send({'id': job['id'], 'plan': answer})
@@ -179,7 +173,7 @@ class PlanningWorker:
 class CollisionPool:
     """Check trajectory samples in parallel with the unchanged RobotModel.collision.
 
-    Helpers rebuild the caller's geometry from the same obstacles, tool, tool
+    Helpers rebuild the caller's geometry from the same tool, tool
     scene and limits, and must report the same geometry identity before they
     receive samples. Every sample is still checked; the caller reports the
     first collision in trajectory order. Unchecked samples (deadline) are
@@ -239,15 +233,15 @@ class CollisionPool:
             except OSError:
                 pass
 
-    def check(self, model, obstacles, samples, deadline=None):
+    def check(self, model, samples, deadline=None):
         with self.lock:
-            return self._check(model, obstacles, samples, deadline)
+            return self._check(model, samples, deadline)
 
-    def _check(self, model, obstacles, samples, deadline):
+    def _check(self, model, samples, deadline):
         from .model import active_limits
         from .tool_loads import identity
         expected = (model.tool, identity(model.tool_scene))
-        key = json.dumps({'obstacles': obstacles, 'tool': model.tool, 'tool_scene': model.tool_scene,
+        key = json.dumps({'tool': model.tool, 'tool_scene': model.tool_scene,
                           'joint_limits': active_limits()}, sort_keys=True, allow_nan=False)
         self.batch += 1
         batch = self.batch
@@ -389,7 +383,7 @@ def _collision_helper():
                 if key not in models:
                     spec = json.loads(key)
                     configure_limits(spec['joint_limits'])
-                    models[key] = RobotModel(spec['obstacles'], tool=spec['tool'], tool_scene=spec['tool_scene'])
+                    models[key] = RobotModel(tool=spec['tool'], tool_scene=spec['tool_scene'])
                     if len(models) > 2:  # ~0.3 GB each; a tool change needs two.
                         models.popitem(last=False)
                 models.move_to_end(key)

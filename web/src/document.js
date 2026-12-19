@@ -1,7 +1,7 @@
 import jointProfile from "../../public/robot/joint_profile.json" with { type: "json" };
 import { validateToolScene, initialToolScene, toolSceneAt, validateToolContext } from './toolScene.js';
-import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT, FORCE_MOVE_MAX_FORCE_N, FORCE_MOVE_MAX_STROKE_M } from './sequence.js';
-import { defaultLiveTape, validateLiveTape } from './live.js';
+import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT, inheritTools, migrateTransfers } from './sequence.js';
+import { defaultLiveTape, validateLiveTape, legacySteps, validBaseline } from './live.js';
 export const TOOLS = { gripper: "Parallel gripper · 7 motors", wingman: "Wingman v2 + robot side · 6 motors" };
 export const poseForTool = (q, tool) => tool === "wingman" ? [...q.slice(0, 6), 0] : [...q];
 export const MAX_SPEED = 60;
@@ -61,7 +61,7 @@ export function withProjectDock(doc, pose) {
     return item.tool_context ? { ...item, tool_context: relocate(item.tool_context) } : item;
   }
   const homes = doc.home_tool_contexts;
-  return { ...doc, tool_scene: scene, poses: doc.poses.map(update), steps: doc.steps.map(update),
+  return { ...doc, start_tool: relocate(doc.start_tool), tool_scene: scene, poses: doc.poses.map(update), steps: doc.steps.map(update),
     ...(homes?.wingman && { home_tool_contexts: { ...homes, wingman: relocate(homes.wingman) } }) };
 }
 // Retain saved poses even when a new recording narrows travel. Active limits
@@ -129,7 +129,7 @@ export const defaultDocument = () => ({
   speed: 0.5,
   ramp: 1,
   blend: false,
-  soft_wrist: false,
+  program_version: 2,
   q: [...HOME],
   poses: [
     { id: uid(), name: "Ready", q: [...HOME] },
@@ -151,14 +151,13 @@ export function validateDocument(d) {
     d.schema !== 1 ||
     d.model !== "B601-RS" ||
     !Object.hasOwn(TOOLS, d.tool ?? "gripper") ||
-    !name(d.name) ||
+    typeof d.name !== "string" ||
     !qOk(d.q) ||
     !Number.isFinite(d.speed) ||
     d.speed < 0.05 ||
     d.speed > MAX_SPEED ||
     (d.ramp !== undefined && (!Number.isFinite(d.ramp) || d.ramp < 0.1 || d.ramp > 1)) ||
-    (d.blend !== undefined && typeof d.blend !== "boolean") ||
-    (d.soft_wrist !== undefined && typeof d.soft_wrist !== "boolean")
+    (d.blend !== undefined && typeof d.blend !== "boolean")
   )
     throw Error("Invalid B601-RS project or version");
   if (d.homes !== undefined && (!d.homes || typeof d.homes !== "object" || Array.isArray(d.homes) ||
@@ -175,31 +174,36 @@ export function validateDocument(d) {
     !d.poses.every((p) => name(p.name) && qOk(p.q))
   )
     throw Error("Invalid pose library");
-  let stepCount = 0;
+  let stepCount = 0, changes = 0;
   function validStep(s, inLoop = false) {
-    if (!s || ++stepCount > MAX_SEQUENCE_STEPS || !name(s.name)) return false;
+    if (!s || !name(s.name)) return false;
+    // Legacy programs may gain explicit transfer rows during migration.
+    if ((s.kind === "tool_change" ? ++changes : ++stepCount) > MAX_SEQUENCE_STEPS) return false;
     if (s.kind === 'loop') return !inLoop && s.speed === undefined &&
       Number.isInteger(s.count) && s.count >= 2 && s.count <= MAX_LOOP_COUNT &&
       Array.isArray(s.steps) && s.steps.every(child => validStep(child, true));
+    if (s.kind === "tool_change") return validateToolContext(s.tool_context)?.tool === "wingman";
+    if (s.frame !== undefined && !["base", "tool"].includes(s.frame)) return false;
+    if (s.live != null && (typeof s.live !== "object" ||
+        (s.live.speed != null && !(Number.isFinite(s.live.speed) && s.live.speed >= .05 && s.live.speed <= 1)) ||
+        (s.live.force_n != null && !(Number.isFinite(s.live.force_n) && s.live.force_n > 0)) ||
+        (s.live.mode != null && !["joint", "line"].includes(s.live.mode)))) return false;
+    const push = s.torque_nm ?? s.force_n;
     return ["move", "wait", "gripper", "delta_xyz", "force_xyz"].includes(s.kind) &&
         (s.speed === undefined || (["move", "delta_xyz", "force_xyz"].includes(s.kind) &&
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
-        (s.stiff === undefined || (typeof s.stiff === "boolean" && ["move", "delta_xyz", "force_xyz"].includes(s.kind))) &&
-        (s.kind === "delta_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
-          s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) :
-          s.kind === "force_xyz" ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
-          s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= FORCE_MOVE_MAX_STROKE_M) &&
-          Number.isFinite(s.force_n) && s.force_n >= 1 && s.force_n <= FORCE_MOVE_MAX_FORCE_N &&
-          (s.press === undefined || typeof s.press === "boolean") &&
-          (s.press_force_n === undefined || (Number.isFinite(s.press_force_n) && s.press_force_n >= 1 &&
-            s.press_force_n <= FORCE_MOVE_MAX_FORCE_N)) :
+        (["delta_xyz", "force_xyz"].includes(s.kind) ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
+          s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) &&
+          (s.kind !== "force_xyz" || (Number.isFinite(push) && push > 0 &&
+            (s.force_n === undefined || s.torque_nm === undefined))) :
           s.kind === "move" ? qOk(s.q) :
-          s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds >= 0.05 && s.seconds <= 30 :
+          s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds > 0 && s.seconds <= 30 :
           Number.isFinite(s.opening) && s.opening >= 0 && s.opening <= 0.05);
   }
   if (!Array.isArray(d.steps) || !d.steps.every(s => validStep(s)))
     throw Error("Invalid sequence steps");
-  function restoreStep(s) {
+  function restoreStep({ press, press_force_n, stiff, slide_down, ...s }) {
+    if (s.live?.baseline && (stiff || !validBaseline(s.live.baseline))) s.live = { ...s.live, baseline: null };
     return s.kind === 'loop' ? { ...s, id: uid(), steps: s.steps.map(restoreStep) } :
       { ...s, tool_context: validateToolContext(s.tool_context), id: uid() };
   }
@@ -218,15 +222,15 @@ export function validateDocument(d) {
     )
   )
     throw Error("Invalid scene obstacles");
-  return {
-    ...d,
+  const { soft_wrist, ...source } = d;
+  const project = {
+    ...source, program_version: 2, start_tool: validateToolContext(d.start_tool),
     tool: d.tool ?? "gripper",
     tool_scene: validateToolScene(d.tool_scene === undefined && d.tool === 'wingman' ? initialToolScene(d.poses) : d.tool_scene, d.tool ?? 'gripper'),
     homes: { ...defaultHomes(), ...d.homes },
     home_tool_contexts: Object.fromEntries(Object.keys(TOOLS).map(tool => [tool, validateToolContext(homeTools?.[tool])])),
     ramp: d.ramp ?? 1,
     blend: d.blend ?? false,
-    soft_wrist: d.soft_wrist ?? false,
     poses: d.poses.map((p) => ({ ...p, tool_context: validateToolContext(p.tool_context), id: uid() })),
     steps: d.steps.map(restoreStep),
     // Live tape: <= 60 steps, bounded settings, fresh ids, malformed baselines dropped.
@@ -237,13 +241,27 @@ export function validateDocument(d) {
       enabled: b.enabled !== false,
     })),
   };
+  if (d.program_version !== 2 && !project.steps.length && project.live.steps.length) {
+    const steps = legacySteps(project.live);
+    if (steps.length <= MAX_SEQUENCE_STEPS) {
+      project.steps = steps;
+      project.live.steps = [];
+    }
+  }
+  const restored = d.program_version === 2 ? project : migrateTransfers(project, uid);
+  return inheritTools(restored);
 }
 export function loadDocument() {
   try {
     const text = localStorage.getItem("rebot-project-v1");
-    return text ? validateDocument(JSON.parse(text)) : defaultDocument();
+    if (!text) return defaultDocument();
+    const saved = JSON.parse(text);
+    const project = validateDocument(saved);
+    if (saved.program_version !== 2) localStorage.setItem("rebot-before-program-v2", text);
+    return project;
   } catch {
-    return defaultDocument();
+    // Do not autosave an empty default over an unrecognized project.
+    return { ...defaultDocument(), recovery: true };
   }
 }
 export function sample(plan, t) {

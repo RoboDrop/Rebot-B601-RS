@@ -20,7 +20,6 @@ test('installed tool comparison agrees with Python while preserving pose and sce
   const saved = poseToolContext(doc,null,'adapter');
   const moved = structuredClone(saved);
   moved.tool_scene.dock.name = 'Moved holder'; moved.tool_scene.dock.q[0] += .1;
-  moved.tool_scene.effort_envelope = {limit_nm:[10,10,10,10,10,10],source:'Test planning constraint'};
   assert.equal(sameInstalledTool(bare,docked),true);
   assert.equal(sameInstalledTool(null,bare),false);
   assert.equal(sameInstalledTool(bare,{tool:'gripper',tool_scene:null}),false);
@@ -120,32 +119,38 @@ test('a new holder location updates every scene in one edit and leaves all targe
   const loaded = poseToolContext(doc,null,'adapter');
   loaded.tool_scene.loads.adapter.mass_kg = .201;
   loaded.tool_scene.tcp_m = [.012, .002, -.007];
-  loaded.tool_scene.effort_envelope = {limit_nm:[8,8,8,4,4,4],source:'Test fixture'};
   const q = [...dock.q]; q[0] += .023;
   const seat = {name:'New seat', q, tool_context:empty};
-  const pickup = {...seat,kind:'move',tool_context:loaded,stiff:true,speed:2};
-  const move = {kind:'delta_xyz',name:'Slide',delta_xyz:[0,.01,0],tool_context:loaded};
-  const force = {...move,kind:'force_xyz',force_n:30,delta_xyz:[0,-.01,0]};
-  const original = validateDocument({...doc, poses:[seat,{...seat,q:dock.q,tool_context:loaded}],
+  const atDock = {...seat,kind:'move',speed:2};
+  const pickup = {kind:'tool_change',name:'Pick up',tool_context:loaded};
+  const drop = {kind:'tool_change',name:'Return',tool_context:empty};
+  const move = {kind:'delta_xyz',name:'Depart',frame:'tool',delta_xyz:[0,.01,0]};
+  const force = {...move,kind:'force_xyz',name:'Push',force_n:30,delta_xyz:[0,-.01,0]};
+  const original = validateDocument({...doc, start_tool:empty, poses:[seat,{...seat,q:dock.q,tool_context:loaded}],
     steps:[{kind:'wait',name:'Wait',seconds:1},{kind:'loop',name:'Cycle',count:2,
-      steps:[{...seat,kind:'move'},pickup,move,force,{...seat,kind:'move'}]}],
+      steps:[atDock,pickup,move,force,atDock,drop]}],
     home_tool_contexts:{wingman:empty,gripper:{tool:'gripper',tool_scene:null}}});
   const before = structuredClone(original);
   const history = createHistory();
   history.record(original);
   const updated = withProjectDock(original, original.poses[0]);
   const expected = {name:'New seat',q:[...q]};
-  assert.deepEqual(updated, withProjectDock(original,original.steps[1].steps[1]));
+  assert.deepEqual(updated, withProjectDock(original,original.steps[1].steps[0]));
   assert.deepEqual(original,before);
   const withoutDock = doc => JSON.stringify(doc,(k,v)=>k==='dock'?undefined:v);
   assert.equal(withoutDock(updated),withoutDock(before));
   assert.deepEqual(history.undo(updated),before);
   assert.deepEqual(history.redo(before),updated);
   for (const d of [updated, validateDocument(JSON.parse(JSON.stringify(updated)))]) {
-    const snapshots = [d.tool_scene,projectHomeTool(d).tool_scene,sequenceStartContext(d).tool_scene,
-      ...[...d.poses,...d.steps[1].steps].map(p=>p.tool_context.tool_scene)];
-    for (const s of snapshots) assert.deepEqual(s.dock,expected);
-    assert.equal(new Set(snapshots.map(s=>s.dock.q)).size,snapshots.length);
+    const loop = d.steps[1].steps;
+    const sources = [d.tool_scene, d.home_tool_contexts.wingman.tool_scene, d.start_tool.tool_scene,
+      ...[...d.poses,loop[1],loop[5]].map(p=>p.tool_context.tool_scene)];
+    for (const scene of sources) assert.deepEqual(scene.dock, expected);
+    assert.equal(new Set(sources.map(s=>s.dock.q)).size,sources.length);
+    for (const row of loop.slice(2,5)) {
+      assert.deepEqual(row.tool_context, loop[1].tool_context);
+      assert.ok(sameInstalledTool(row.tool_context,loaded));
+    }
     assert.equal(sequenceStartContext(d).tool_scene.attachment,'docked');
   }
   updated.poses[0].q[0] += .01;

@@ -9,6 +9,7 @@ import json
 
 import numpy as np
 
+from .force_guard import RATED_NM
 from .model import ROOT, URDF, NAMES, robot_root
 
 
@@ -126,7 +127,10 @@ def validate_profile(data):
                 or (name == 'link6' and mass == 0) or com.shape != (3,)
                 or not np.isfinite(com).all() or np.linalg.norm(com) > .5 or not load.get('source')):
             raise ValueError(f'Missing/invalid mass, COM or source for {name}.')
-    for name, low, high in [('max_effort_nm', .01, 12), ('effort_slew_nm_s', .01, 20),
+    effort = np.asarray(data.get('max_effort_nm'), dtype=float)
+    if effort.shape != (6,) or not np.all((effort > 0) & (effort <= RATED_NM)):
+        raise ValueError('max_effort_nm requires six positive values within the installed motor ratings.')
+    for name, low, high in [('effort_slew_nm_s', .01, 20),
                             ('teaching_kd', .1, 5), ('teaching_kp', 0, 30)]:
         a = np.asarray(data.get(name), dtype=float)
         if a.shape != (6,) or not np.isfinite(a).all() or np.any(a < low) or np.any(a > high):

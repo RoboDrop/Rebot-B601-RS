@@ -25,11 +25,13 @@ Recorded-pass binning (``PassRecorder.finalize``) belongs off the CAN thread.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+from sys import float_info
 
 import numpy as np
 
-# Rated joint torque ceilings (N·m), the same values as
-# planning.FORCE_MOVE_JOINT_LIMIT_NM; kept here so this module never imports planning.
+# Rated load (not peak), J1–3 then J4–6. Shared with planned pushes.
+# https://www.robstride.com/products/robStride06
+# https://robstride.com/products/robStride00
 RATED_NM = np.array([11., 11., 11., 5., 5., 5.])
 # Per-joint floors on |d| (N·m). They catch contact on a link that the TCP force map
 # would mis-attribute. Model floors cover the free-air model residuals measured on
@@ -39,7 +41,7 @@ RECORDED_FLOORS_NM = np.array([0.6, 1.0, 1.0, 0.35, 0.3, 0.3])
 # Floors scale up proportionally when the item force exceeds these TCP forces (N).
 MODEL_FORCE_REFERENCE_N = 15.
 RECORDED_FORCE_REFERENCE_N = 8.
-FORCE_RANGE_N = (3., 100.)
+
 
 EWMA_ALPHA = 0.3
 TRIP_TICKS = 3
@@ -70,15 +72,20 @@ class GuardSettings:
     baseline: str  # "model" or "recorded"
 
 
+def contact_threshold(value):
+    """An operator-selected trip setting, independent of commanded push."""
+    if type(value) not in (int, float) or not 0 < value <= float_info.max:
+        raise ValueError('Live contact force must be positive and finite')
+    return float(value)
+
+
 def settings_for(force_n, recorded):
-    """Guard settings for an item force (N, 3..100) with a model or recorded baseline.
+    """Guard settings for an item force (N) with a model or recorded baseline.
 
     Floors are the model or recorded floors, scaled by force_n / 15 (model) or
     force_n / 8 (recorded) when force_n exceeds that reference, never scaled down.
     """
-    force = float(force_n)
-    if not np.isfinite(force) or not FORCE_RANGE_N[0] <= force <= FORCE_RANGE_N[1]:
-        raise ValueError(f'Force threshold must be between {FORCE_RANGE_N[0]:g} and {FORCE_RANGE_N[1]:g} N')
+    force = contact_threshold(force_n)
     floors, reference = ((RECORDED_FLOORS_NM, RECORDED_FORCE_REFERENCE_N) if recorded
                          else (MODEL_FLOORS_NM, MODEL_FORCE_REFERENCE_N))
     floors = floors * max(1., force / reference)
@@ -175,7 +182,9 @@ class ForceGuard:
             moving = self._sign != 0
             self._last_sign[moving] = self._sign[moving]
         grace = GRACE_FACTOR if now < self._grace_until else 1.
-        force_threshold = settings.force_n * grace
+        # Saturate only derived values that overflow binary64. Keep the
+        # operator's setting and debounce intact, including for JSON traces.
+        force_threshold = min(settings.force_n * grace, float_info.max)
         tau = None if tau is None else np.asarray(tau, dtype=float)[:6]
         missing = None
         if tau is None or not np.isfinite(tau).all():
@@ -240,7 +249,7 @@ class ForceGuard:
                 else:
                     force_m = None
             ratio = max(ratio, force_ratio_m, joint_ratio_m)
-        self._readout = {'force_n': force, 'threshold_n': force_threshold, 'ratio': ratio,
+        self._readout = {'force_n': force, 'threshold_n': force_threshold, 'ratio': min(ratio, float_info.max),
                          'baseline': settings.baseline,
                          'note': None if force is not None else 'no force map: joint floors only'}
         if ratio <= 1.:
@@ -258,7 +267,7 @@ class ForceGuard:
             reason = (f'J{worst_joint + 1} external torque {abs(self._ewma[worst_joint]):.2f} N·m exceeds '
                       f'{settings.floors_nm[worst_joint] * grace:.2f} N·m ({settings.baseline} baseline)')
         else:  # Only the model ceiling is exceeded: report that channel.
-            threshold_m = settings_m.force_n * grace
+            threshold_m = min(settings_m.force_n * grace, float_info.max)
             if force_ratio_m > 1.:
                 reason = f'TCP force {force_m:.1f} N exceeds {threshold_m:g} N (model ceiling)'
             else:

@@ -18,14 +18,8 @@
       "source": "Bare robot-side configuration only. Attaching a payload also requires matching collision geometry; nonzero payload profiles cannot enable this implementation."
     }
   },
-  "max_effort_nm": [
-    9,
-    9,
-    9,
-    3,
-    3,
-    3
-  ],
+  "max_effort_nm": [11, 11, 11, 5, 5, 5],
+  "max_effort_source": "Rated load, J1–J3 https://www.robstride.com/products/robStride06 and J4–J6 https://robstride.com/products/robStride00",
   "effort_slew_nm_s": [
     2,
     2,

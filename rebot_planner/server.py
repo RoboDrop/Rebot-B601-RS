@@ -10,12 +10,13 @@ from pathlib import Path
 from .hardware import Hardware, geometry_pose, LIVE_SUPPORT_REQUIRED
 from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
+from .force_guard import RATED_NM
 from .planning_worker import PlanningWorker, shared_collision_pool
 from .switch_controller import SwitchController
 from .jog import prepare_jog
 from .motion import MAX_SPEED, MAX_VELOCITY, JERK, motion_limits
-from .tool_loads import tool_scene, identity as tool_identity, tool_context, validate_context, same_installed_tool, require_carried_load
-from .model import coupling_transform
+from .tool_loads import tool_scene, tool_context, validate_context, same_installed_tool, require_carried_load
+from .model import coupling_transform, tool_preview
 import numpy as np
 
 
@@ -32,8 +33,16 @@ class Application:
         self.switch_controller = SwitchController()
 
     @lru_cache(maxsize=3)
-    def model(self, obstacles_json, scene_json='null'):
-        return RobotModel(json.loads(obstacles_json), tool=getattr(self.hardware, "tool", "gripper"), tool_scene=json.loads(scene_json))
+    def model(self, scene_json):
+        return RobotModel(tool=getattr(self.hardware, "tool", "gripper"), tool_scene=json.loads(scene_json))
+
+    def clear_geometry(self):
+        # Rendering uses the isolated worker even while the planner is locked.
+        # Let an in-flight model read finish before closing its reply pipe.
+        if hasattr(self.model, "cache_clear"):
+            self.model.cache_clear()
+        with self.held_planner.lock:
+            self.held_planner.close()
 
     def retain_plan(self, plan):
         if len(self.plans) >= 8:
@@ -57,8 +66,8 @@ class Application:
                 static = plan['load_analysis']['report']['sampled_peak_gravity_nm']
                 if np.any(np.abs(static) > profile['max_effort_nm']):
                     raise ValueError('Static gravity exceeds the existing support envelope; slowing cannot resolve this load and pose')
-                if np.any(np.abs(peaks) > profile['max_effort_nm']):
-                    raise ValueError('Estimated trajectory effort exceeds the existing gravity support envelope. Reduce motion speed; static overload requires a lighter load or another pose.')
+                if np.any(np.abs(peaks) > RATED_NM):
+                    raise ValueError('Estimated trajectory effort exceeds rated motor torque. Reduce motion speed; static overload requires a lighter load or another pose.')
         self.hardware.bind_tool_plan(plan)
         plan['simulation_only'] = False
 
@@ -88,13 +97,10 @@ class Application:
                         raise ValueError('Load the saved docking pose before transferring; the model must not jump')
                     scene['attachment'] = data['attachment']
                     self.plans.clear()
-                    self.model.cache_clear()
-                    self.held_planner.close()
+                    self.clear_geometry()
                 finally:
                     self.planning_lock.release()
-            return {'tool_scene': scene, 'identity': tool_identity(scene),
-                    'dock_transform': coupling_transform(scene['dock']['q']).tolist(),
-                    'urdf': ET.tostring(robot_root('wingman', scene), encoding='unicode')}
+            return tool_preview(scene)
         if path == '/api/controller/connect':
             if data:
                 raise ValueError('Controller connect takes no options')
@@ -148,8 +154,7 @@ class Application:
             try:
                 state = self.hardware.set_tool(data["tool"])
                 self.plans.clear()
-                self.model.cache_clear()
-                self.held_planner.close()
+                self.clear_geometry()
                 return state
             finally:
                 self.planning_lock.release()
@@ -202,10 +207,7 @@ class Application:
             try:
                 self.plans.clear()
                 def check_pose(measured, bounded_q, obstacles):
-                    args = [json.dumps(obstacles, sort_keys=True, allow_nan=False)]
-                    if getattr(self.hardware, 'tool_scene', None) is not None:
-                        args.append(json.dumps(self.hardware.tool_scene, sort_keys=True, allow_nan=False))
-                    model = self.model(*args)
+                    model = self.model(json.dumps(getattr(self.hardware, 'tool_scene', None), sort_keys=True, allow_nan=False))
                     for q in (measured, bounded_q):
                         collision = model.collision(q)
                         if collision:
@@ -225,9 +227,7 @@ class Application:
                     # native geometry or disturb the live planning worker.
                     if self.hardware.config is not before_config:
                         configure_limits((self.hardware.config or {}).get("joint_limits"))
-                        if hasattr(self.model, "cache_clear"):
-                            self.model.cache_clear()
-                        self.held_planner.close()
+                        self.clear_geometry()
                 finally:
                     self.planning_lock.release()
         if path == "/api/disconnect":
@@ -325,10 +325,7 @@ class Application:
                 plan['start_source'] = source
                 self.bind_tool_plan(plan)
                 return self.retain_plan(plan)
-            model_args = [json.dumps(data.get("obstacles", []), sort_keys=True, allow_nan=False)]
-            if scene is not None:
-                model_args.append(json.dumps(scene, sort_keys=True, allow_nan=False))
-            model = self.model(*model_args)
+            model = self.model(json.dumps(scene, sort_keys=True, allow_nan=False))
             if path == "/api/pose":
                 q = tool_pose(data.get("q"), tool)
                 return {"tcp": model.tcp(q), "pose": model.tcp_pose(q, data.get("tool_offset")), "collision": model.collision(q)}
@@ -394,8 +391,7 @@ class Application:
             # Ordinary collision-checked planning, entirely in the isolated worker.
             payload = {'tool': data['tool'], 'start': start, 'tool_scene': context['tool_scene'],
                        'steps': [{'kind': 'move', 'name': 'Return to Home', 'q': data['target'], 'tool_context': context}],
-                       'speed': data['speed'], 'ramp': data['ramp'],
-                       'obstacles': self.hardware.active_obstacles}
+                       'speed': data['speed'], 'ramp': data['ramp']}
             plan = self.held_planner.plan(payload, geometry_pose(state['measured'], state.get('joint_limits')),
                                           timeout=45, check_state=check_state)
             check_state()

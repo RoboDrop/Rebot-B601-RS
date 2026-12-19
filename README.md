@@ -1,27 +1,34 @@
 # Rebot Motion Studio
 
-A local workspace for posing, planning, previewing and supervising the Seeed
-Rebot B601-RS arm with a TripleA Wingman tool changer (the original gripper is
-still supported). It does four things:
+A local workspace for the Seeed Rebot B601-RS with the TripleA Wingman tool
+changer or the original gripper. **Program** uses one sequence for planning
+and Live work. Record a measured pose into both the library and the sequence,
+calculate a relative XYZ move between poses, or enter a push in newtons or
+peak joint assist in N·m. Choose the starting tool once. An explicit **Tool
+change** updates the carried assembly for subsequent steps.
 
-- pose editing (joint angles and XYZ/IK);
-- collision-checked sequence planning, including tool pick-up and return at a
-  fixed holder, plus Live sessions that build sequences on the powered arm;
-- supervised physical execution with gravity support;
-- offline motion and physics analysis.
+| Task | Start here |
+| --- | --- |
+| Edit a pose or calculate a move | [Pose library and Program](docs/operator-guide.md#use-motion-studio) |
+| Plan a push or a dock transfer | [Push settings](docs/operator-guide.md#planned-push) and [Wingman tools](docs/operator-guide.md#removable-wingman-tools-and-taught-poses) |
+| Record, hand-guide, nudge or run individual steps | [Live controls](docs/operator-guide.md#live-sequencing) |
+| Check hardware status or known problems | [Project status](docs/STATUS.md) |
+| Change the code | [Project rules](AGENTS.md) and [extending Program](docs/program.md) |
 
-**Where things stand, what works and what doesn't:** [docs/STATUS.md](docs/STATUS.md).
-**How to operate it:** [docs/operator-guide.md](docs/operator-guide.md).
-**Rules for changing the code:** [AGENTS.md](AGENTS.md).
+**Clearance is the operator's responsibility.** Planned paths check modeled
+self-contact, including the carried tool. Boxes, the fixed holder and a tool
+left in the holder are visual references. Live sessions and manual controller
+jogging skip self-checks too. The Live contact trip setting controls when a
+move stops. Planned push assistance requires **Plan sequence**.
 
 When the Wingman holder moves, open **Scene → Tool holder**, choose the newly
 taught pose or Go to pose step, and click **Set holder**. This updates the
 [project's holder location](docs/operator-guide.md#removable-wingman-tools-and-taught-poses)
 and keeps all joint targets and tool selections. Replan before playback.
 
-The repository lives at `~/Code/Rebot-B601-RS`. It was moved off iCloud on
-2026-12-01; absolute `~/Documents/ChatGPT/...` paths that remain in calibration
-receipts and CAD metadata are historical records, not paths the code reads.
+The repository moved off iCloud to `~/Code/Rebot-B601-RS` on 2026-12-01.
+Absolute `~/Documents/ChatGPT/...` paths in receipts and CAD metadata are
+historical records.
 Bottle missions, camera/vision services, grasp policies and damping/tuning
 harnesses were removed on purpose and are not coming back without a new request.
 
@@ -50,22 +57,26 @@ npm ci
 The suite uses fake motors and sends no CAN traffic. Run a single module with
 `./scripts/python.sh -m unittest tests.test_planning -v`.
 
-A launcher opens an already-running server without replacing it. After a code
-or profile change, with every motor off and the session idle, run
-`./stop-rebot.command`, then `./start-rebot.command`, and reload the page.
-`/api/status` reports the loaded source, profile hashes and command rate.
+A launcher reuses a running server. Before updating, check fresh
+`/api/status` telemetry for an idle session and every installed motor off.
+Preserve the trace before shutdown. Disconnect and wait for `disconnected`,
+then use `./stop-rebot.command` and the appropriate start launcher. Reload the
+Studio tab and verify the loaded source hashes, profile and command rate in
+`/api/status`. Restore telemetry only if it was connected before the update.
 
 ## Operating rules while the arm is powered
 
-- **No heavy CPU work on the host while any motor is on**: the test suite,
-  builds, CAD/physics scripts, large trace analysis or trace export. The control
+- **Check fresh motor states before CPU-heavy work.** Wait for every motor to
+  be off before tests, builds, CAD/physics scripts, large trace analysis or trace export. The control
   loop is a Python thread (200 Hz by default). GIL contention or OS scheduling
   delays can push a cycle past the 150 ms overrun limit, which cancels motion into
   a powered hold, or past the 300 ms drive watchdog. Run analysis after Release.
 - Trace export (`GET /api/trace`) is refused while any motor may be powered.
 - Support the arm before Release, disconnect or a restart. Removing torque is not
   a safe stop for a gravity-loaded arm.
-- Startup, import, tests and builds never connect hardware or enable torque.
+- Starting the server, importing a project, running tests and building the UI
+  leave CAN disconnected. The telemetry launcher explicitly connects after startup.
+  No launcher enables torque.
 
 ## Architecture
 
@@ -75,7 +86,7 @@ browser (React + three.js, web/src)  ──HTTP──>  rebot_planner.server (on
                                                  │    └─ collision helper pool (≤4 processes)
                                                  ├─ hardware.py  ── single CAN owner, control thread
                                                  │    ├─ isolated gravity worker  (process)
-                                                 │    ├─ isolated collision worker (process)
+                                                 │    ├─ isolated self-collision worker (process)
                                                  │    └─ jog_stream / planning_worker (process)
                                                  └─ trace.py (preallocated, exported only when idle)
 offline only: physics.py + scripts/calculate_physics.py (.runtime/physics-venv)
@@ -84,15 +95,15 @@ offline only: physics.py + scripts/calculate_physics.py (.runtime/physics-venv)
 | Location | Responsibility |
 | --- | --- |
 | `web/src/main.jsx` | Shared document, history, playback, connection state, live-session lease and layout |
-| `web/src/panels/` | Pose library, sequence editor, Live tape (`LivePanel.jsx`), scene, tool, hardware and controller-jog panels |
-| `web/src/live.js`, `liveController.js` | Live tape logic; USB controller polling inside Live sessions |
-| `web/src/Scene.jsx`, `poseInteraction.js` | 3D view and direct pose editing; renders only on change |
+| `web/src/panels/` | Pose library, Program step editor, Live controls, scene, tool, hardware and controller jog |
+| `web/src/live.js`, `liveController.js` | Derive Live actions from Program rows, track completed moves and poll the USB controller |
+| `web/src/Scene.jsx`, `poseInteraction.js`, `coordinates.js` | 3D view, direct pose editing and frame transforms for pose differences |
 | `web/src/document.js`, `sequence.js`, `history.js`, `toolScene.js` | Project validation, preview sampling, undo/redo, tool state |
-| `rebot_planner/model.py` | Profile, kinematics, seed-local IK, CAD collision queries |
+| `rebot_planner/model.py` | Profile, kinematics, seed-local IK, CAD self-collision queries |
 | `planning.py`, `motion.py`, `cartesian_motion.py` | Routes (direct, RRT detours, straight Cartesian, force moves, blending), timing |
 | `hardware.py`, `command_limits.py` | CAN connection, motor mapping, gain validation, command bounds, supervised execution, friction and ripple feedforward |
 | `gravity.py`, `tool_loads.py` | Gravity profile (bias, physical corrections), tool loads, dock transfers |
-| `collision_monitor.py`, `planning_worker.py`, `jog_stream.py`, `jog.py` | Isolated geometry processes so native work never blocks motor commands; live goto/nudge/back-off planning |
+| `collision_monitor.py`, `planning_worker.py`, `jog_stream.py`, `jog.py` | Independent self-collision and gravity workers, Live moves, nudges and back-off |
 | `force_guard.py` | Live-session force guard and recorded-pass baselines (pure numpy, CAN-thread safe) |
 | `control_timing.py` | macOS QoS, Mach deadline waits, GIL switch interval, timing/GC evidence; no CAN I/O |
 | `trace.py`, `joint_recording.py` | Run diagnostics, passive encoder recording and recorded-limit setup |

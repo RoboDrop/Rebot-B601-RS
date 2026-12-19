@@ -1,25 +1,18 @@
-// Live tab: pure tape, queue, key and session-tracking helpers. No React and
-// no I/O, so every decision that leads to a motion request is unit-tested.
-// A tape step is either a POSE (a place: joint angles, reached by a joint or
-// straight-line goto) or a MOVE (a relative straight line by X/Y/Z in robot-base
-// axes with the tool orientation held, run from wherever the arm is when the
-// step starts). Moves are never resolved into poses.
-// Contract: live-design.md (live_protocol 1). Angles stay in stored/API model
-// coordinates; the panel converts to Home-relative display values.
-import { sequenceEntries } from "./sequence.js";
+// The live queue is a projection of the program. It is never a second editor.
+import { sameInstalledTool } from "./toolScene.js";
 
-export const LIVE_PROTOCOL = 1;
+export const LIVE_PROTOCOL = 2;
 export const LIVE_MAX_STEPS = 60;
 export const LIVE_NAME_MAX = 80;
 export const LIVE_SPEED = { min: .05, max: 1 };
-export const LIVE_FORCE_N = { min: 3, max: 100 };
+
 export const LIVE_DWELL_S = { min: 0, max: 30 };
 export const LIVE_BACKOFF_MM = { min: 1, max: 20 };
 export const LIVE_NUDGE_MM = { min: .1, max: 20 };
 export const NUDGE_STEPS_MM = [.1, 1, 5];
 export const LIVE_MOVE_M = 1; // per axis, as Sequence moves and the server (jog.MOVE_LIMIT_M)
 export const DEFAULT_FORCE_N = 15; // model baseline default (design)
-export const RECORDED_FORCE_N = 8; // suggested once a recorded pass exists
+
 export const BASELINE_BINS = 64;
 const BASELINE_MAX_NM = 50;
 const ID_MAX = 64;
@@ -32,22 +25,11 @@ const qOk = q => Array.isArray(q) && q.length === 7 &&
 export const deltaOk = d => Array.isArray(d) && d.length === 3 &&
   d.every(n => finite(n) && Math.abs(n) <= LIVE_MOVE_M) && d.some(n => n !== 0);
 export const isMove = step => step?.kind === "move";
-const clampForce = n => Math.min(LIVE_FORCE_N.max, Math.max(LIVE_FORCE_N.min, finite(n) ? n : DEFAULT_FORCE_N));
 const mm = v => { const n = Math.round(v * 10000) / 10; return Object.is(n, -0) ? "0" : String(n); };
 // "Δ 0 / 0 / −35 mm" in robot-base X / Y / Z.
 export const deltaText = delta => `Δ ${delta.map(v => mm(v).replace("-", "−")).join(" / ")} mm`;
 
 export const defaultLiveTape = () => ({ steps: [], backoff_mm: 5, nudge_mm: 1, speed: .3 });
-
-export function newLiveStep(q, { name = "Pose", speed = .3, id = newId() } = {}) {
-  return { id, kind: "pose", name: String(name).slice(0, LIVE_NAME_MAX), q: [...q], mode: "joint",
-    speed: within(speed, LIVE_SPEED) ? speed : .3, force_n: DEFAULT_FORCE_N, dwell_s: 0, baseline: null };
-}
-export function newLiveMove(delta, { name = "Move", speed = .3, force_n = DEFAULT_FORCE_N, id = newId() } = {}) {
-  if (!deltaOk(delta)) throw Error(`A move needs X/Y/Z distances of at most ${LIVE_MOVE_M * 1000} mm, not all zero.`);
-  return { id, kind: "move", name: String(name).slice(0, LIVE_NAME_MAX), delta_m: [...delta],
-    speed: within(speed, LIVE_SPEED) ? speed : .3, force_n: clampForce(force_n), dwell_s: 0, baseline: null };
-}
 
 const matrix = (rows, bins, test) => Array.isArray(rows) && rows.length === bins &&
   rows.every(row => Array.isArray(row) && row.length === 6 && row.every(test));
@@ -74,6 +56,7 @@ export function validateLiveTape(live, makeId = newId) {
   const fail = () => { throw Error("Invalid live tape"); };
   if (typeof live !== "object" || Array.isArray(live)) fail();
   const tape = { ...defaultLiveTape(), ...live };
+  if (!["tool", "base"].includes(tape.frame ?? "tool")) fail();
   if (!within(tape.backoff_mm, LIVE_BACKOFF_MM) || !within(tape.nudge_mm, LIVE_NUDGE_MM) ||
       !within(tape.speed, LIVE_SPEED) || !Array.isArray(tape.steps) || tape.steps.length > LIVE_MAX_STEPS) fail();
   const steps = tape.steps.map(s => {
@@ -81,20 +64,19 @@ export function validateLiveTape(live, makeId = newId) {
         s.name.length > LIVE_NAME_MAX) fail();
     const kind = s.kind ?? "pose"; // tapes saved before moves existed hold poses only
     const step = { speed: tape.speed, force_n: DEFAULT_FORCE_N, dwell_s: 0, ...s };
-    if (!within(step.speed, LIVE_SPEED) || !within(step.force_n, LIVE_FORCE_N) || !within(step.dwell_s, LIVE_DWELL_S)) fail();
-    if (step.stiff !== undefined && typeof step.stiff !== "boolean") fail();
-    const stiff = step.stiff ? { stiff: true } : {};
-    const baseline = validBaseline(step.baseline) ? compactBaseline(step.baseline) : null;
+    if (!within(step.speed, LIVE_SPEED) || (!finite(step.force_n) || step.force_n <= 0) || !within(step.dwell_s, LIVE_DWELL_S)) fail();
+    if (!["tool", "base"].includes(step.frame ?? "base")) fail();
+    const baseline = !step.stiff && validBaseline(step.baseline) ? compactBaseline(step.baseline) : null;
     if (kind === "move") {
       if (!deltaOk(s.delta_m)) fail();
       return { id: makeId(), kind, name: step.name, delta_m: [...s.delta_m], speed: step.speed, force_n: step.force_n,
-        dwell_s: step.dwell_s, baseline, ...stiff };
+        dwell_s: step.dwell_s, baseline, frame: step.frame ?? "base" };
     }
     if (kind !== "pose" || !qOk(s.q)) fail();
     const mode = step.mode ?? "joint";
     if (!["joint", "line"].includes(mode)) fail();
-    const { stiff: _stiff, ...pose } = step;
-    return { ...pose, kind, mode, id: makeId(), q: [...step.q], baseline, ...stiff };
+    return { kind, mode, name: step.name, id: makeId(), q: [...step.q], baseline,
+      speed: step.speed, force_n: step.force_n, dwell_s: step.dwell_s };
   });
   return { ...tape, steps };
 }
@@ -106,34 +88,6 @@ export function nextLiveStepName(tape) {
   while (names.has(`Step ${n}`)) n++;
   return `Step ${n}`;
 }
-export function insertLiveStep(tape, step, afterId = null) {
-  if (tape.steps.length >= LIVE_MAX_STEPS) throw Error(`The live tape is limited to ${LIVE_MAX_STEPS} steps.`);
-  const at = liveStepIndex(tape, afterId);
-  const index = at < 0 ? tape.steps.length : at + 1;
-  return { ...tape, steps: [...tape.steps.slice(0, index), step, ...tape.steps.slice(index)] };
-}
-// The target (pose angles or move distances), path mode and speed define the
-// recorded key, so changing them drops the baseline.
-export function updateLiveStep(tape, id, update) {
-  return { ...tape, steps: tape.steps.map(s => {
-    if (s.id !== id) return s;
-    const next = { ...s, ...(typeof update === "function" ? update(s) : update) };
-    const target = isMove(s) ? qDiffers(next.delta_m, s.delta_m, 0, 3) : qDiffers(next.q, s.q, 0);
-    return next.mode !== s.mode || next.speed !== s.speed || Boolean(next.stiff) !== Boolean(s.stiff) || target
-      ? { ...next, baseline: null } : next;
-  }) };
-}
-export const removeLiveStep = (tape, id) => ({ ...tape, steps: tape.steps.filter(s => s.id !== id) });
-export function moveLiveStep(tape, id, direction) {
-  const i = liveStepIndex(tape, id), j = i + direction;
-  if (i < 0 || j < 0 || j >= tape.steps.length) return tape;
-  const steps = [...tape.steps];
-  [steps[i], steps[j]] = [steps[j], steps[i]];
-  return { ...tape, steps };
-}
-// Only a pose has a place to touch up; a move keeps its distances.
-export const touchUpLiveStep = (tape, id, q) => updateLiveStep(tape, id, s => isMove(s) ? {} : { q: [...q], baseline: null });
-
 function qDiffers(a, b, tolerance, joints = 6) {
   if (!Array.isArray(a) || !Array.isArray(b)) return true;
   for (let i = 0; i < joints; i++) if (!(Math.abs(a[i] - b[i]) <= tolerance)) return true;
@@ -143,7 +97,7 @@ function qDiffers(a, b, tolerance, joints = 6) {
 // ignored: it is not part of the Wingman move and is held for the gripper. A
 // move has no fixed end: its key holds the start and end of the pass that was
 // recorded, and the server uses it only when the move runs from that start again
-// (otherwise the model baseline); editing the distances drops it (updateLiveStep).
+// (otherwise the model baseline); editing the distances drops it.
 export const baselineFitsStep = (b, step) => Boolean(b && step && b.key && b.key.speed === step.speed &&
   (isMove(step) ? b.key.mode === "line" : !qDiffers(b.key.q1, step.q, 1e-6) && b.key.mode === step.mode));
 // Canonical approach to a pose: from the preceding pose (server matches q0 to
@@ -163,7 +117,7 @@ export const baselineCurrent = (b, identity) => !identity || Boolean(b?.key &&
   sameField(b.key.tool_identity, identity.tool_identity) && sameField(b.key.hardware_sha, identity.hardware_sha));
 export function needsBaseline(tape, id, identity = null) {
   const i = liveStepIndex(tape, id);
-  if (i < 0) return false;
+  if (i < 0 || tape.steps[i].blocked) return false;
   const step = tape.steps[i];
   return !baselineFitsStep(step.baseline, step) || !baselineCurrent(step.baseline, identity) ||
     !canonicalStart(step.baseline, step, tape.steps[i - 1]);
@@ -175,7 +129,7 @@ export const baselineRequests = (tape, recordedIds = [], identity = null) =>
   [...new Set(recordedIds)].filter(id => needsBaseline(tape, id, identity));
 export function storeBaseline(tape, id, baseline, identity = null) {
   const i = liveStepIndex(tape, id);
-  if (i < 0 || !validBaseline(baseline)) return tape;
+  if (i < 0 || tape.steps[i].blocked || !validBaseline(baseline)) return tape;
   const step = tape.steps[i];
   if (!baselineFitsStep(baseline, step) || !baselineCurrent(baseline, identity)) return tape;
   const replace = !baselineFitsStep(step.baseline, step) || !baselineCurrent(step.baseline, identity) ||
@@ -183,116 +137,56 @@ export function storeBaseline(tape, id, baseline, identity = null) {
   return replace ? { ...tape, steps: tape.steps.map(s => s.id === id ? { ...s, baseline: compactBaseline(baseline) } : s) } : tape;
 }
 
-// Project sources for the Live tab. POSES are places: the pose library and the
-// Sequence's Go-to-pose steps (joint angles). MOVES are the Sequence's Move and
-// Force move steps: relative distances that run from wherever the arm is, so
-// they become live move steps, never poses. A force move's planned force (or its
-// press force, if larger) becomes the live step's force limit; live moves do
-// not push.
-const sourceQ = (q, tool) => tool === "wingman" ? [...q.slice(0, 6), 0] : [...q];
-export const STROKE_KINDS = ["delta_xyz", "force_xyz"];
-export function strokeForce(step) {
-  if (step?.kind !== "force_xyz") return DEFAULT_FORCE_N;
-  const planned = Math.max(finite(step.force_n) ? step.force_n : 0, finite(step.press_force_n) ? step.press_force_n : 0);
-  return clampForce(planned || DEFAULT_FORCE_N);
-}
-export function liveSources(doc) {
-  const library = (doc?.poses ?? []).filter(p => qOk(p?.q)).map(p => {
-    const name = String(p.name ?? "").trim() || "Pose";
-    return { key: `pose:${p.id}`, type: "pose", group: "library", name, label: name, q: [...p.q],
-      tool_context: p.tool_context ?? null };
+// Convert legacy live-only files without silently concatenating two programs.
+// When both exist the original take remains available for explicit import.
+export function legacySteps(tape, makeId = newId) {
+  return tape.steps.flatMap(({ name, q, mode, speed, force_n, baseline, delta_m, frame, dwell_s }) => {
+    const step = { name, id: makeId(), live: { mode, speed, force_n, baseline } };
+    const motion = q ? { ...step, kind: "move", q } : { ...step, kind: "delta_xyz", delta_xyz: delta_m, frame };
+    return dwell_s ? [motion, { id: makeId(), kind: "wait", name: "Pause", seconds: dwell_s }] : [motion];
   });
-  const sequence = sequenceEntries(doc?.steps ?? []).flatMap(({ step, number }) => {
-    const name = String(step?.name ?? "").trim() || `Sequence ${number}`;
-    const common = { key: `step:${step.id}`, step_id: step.id, name, label: `${number} · ${name}` };
-    const stiff = step.stiff === true ? { stiff: true } : {};
-    if ((step.kind ?? "move") === "move" && qOk(step.q))
-      return [{ ...common, type: "pose", group: "sequence-pose", q: [...step.q], tool_context: step.tool_context ?? null, ...stiff }];
-    if (STROKE_KINDS.includes(step.kind) && deltaOk(step.delta_xyz))
-      return [{ ...common, type: "move", group: "sequence-move", delta_m: [...step.delta_xyz], force_n: strokeForce(step),
-        force_move: step.kind === "force_xyz", ...stiff }];
-    return [];
-  });
-  return [...library, ...sequence];
 }
-// A pose saved for the other robot tool has other joint coordinates (J7). A
-// move is a translation with the tool orientation held: the same for any tool.
-export function liveSourceProblem(source, tool) {
-  if (!source) return "Choose a pose or move.";
-  const saved = source.type === "pose" ? source.tool_context?.tool : null;
-  return saved && saved !== tool ? `“${source.name}” was saved for the ${saved}; this project uses the ${tool}.` : "";
-}
-export function liveStepFromSource(source, tape, tool) {
-  const problem = liveSourceProblem(source, tool);
-  if (problem) throw Error(problem);
-  const step = source.type === "move"
-    ? newLiveMove(source.delta_m, { name: source.name, speed: tape.speed, force_n: source.force_n })
-    : newLiveStep(sourceQ(source.q, tool), { name: source.name, speed: tape.speed });
-  return source.stiff ? { ...step, stiff: true } : step;
-}
-// Sequence entries in the order the planner runs them (repeat blocks expanded).
-function* plannerOrder(steps) {
-  for (const step of steps ?? []) {
-    if (step?.kind !== "loop") { yield { step, pass: null }; continue; }
-    const count = Number.isInteger(step.count) && step.count > 0 ? step.count : 1;
-    for (let pass = 1; pass <= count; pass++) for (const child of step.steps ?? []) yield { step: child, pass };
+
+export function liveProgram(doc, installed) {
+  const tape = doc.live ?? defaultLiveTape(), steps = [];
+  function append(s, iteration = 0) {
+    if (s.kind === "loop") {
+      for (let i = 0; i < s.count; i++) for (const child of s.steps) append(child, i);
+      if (s.steps.length) return;
+    }
+    const prev = steps.at(-1);
+    if (s.kind === "wait" && prev && !prev.blocked && prev.dwell_s + s.seconds <= LIVE_DWELL_S.max) {
+      prev.dwell_s += s.seconds;
+      return;
+    }
+    const id = iteration ? s.id + "-" + iteration : s.id;
+    const shared = { id, sourceId: s.id, name: s.name, dwell_s: 0, speed: s.live?.speed ?? tape.speed,
+      force_n: s.live?.force_n ?? DEFAULT_FORCE_N, baseline: s.live?.baseline ?? null };
+    // Unsupported operations stay in the queue as boundaries. Never silently
+    // skip a tool transfer or turn a commanded push into an ordinary live move.
+    let blocked = "";
+    if (!["move", "delta_xyz"].includes(s.kind)) blocked = "Use Plan for " + s.name;
+    else if (installed && s.tool_context && !sameInstalledTool(s.tool_context, installed)) blocked = "Different carried tool";
+    else if (s.kind === "delta_xyz" && !deltaOk(s.delta_xyz)) blocked = "Enter a nonzero move";
+    steps.push(blocked ? { ...shared, kind: "boundary", blocked } : s.kind === "move"
+      ? { ...shared, kind: "pose", q: doc.tool === "wingman" ? [...s.q.slice(0, 6), 0] : s.q, mode: s.live?.mode ?? "joint" }
+      : { ...shared, kind: "move", delta_m: s.delta_xyz, frame: s.frame ?? "base" });
   }
-}
-// The whole Sequence in planner order: Go-to-pose steps become poses, Move and
-// Force move steps become moves; a wait adds its seconds to the preceding step's
-// dwell (capped at 30 s); gripper and other entries are skipped. Repeated entries
-// are named with their pass number. Returns { steps, waits, skipped, errors }.
-export function liveImportSequence(doc, tape, tool) {
-  const sources = new Map(liveSources(doc).filter(s => s.step_id).map(s => [s.step_id, s]));
-  const steps = [], errors = [], skipped = [];
-  let waits = 0;
-  for (const { step, pass } of plannerOrder(doc?.steps)) {
-    const source = sources.get(step?.id);
-    if (source) {
-      const problem = liveSourceProblem(source, tool);
-      if (problem) { errors.push(`${source.label}: ${problem}`); continue; }
-      const made = liveStepFromSource(source, tape, tool);
-      steps.push({ ...made, name: `${made.name}${pass > 1 ? ` (${pass})` : ""}`.slice(0, LIVE_NAME_MAX) });
-    } else if (step?.kind === "wait" && steps.length && finite(step.seconds)) {
-      const last = steps.at(-1);
-      last.dwell_s = Math.min(LIVE_DWELL_S.max, Math.round((last.dwell_s + Math.max(0, step.seconds)) * 10) / 10);
-      waits++;
-    } else if (step) skipped.push(String(step.name ?? step.kind ?? "step"));
-  }
-  return { steps, waits, skipped, errors };
-}
-// Insert several steps in order after `afterId`; throws before changing
-// anything when they do not fit.
-export function insertLiveSteps(tape, steps, afterId = null) {
-  if (tape.steps.length + steps.length > LIVE_MAX_STEPS)
-    throw Error(`The live tape is limited to ${LIVE_MAX_STEPS} steps (${LIVE_MAX_STEPS - tape.steps.length} free).`);
-  let after = afterId;
-  for (const step of steps) { tape = insertLiveStep(tape, step, after); after = step.id; }
-  return tape;
-}
-// Run a source now without adding it to the tape (off-tape: the tracker leaves
-// the cursor where it was). A pose goes there; a move runs from here.
-export function sourceItem(source, tape, tool, force_n = DEFAULT_FORCE_N) {
-  const problem = liveSourceProblem(source, tool);
-  if (problem) throw Error(problem);
-  const id = `go:${source.key}`.slice(0, ID_MAX);
-  const stiff = source.stiff ? { stiff: true } : {};
-  return source.type === "move"
-    ? { kind: "move", id, delta_m: [...source.delta_m], speed: tape.speed, force_n: source.force_n, dwell_s: 0, baseline: null, ...stiff }
-    : { kind: "goto", id, q: sourceQ(source.q, tool), mode: "joint", speed: tape.speed, force_n, dwell_s: 0, baseline: null, ...stiff };
+  for (const step of doc.steps) append(step);
+  return { ...tape, steps };
 }
 
 export const gotoItem = step => ({ kind: "goto", id: step.id, q: [...step.q], mode: step.mode, speed: step.speed,
-  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null, ...(step.stiff ? { stiff: true } : {}) });
-export const moveItem = step => ({ kind: "move", id: step.id, delta_m: [...step.delta_m], speed: step.speed,
-  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null, ...(step.stiff ? { stiff: true } : {}) });
-export const stepItem = step => isMove(step) ? moveItem(step) : gotoItem(step);
+  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null });
+export const moveItem = step => ({ kind: "move", id: step.id, delta_m: [...step.delta_m], ...(step.frame && { frame: step.frame }), speed: step.speed,
+  force_n: step.force_n, dwell_s: step.dwell_s, baseline: step.baseline ?? null });
+export const stepItem = step => step.blocked ? null : isMove(step) ? moveItem(step) : gotoItem(step);
 export const NUDGE_AXES = { x: 0, y: 1, z: 2 };
-export function nudgeItem(axis, sign, mm, { speed = .3, force_n = DEFAULT_FORCE_N, id = `nudge-${newId().slice(0, 8)}` } = {}) {
+export function nudgeItem(axis, sign, mm, { speed = .3, force_n = DEFAULT_FORCE_N, frame, id = `nudge-${newId().slice(0, 8)}` } = {}) {
   if (!Object.hasOwn(NUDGE_AXES, axis) || ![1, -1].includes(sign) || !within(mm, LIVE_NUDGE_MM)) throw Error("Invalid nudge");
   const delta_m = [0, 0, 0];
   delta_m[NUDGE_AXES[axis]] = sign * mm / 1000;
-  return { kind: "nudge", id: String(id).slice(0, ID_MAX), delta_m, speed, force_n };
+  return { kind: "nudge", id: String(id).slice(0, ID_MAX), delta_m, speed, force_n, ...(frame && { frame }) };
 }
 
 // Session tracking. The cursor is the last tape step the arm reached cleanly
@@ -338,7 +232,7 @@ export function advanceLiveTrack(track, hardware, stepIds = []) {
     stack = []; at = false; origin = null;
   } else {
     // Guiding just ended (hold, halt or timeout): the arm is wherever the hand
-    // left it, even if a step was marked or touched up while guiding.
+    // left it, even if a step was marked while guiding.
     if (track.mode === "guide" || track.mode === "guide_transition") { at = false; origin = null; }
     const rewinds = Math.max(0, added.length - delta), unexplained = Math.max(0, delta - added.length);
     if (rewinds > 0 && added.length && track.undo >= LIVE_HISTORY_MOVES) {
@@ -380,12 +274,12 @@ export const liveCursorMissing = (tape, track) => track.cursor != null && liveSt
 export function nextQueue(tape, track) {
   if (liveCursorMissing(tape, track)) return null;
   const step = tape.steps[liveStepIndex(tape, track.cursor) + 1];
-  return step ? [stepItem(step)] : null;
+  return step && !step.blocked ? [stepItem(step)] : null;
 }
 export function runQueue(tape, track) {
   if (liveCursorMissing(tape, track)) return null;
   const steps = tape.steps.slice(liveStepIndex(tape, track.cursor) + 1);
-  return steps.length ? steps.map(stepItem) : null;
+  return steps.length && steps.length <= LIVE_MAX_STEPS && !steps.some(s => s.blocked) ? steps.map(stepItem) : null;
 }
 // Items that bring the arm to the end of step `index` from anywhere: poses are
 // the only fixed places, so go to the nearest pose at or before it, then run the
@@ -393,7 +287,7 @@ export function runQueue(tape, track) {
 export function reachQueue(tape, index) {
   let anchor = index;
   while (anchor >= 0 && isMove(tape.steps[anchor])) anchor--;
-  if (anchor < 0 || index >= tape.steps.length) return null;
+  if (anchor < 0 || index >= tape.steps.length || tape.steps[anchor].blocked) return null;
   return [gotoItem(tape.steps[anchor]), ...tape.steps.slice(anchor + 1, index + 1).map(moveItem)];
 }
 // Track update when a step is deleted: a deleted cursor moves to its
@@ -406,14 +300,14 @@ export function trackAfterDelete(track, tape, id) {
 }
 export function backQueue(tape, track, undoCount = 0) {
   const i = liveStepIndex(tape, track.cursor);
-  if (i < 0) return null;
+  if (i < 0 || tape.steps[i].blocked) return null;
   if (confidentRewind(track, undoCount, track.cursor)) return [{ kind: "rewind" }];
   const step = tape.steps[i];
   if (!track.at) return reachQueue(tape, i); // off the step (nudge, trip, halt): return to it
   if (i === 0) return null;
   // At the end of a move: the same distances reversed lead back to where it began,
   // the end of the step before (named so the tracker lands there).
-  if (isMove(step)) return [{ ...moveItem(step), id: tape.steps[i - 1].id, delta_m: step.delta_m.map(v => -v),
+  if (isMove(step) && !tape.steps[i - 1].blocked) return [{ ...moveItem(step), id: tape.steps[i - 1].id, delta_m: step.delta_m.map(v => -v),
     dwell_s: 0, baseline: null }];
   return reachQueue(tape, i - 1);
 }
@@ -425,6 +319,7 @@ export function retryQueue(tape, track, undoCount = 0, trip = null) {
   const id = retryTarget(tape, track, trip);
   if (id == null) return null;
   const i = liveStepIndex(tape, id), step = tape.steps[i];
+  if (step.blocked) return null;
   if (!trip && confidentRewind(track, undoCount, id)) return [{ kind: "rewind" }, stepItem(step)];
   // Retry repeats the approach: back to where the step starts, then the step. A
   // move with no pose before it has no known start to return to.
@@ -456,6 +351,7 @@ export function liveStartProblem(hardware, tool, { online = true, locked = false
   if (!hardware || hardware.phase === "disconnected") return "Connect the robot to start a live session.";
   if (hardware.live_protocol !== LIVE_PROTOCOL) return "Live sessions need an updated Motion Studio backend.";
   if (locked) return "Wait for the current task, preview or session to finish.";
+  if (hardware.control_hz > 200) return "Select 200 Hz or lower in Settings for Live.";
   if (hardware.phase !== "ready") return "Finish the active robot session first.";
   if (!hardware.calibrated) return "Apply the robot’s joint setup first.";
   if (!hardware.allowed) return "Physical execution is disabled on this server.";
@@ -476,7 +372,7 @@ export function liveNudgeGate(needsPress, repeat, tripped) {
   if (!repeat) return { drop: false, needsPress: false };
   return { drop: Boolean(needsPress || tripped), needsPress: Boolean(needsPress || tripped) };
 }
-// Whether a step marked or touched up from the measured pose leaves the arm
+// Whether a step marked from the measured pose leaves the arm
 // "at" it: only in a live session that is not hand-guiding (while guiding the
 // hand keeps moving the arm).
 export const liveAtMeasured = hardware => hardware?.live != null &&
@@ -490,22 +386,21 @@ export function liveCommandProblem(hardware, { owned = false, pending = false } 
   if (hardware.phase === "support_hold")
     return "Stopped in a supported hold. Live motion cannot resume; support the arm, then Release motors.";
   if (!["running", "holding"].includes(hardware.phase)) return "Wait for the live session to settle.";
-  if (pending) return "Sending…";
+  if (pending || live.guide_pending) return "Switching mode…";
   if (live.trip && !live.trip.backoff_done) return "Backing off after a force trip…";
   if (!LIVE_IDLE_MODES.includes(live.mode)) return live.mode === "guide" || live.mode === "guide_transition"
     ? "Turn gravity mode off first." : "Moving. Halt (Esc) to stop.";
   return "";
 }
 
-// Keyboard map for the Live tab. Never c, e, l, 1, 2, 3 or ?.
+// Keyboard map for the Program tab. Never c, e, l, 1, 2, 3 or ?.
 // `session`: needs an active live session; `repeat`: honoured while held.
 export const LIVE_KEYS = [
   { keys: "Space", action: "next", description: "Live · next step" },
   { keys: "Shift + Space", action: "run", description: "Live · run to end" },
   { keys: "Backspace", action: "back", description: "Live · back" },
   { keys: "R", action: "retry", description: "Live · retry current step" },
-  { keys: "M", action: "mark", description: "Live · record the measured pose after the current step" },
-  { keys: "U", action: "touch_up", description: "Live · touch up current step to measured pose" },
+  { keys: "M", action: "mark", description: "Live · record in library and program" },
   { keys: "G", action: "guide", description: "Live · gravity mode (hand-guiding) on / off" },
   { keys: "← / →", action: "nudge", description: "Live · nudge −X / +X" },
   { keys: "↓ / ↑", action: "nudge", description: "Live · nudge −Y / +Y" },
@@ -524,9 +419,9 @@ export function liveKeyAction(event) {
     const [axis, sign] = NUDGE_KEYS[event.key];
     return { action: "nudge", axis, sign, session: true, repeat: true };
   }
-  const action = { Backspace: "back", r: "retry", m: "mark", u: "touch_up", g: "guide" }[
+  const action = { Backspace: "back", r: "retry", m: "mark", g: "guide" }[
     event.key === "Backspace" ? "Backspace" : String(event.key).toLowerCase()];
-  return action ? { action, session: !["mark", "touch_up"].includes(action), repeat: false } : null;
+  return action ? { action, session: action !== "mark", repeat: false } : null;
 }
 
 // Back-off outcome from the trip latch (jog_stream backoff_result):
@@ -602,7 +497,7 @@ export const liveHiddenHalt = hardware => hardware?.live != null && hardware.liv
 
 // Controller jogging in a live session (liveController.js). The stick moves
 // the arm only while the session is idle or already jogging (no live run,
-// back-off, trip back-off or hand-guiding) and the Live tab is showing;
+// back-off, trip back-off or hand-guiding) and the Program tab is showing;
 // otherwise the tick still sends {} as the keepalive.
 export const LIVE_JOG_SPEED = { min: .05, max: 1, initial: .3 };
 export const liveControllerSpeed = value =>
@@ -610,7 +505,7 @@ export const liveControllerSpeed = value =>
 export function liveControllerDirection(direction, { commandProblem = "", visible = true, waiting = false } = {}) {
   const wanted = direction && typeof direction === "object" && Object.keys(direction).length > 0;
   if (!wanted || waiting) return { direction: {}, ignored: "" };
-  if (!visible) return { direction: {}, ignored: "Controller jogging works while the Live tab is open." };
+  if (!visible) return { direction: {}, ignored: "Controller jogging works while the Program tab is open." };
   if (commandProblem) return { direction: {}, ignored: `Stick ignored: ${commandProblem}` };
   return { direction: { ...direction }, ignored: "" };
 }

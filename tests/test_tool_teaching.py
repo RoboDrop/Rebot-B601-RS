@@ -171,7 +171,9 @@ class ToolTeachingTests(unittest.TestCase):
         hw.read()
         empty = {**estimated_scene('adapter'), 'attachment': 'docked'}
         loaded = estimated_scene('adapter')
-        clock = SimpleNamespace(now=100.)
+        # This fixture's first stroke starts at t=101 and reaches the dock at
+        # t=101.5. Matching measured starts enter that stroke immediately.
+        clock = SimpleNamespace(now=101.)
         clock.monotonic = lambda: clock.now
         selected, commands, holds = [], [], []
         dock_motor = hw.to_motor(DOCK)[0]
@@ -201,7 +203,7 @@ class ToolTeachingTests(unittest.TestCase):
                 self.latest = None
             def check(self, q):
                 if scenario == 'collision' and clock.now >= 102.:
-                    raise RuntimeError('Live pose collision: link4 / tool_holder')
+                    raise RuntimeError('Live pose collision: link2 / link5')
                 self.latest = {'q': list(q)}
             def gravity_effort(self, q):
                 return np.full(6, .2 if selected else 0.)
@@ -335,19 +337,17 @@ class ToolTeachingTests(unittest.TestCase):
                 else: s[field] = 'docked'
                 self.assertFalse(same_installed_tool(saved, different))
 
-    def test_connected_bare_pose_query_keeps_holder_collision_checks(self):
+    def test_connected_bare_pose_query_treats_holder_as_visual(self):
         hw = self.make(); hw.connect(); app = Application(hw)
         self.addCleanup(app.held_planner.close)
         selected = {**estimated_scene('adapter'), 'attachment': 'docked'}
         before = deepcopy(selected)
         result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': selected, 'q': DOCK, 'obstacles': []})
         self.assertIsNone(result['collision'], 'Mating contact at the dock is allowed')
-        # Move J3 into the holder: arm contact remains blocking even though the
-        # robot-side and tool-side mating meshes may contact the holder.
-        blocked = list(DOCK); blocked[2] -= .15
-        result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': selected, 'q': blocked, 'obstacles': []})
-        # Which holder-assembly part is reported first depends on the holder registration.
-        self.assertRegex(result['collision'], r'link4 / (tool_holder|wingman_tool_side)')
+        # This wrist position intersects the holder, outside the arm itself.
+        overlap = list(DOCK); overlap[2] -= .15
+        result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': selected, 'q': overlap, 'obstacles': []})
+        self.assertIsNone(result['collision'])
         self.assertEqual(selected, before)
         self.assertIsNone(hw.tool_scene)
         result = app.post('/api/pose', {'tool': 'wingman', 'tool_scene': estimated_scene('adapter'), 'q': DOCK})
@@ -381,7 +381,7 @@ class ToolTeachingTests(unittest.TestCase):
             plan_sequence({'tool':'wingman', 'tool_scene':selected, 'start':DOCK,
                 'steps':[{'kind':'move', 'q':DOCK, 'tool_context':tool_context('wingman', moved)}]}, model)
 
-    def test_controller_home_checks_the_requested_dock_and_passes_it_to_live_monitor(self):
+    def test_controller_home_preserves_tool_scene_and_rejects_self_contact(self):
         hw = self.make(); app = Application(hw)
         self.addCleanup(app.held_planner.close)
         selected = {**estimated_scene('adapter'), 'attachment': 'docked'}
@@ -401,8 +401,8 @@ class ToolTeachingTests(unittest.TestCase):
                 hw.home_monitor.close(); hw.home_monitor = None
             with self.assertRaisesRegex(ValueError, 'installed tool/load'):
                 app.post('/api/jog/home/plan', {**request, 'tool_context':tool_context('wingman', estimated_scene('adapter'))})
-            blocked = list(DOCK); blocked[2] -= .15
-            with self.assertRaisesRegex(ValueError, 'colli'):
+            blocked = [0., 0., 0., 0., -.5, 0., 0.]
+            with self.assertRaisesRegex(ValueError, 'link2 / link5'):
                 app.post('/api/jog/home/plan', {**request, 'target':blocked})
 
     def test_teaching_uses_requested_scene_and_binding_preserves_plan_geometry(self):

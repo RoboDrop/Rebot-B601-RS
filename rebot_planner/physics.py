@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from .gravity import up_vector
 from .model import URDF, PROFILE, LOWER, UPPER, NAMES, ROOT, robot_root, tool_name, active_limits
 from .tool_loads import tool_scene as validate_tool_scene, require_carried_load, identity as tool_identity
 
@@ -65,10 +66,16 @@ class PhysicsParameters:
             raise ValueError("Invalid payload COM")
 
 
-def build_xml(parameters=PhysicsParameters(), *, tool="gripper", tool_scene=None):
+def _gravity_profile(tool):
+    return json.loads((ROOT / 'config/gravity.wingman.json').read_text()) if tool == 'wingman' else {}
+
+
+def build_xml(parameters=PhysicsParameters(), *, tool="gripper", tool_scene=None, gravity_profile=None):
     parameters.validate()
     p = parameters
     tool = tool_name(tool)
+    if gravity_profile is None:
+        gravity_profile = _gravity_profile(tool)
     scene = validate_tool_scene(tool_scene, tool)
     require_carried_load(scene)
     if tool == 'wingman' and p.payload_kg:
@@ -77,7 +84,7 @@ def build_xml(parameters=PhysicsParameters(), *, tool="gripper", tool_scene=None
     if tool == 'wingman':
         # The existing estimated robot-side mass/COM is retained. Its inertia
         # is an explicit uniform-box approximation, not removed gripper data.
-        load = json.loads((ROOT / 'config/gravity.wingman.json').read_text())['loads']['link6']
+        load = gravity_profile['loads']['link6']
         manifest = json.loads((ROOT / 'public/robot/tools/wingman/manifest.json').read_text())
         bounds = np.array([p['bounds_m'] for p in manifest['parts'].values()])
         size = bounds[:, 1].max(0) - bounds[:, 0].min(0)
@@ -88,7 +95,7 @@ def build_xml(parameters=PhysicsParameters(), *, tool="gripper", tool_scene=None
         ET.SubElement(inertia, 'inertia', ixx=str(diagonal[0]), iyy=str(diagonal[1]), izz=str(diagonal[2]), ixy='0', ixz='0', iyz='0')
     root = ET.Element("mujoco", model="rebot_whole_arm_v1")
     ET.SubElement(root, "compiler", angle="radian", inertiafromgeom="false", fusestatic="false")
-    option = ET.SubElement(root, "option", timestep=str(p.timestep), gravity="0 0 -9.81",
+    option = ET.SubElement(root, "option", timestep=str(p.timestep), gravity=numbers(-9.81 * up_vector(gravity_profile)),
                            integrator="implicitfast", tolerance="1e-12", iterations="100")
     ET.SubElement(option, "flag", energy="enable")
     world = ET.SubElement(root, "worldbody")
@@ -161,15 +168,20 @@ class ArmPhysics:
         self.parameters = parameters
         self.tool = tool_name(tool)
         self.tool_scene = validate_tool_scene(tool_scene, tool)
-        self.xml = build_xml(parameters, tool=tool, tool_scene=self.tool_scene)
+        profile = _gravity_profile(self.tool)
+        self.xml = build_xml(parameters, tool=tool, tool_scene=self.tool_scene, gravity_profile=profile)
         self.model = mujoco.MjModel.from_xml_string(self.xml)
         self.data = mujoco.MjData(self.model)
+        corrections = profile.get('link_moment_corrections', {})
+        self.moments = [(self.model.body(name).id, np.asarray(moment) * parameters.mass_scale)
+                        for name, moment in corrections.items()]
         self.link_indices = np.array([self.model.joint(n).qposadr[0] for n in (NAMES[:6] if tool == "wingman" else NAMES)])
         self.B = np.zeros((self.model.nv, 7))
         self.B[self.link_indices[:6], np.arange(6)] = 1
         if tool == "gripper":
             self.B[self.link_indices[6:], 6] = 1
         self.identity = {"tool": tool, "tool_scene": self.tool_scene,
+                         "link_moment_corrections": corrections,
                          "tool_identity": tool_identity(self.tool_scene),
                          "wingman_wrist_inertia": 'Estimated mass/COM from gravity profile; uniform bounding-box inertia surrogate, not measured' if tool == 'wingman' else None,
                          "version": "rebot-physics-v1", "mujoco": mujoco.__version__,
@@ -194,11 +206,21 @@ class ArmPhysics:
         rotation = site.xmat.reshape(3, 3)
         return site.xpos.copy() + rotation @ (np.zeros(3) if offset is None else offset), rotation.copy()
 
+    def _world_moments(self):
+        # Static fits correct potential energy and its gradient only. They
+        # provide no evidence for changing inertia or adding drive offsets.
+        for body, moment in self.moments:
+            yield body, self.data.xmat[body].reshape(3, 3) @ moment
+
     def dynamics(self, q, velocity=None):
         self.set_state(q, velocity)
         full = np.empty((self.model.nv, self.model.nv))
         self.mj.mj_fullM(self.model, full, self.data.qM)
-        return self.B.T @ full @ self.B, self.B.T @ self.data.qfrc_bias
+        bias = self.data.qfrc_bias.copy()
+        for body, moment in self._world_moments():
+            torque = np.cross(moment, -self.model.opt.gravity)
+            self.mj.mj_applyFT(self.model, self.data, np.zeros(3), torque, self.data.xpos[body], body, bias)
+        return self.B.T @ full @ self.B, self.B.T @ bias
 
     def inverse(self, q, velocity, acceleration):
         mass, bias = self.dynamics(q, velocity)
@@ -214,4 +236,5 @@ class ArmPhysics:
     def energy(self, q):
         self.set_state(q)
         self.mj.mj_energyPos(self.model, self.data)
-        return float(self.data.energy[0])
+        correction = sum(moment @ -self.model.opt.gravity for _, moment in self._world_moments())
+        return float(self.data.energy[0] + correction)

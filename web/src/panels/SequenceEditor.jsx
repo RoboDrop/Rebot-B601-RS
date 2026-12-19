@@ -1,15 +1,28 @@
-import PoseToolEditor from './PoseToolEditor.jsx';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { MAX_SPEED, speedPercent, uid, poseForTool, LOW, HIGH, displayJointAngle, storedJointAngle } from '../document.js';
-import { degrees, radians } from '../utils.js';
-import NumberInput from '../NumberInput.jsx';
-import { toolContext, toolContextLabel } from '../toolScene.js';
-import { MAX_SEQUENCE_STEPS, MAX_LOOP_COUNT, FORCE_MOVE_MAX_FORCE_N, FORCE_MOVE_DEFAULT_FORCE_N, FORCE_MOVE_MAX_STROKE_M, carriedToolContext, sequenceEntries, sequenceSize, executedStepCount,
-  moveSequenceStep, removeSequenceStep, updateSequenceStep } from '../sequence.js';
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { uid, poseForTool } from "../document.js";
+import { poseToolChoice, poseToolContext } from "../toolScene.js";
+import { deltaText } from "../live.js";
+import { MAX_SEQUENCE_STEPS, DEFAULT_PUSH_N, carriedToolContext, sequenceEntries, sequenceSize,
+  moveSequenceStep, removeSequenceStep, updateSequenceStep } from "../sequence.js";
+import StepFields from "./StepFields.jsx";
 
-export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep, preview, demo, message }) {
-  const [toolEditing, setToolEditing] = useState(null);
+const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function detail(s) {
+  switch (s.kind) {
+    case "move": return "Pose";
+    case "tool_change": return "Tool → " + (poseToolChoice(s.tool_context) === "none" ? "bare wrist" : poseToolChoice(s.tool_context));
+    case "wait": return s.seconds + " s";
+    case "gripper": return (s.opening * 1000).toFixed(1) + " mm";
+    case "loop": return s.count + " runs";
+    default: return [(s.frame === "tool" ? "Tool" : "Base"), deltaText(s.delta_xyz),
+      s.kind === "force_xyz" && (s.torque_nm ? s.torque_nm + " N·m" : s.force_n + " N")].filter(Boolean).join(" · ");
+  }
+}
+
+export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep, preview, demo, message, live, session }) {
+  const [expanded, setExpanded] = useState(null);
   const [drag, setDrag] = useState(null), [announcement, announce] = useState('');
   const root = useRef(null), gesture = useRef(null), previousRects = useRef(new Map()), addedId = useRef(null);
   const latest = useRef(); latest.current = { doc, edit, locked, message };
@@ -19,7 +32,7 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
   const size = sequenceSize(doc.steps);
 
   // FLIP the remaining cards from their old positions into the new order.
-  useLayoutEffect(() => {
+  useClientLayoutEffect(() => {
     const next = new Map();
     const nodes = [...(root.current?.querySelectorAll('[data-step-id]') ?? [])];
     nodes.forEach(node => next.set(node.dataset.stepId, node.getBoundingClientRect()));
@@ -86,7 +99,7 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
       }
     }
     function scroll() {
-      const g = gesture.current, panel = root.current?.closest('.scroll');
+      const g = gesture.current, panel = root.current?.querySelector('.step-scroll');
       if (g?.started && !g.keyboard && panel) {
         const rect = panel.getBoundingClientRect();
         if (g.x >= rect.left && g.x <= rect.right) {
@@ -152,20 +165,45 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
       announce(`Insert ${target.parentId ? 'inside repeat block' : 'in sequence'} at position ${target.slot + 1}.`);
     }
   }
-  function change(id, update) { edit(d => ({ ...d, steps: updateSequenceStep(d.steps, id, update) })); }
+  function change(id, patch) {
+    edit(d => ({ ...d, steps: updateSequenceStep(d.steps, id, s => {
+      const next = { ...s, ...patch };
+      if (s.live?.baseline && (patch.delta_xyz || patch.q || patch.frame || next.live?.speed !== s.live.speed ||
+          next.live?.mode !== s.live.mode)) next.live = { ...next.live, baseline: null };
+      return next;
+    }) }));
+  }
   function add(kind) {
-    if (!['move', 'delta_xyz', 'force_xyz', 'wait', 'loop', 'gripper'].includes(kind) || locked || size >= MAX_SEQUENCE_STEPS) return;
-    if (kind === 'gripper' && doc.tool !== 'gripper') return;
-    const strokeTool = carriedToolContext(doc);
-    const step = kind === 'loop' ? { kind, name: 'Repeat', count: 2, steps: [] } : kind === 'wait' ?
-      { kind, name: 'Pause', seconds: 1 } : kind === 'move' ?
-      { kind, name: 'Pose', q: poseForTool(q, doc.tool), tool_context: toolContext(doc) } : kind === 'delta_xyz' ?
-      { kind, name: 'Move', delta_xyz: [0, 0, 0], tool_context: strokeTool } : kind === 'force_xyz' ?
-      { kind, name: 'Force move', delta_xyz: [0, 0, 0], force_n: FORCE_MOVE_DEFAULT_FORCE_N, tool_context: strokeTool } :
-      { kind: 'gripper', name: 'Gripper', opening: q[6], tool_context: toolContext(doc) };
-    const id = uid(); addedId.current = id;
-    edit(d => ({ ...d, steps: [...d.steps, { ...step, id }] }));
-    message?.(kind === 'loop' ? 'Repeat block added. Drag steps inside and set the total number of runs.' : `Added ${step.name.toLowerCase()} to the sequence.`);
+    if (locked || size >= MAX_SEQUENCE_STEPS) return;
+    const context = carriedToolContext(doc);
+    const id = uid();
+    let step;
+    switch (kind) {
+      case "loop": step = { name: "Repeat", count: 2, steps: [] }; break;
+      case "wait": step = { name: "Pause", seconds: 1 }; break;
+      case "move": step = { name: "Pose", q: poseForTool(q, doc.tool) }; break;
+      case "delta_xyz": step = { name: "Move", delta_xyz: [0, 0, 0], frame: "tool" }; break;
+      case "force_xyz": step = { name: "Push", delta_xyz: [0, 0, 0], frame: "tool", force_n: DEFAULT_PUSH_N }; break;
+      case "tool_change": {
+        if (!doc.tool_scene) { message("Set holder in Scene first.", true); return; }
+        const to = poseToolChoice(context) === "none" ? doc.tool_scene.configuration : "none";
+        step = { name: "Tool change", tool_context: poseToolContext(doc, context, to) };
+        break;
+      }
+      case "dock": step = { name: doc.tool_scene.dock.name, q: [...doc.tool_scene.dock.q] }; kind = "move"; break;
+      case "gripper": step = { name: "Gripper", opening: q[6] }; break;
+      default: return;
+    }
+    addedId.current = id;
+    setExpanded(id);
+    edit(d => ({ ...d, steps: [...d.steps, { ...step, kind, id }] }));
+  }
+  function remove(id) {
+    live.actions.deleteStep(id);
+    edit(d => {
+      const steps = removeSequenceStep(d.steps, id);
+      return { ...d, steps, start_tool: steps.length ? d.start_tool : null };
+    });
   }
   function slot(parentId, index) {
     const selected = drag?.target?.parentId === parentId && drag?.target?.slot === index;
@@ -178,8 +216,12 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
     steps.forEach((s, index) => {
       const path = [...prefix, index], number = path.map(i => i + 1).join('.');
       const entry = { step: s, parentId, index, number };
-      const isActive = preview && path.every((n, i) => runningPath[i] === n);
-      children.push(<div className={`step${s.kind === 'loop' ? ' repeat-block' : ''}${isActive ? ' highlight' : ''}${drag?.step.id === s.id ? ' drag-source' : ''}`}
+      const running = session && live.tape.steps.find(item => item.id === live.track.cursor)?.sourceId === s.id;
+      const isActive = running || (preview && path.every((n, i) => runningPath[i] === n));
+      const open = expanded === s.id;
+      const item = session && live.tape.steps.find(item => item.id === s.id);
+      const result = plan?.segments.find(segment => segment.source_path?.join(".") === path.join("."));
+      children.push(<div className={`step${s.kind === 'loop' ? ' repeat-block' : ''}${isActive ? ' highlight' : ''}${drag?.step.id === s.id ? ' drag-source' : ''}${open ? ' expanded' : ''}`}
         data-step-id={s.id} key={s.id}>
         <div className="step-header">
           <button className="step-drag-handle" data-drag-id={s.id} disabled={locked} aria-label={`Reorder step ${number}: ${s.name}`}
@@ -189,118 +231,49 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
             <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><path d="M1 2h2v2H1zm6 0h2v2H7zM1 7h2v2H1zm6 0h2v2H7zM1 12h2v2H1zm6 0h2v2H7z" /></svg>
             <span className="step-index">{number}</span>
           </button>
-          <div><input aria-label={`Step ${number} name`} value={s.name} maxLength="80" disabled={locked}
-            onChange={e => change(s.id, x => ({ ...x, name: e.target.value }))} />
-            <small>{s.kind === 'move' ? 'GO TO POSE' : s.kind === 'delta_xyz' ? 'MOVE · RELATIVE XYZ' : s.kind === 'force_xyz' ? 'FORCE MOVE · RELATIVE XYZ' : s.kind === 'wait' ? 'TIMED PAUSE' : s.kind === 'loop' ? 'REPEAT BLOCK' : 'GRIPPER'}</small>
-          </div>
-          <button className="icon subtle" title={s.kind === 'loop' ? 'Remove block and its steps (Undo restores them)' : 'Remove step'}
-            aria-label={`Remove step ${number}`} disabled={locked} onClick={() => edit(d => ({ ...d, steps: removeSequenceStep(d.steps, s.id) }))}>×</button>
+          <button className="step-title" aria-expanded={open} title={item?.blocked || [s.name, detail(s)].join(" · ")}
+            aria-label={`Edit step ${number} ${s.name}`} onClick={() => setExpanded(open ? null : s.id)}>
+            <span>{s.name || "Untitled"}</span><small>{detail(s)}{s.live?.baseline && " · REC"}</small>
+          </button>
+          {item && !item.blocked && <button className="go" disabled={!!live.commandProblem}
+            title={live.commandProblem || "Run this step now with the active tool"} aria-label={`Run step ${number} now`}
+            onClick={() => live.actions.gotoStep(item.id)}>Go</button>}
+          <button className="pose-action subtle" title="Remove step" aria-label={`Remove step ${number}`}
+            disabled={locked} onClick={() => remove(s.id)}>×</button>
         </div>
-        {s.kind === 'move' && <details className="sequence-joints">
-          <summary>Edit pose{doc.tool === 'wingman' ? ' · from Home' : ''}</summary>
-          <p className="step-tool">A pose is a place: absolute joint angles, reached by a joint move from wherever the arm is. A copy, not linked to the pose library. Editing this step does not move the robot.</p>
-          <div className="sequence-joint-values">{s.q.slice(0, doc.tool === 'wingman' ? 6 : 7).map((v, i) =>
-            <label key={i}>{i < 6 ? `J${i + 1} · °` : 'Finger travel · mm'}
-              <NumberInput aria-label={`Step ${number} ${i < 6 ? `joint ${i + 1} degrees` : 'finger millimeters'}`}
-                disabled={locked} step={i < 6 ? 1 : .5}
-                min={i < 6 ? degrees(displayJointAngle(LOW[i], i, doc.tool)) : LOW[i] * 1000}
-                max={i < 6 ? degrees(displayJointAngle(HIGH[i], i, doc.tool)) : HIGH[i] * 1000}
-                value={Number((i < 6 ? degrees(displayJointAngle(v, i, doc.tool)) : v * 1000).toFixed(3))}
-                onChange={e => {
-                  if (e.target.value === '') return;
-                  const value = i < 6 ? storedJointAngle(radians(Number(e.target.value)), i, doc.tool) : Number(e.target.value) / 1000;
-                  if (Number.isFinite(value) && value >= LOW[i] && value <= HIGH[i])
-                    change(s.id, x => ({ ...x, q: x.q.map((n, j) => j === i ? value : n) }));
-                }} />
-            </label>)}</div>
-        </details>}
-        {['delta_xyz', 'force_xyz'].includes(s.kind) && <>
-          <p className="step-tool">{s.kind === 'force_xyz'
-            ? 'A move with force: a straight line by X/Y/Z from wherever the previous step left the arm (not a pose), e.g. pulling the tool out of or pushing it into the holder (peak 20 mm/s). The stroke waits while the tool lags it, and the set force assists only while the tool is held back. It finishes only when the tool reaches its end and stays there as the push is released; otherwise, or after 4 s without progress, the run ends in a powered hold.'
-            : 'A move is relative: a straight line by X/Y/Z in robot-base axes from wherever the previous step left the arm, tool orientation fixed. It is not a pose.'}</p>
-          <div className="xyz">{['X', 'Y', 'Z'].map((axis, i) => <label key={axis}>Δ{axis} · mm
-            <input type="number" aria-label={`Step ${number} delta ${axis} millimeters`}
-              min={s.kind === 'force_xyz' ? -FORCE_MOVE_MAX_STROKE_M * 1000 : -1000} max={s.kind === 'force_xyz' ? FORCE_MOVE_MAX_STROKE_M * 1000 : 1000} step="1"
-              disabled={locked} value={Number((s.delta_xyz[i] * 1000).toFixed(6))} onChange={e => {
-                if (e.target.value === '') return;
-                const value = Number(e.target.value) / 1000;
-                if (Number.isFinite(value) && Math.abs(value) <= (s.kind === 'force_xyz' ? FORCE_MOVE_MAX_STROKE_M : 1))
-                  change(s.id, x => ({ ...x, delta_xyz: x.delta_xyz.map((n, j) => j === i ? value : n) }));
-              }} />
-          </label>)}</div>
-          {s.kind === 'force_xyz' && <label className="sequence-value">Force
-            <input type="number" aria-label={`Step ${number} force newtons`} min="1" max={FORCE_MOVE_MAX_FORCE_N} step="1"
-              disabled={locked} value={s.force_n} onChange={e => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n) && n >= 1 && n <= FORCE_MOVE_MAX_FORCE_N) change(s.id, x => ({ ...x, force_n: n }));
-              }} /> N</label>}
-          {s.kind === 'force_xyz' && <label className="sequence-value" title="Press to seat: at the end, press with the full force plus 10 N down until the tool stops at least as deep as it sat when it was picked up, then release and check it stays. Auto turns it on when this stroke ends where the tool is returned to its holder.">Press to seat
-            <select aria-label={`Step ${number} press to seat`} disabled={locked}
-              value={s.press === true ? 'on' : s.press === false ? 'off' : 'auto'}
-              onChange={e => change(s.id, x => { const { press, ...rest } = x;
-                return e.target.value === 'auto' ? rest : { ...rest, press: e.target.value === 'on' }; })}>
-              <option value="auto">Auto (when returning the tool)</option>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </select></label>}
-          {s.kind === 'force_xyz' && s.press !== false && <label className="sequence-value" title="Force for the final press only (blank: same as Force). During the press J4 may exceed its 5 N·m rating up to 8 N·m for at most 1.5 s.">Press force
-            <input type="number" aria-label={`Step ${number} press force newtons`} min="1" max={FORCE_MOVE_MAX_FORCE_N} step="1"
-              placeholder={String(s.force_n)} disabled={locked} value={s.press_force_n ?? ''} onChange={e => {
-                if (e.target.value === '') { change(s.id, x => { const { press_force_n, ...rest } = x; return rest; }); return; }
-                const n = Number(e.target.value);
-                if (Number.isFinite(n) && n >= 1 && n <= FORCE_MOVE_MAX_FORCE_N) change(s.id, x => ({ ...x, press_force_n: n }));
-              }} /> N</label>}
+        {open && <>
+          <StepFields {...{doc, q, edit, number, locked, message, result}} step={s} change={patch => change(s.id, patch)} />
+          {item && !item.blocked && <button className="text-button" title="Set the cursor here without moving the arm"
+            onClick={() => live.actions.selectStep(item.id)}>Continue after this step</button>}
         </>}
-        {['move', 'delta_xyz', 'force_xyz'].includes(s.kind) && <>
-          <button className="pose-tool-button" disabled={locked} aria-label={`Tool for step ${number}`}
-            onClick={() => setToolEditing(toolEditing === s.id ? null : s.id)}>{toolContextLabel(s.tool_context)} ▾</button>
-          {toolEditing === s.id && <PoseToolEditor key={JSON.stringify([s.tool_context, doc.tool_scene?.dock])}
-            pose={s} {...{doc, locked, edit, message}}
-            close={() => setToolEditing(null)} saveTool={context => change(s.id, x => ({...x, tool_context: context}))} /> }
-          <div className="step-timing"><label><input type="checkbox" aria-label={`Step ${number} custom speed`} checked={s.speed !== undefined} disabled={locked}
-            onChange={e => change(s.id, x => { const { speed, ...rest } = x; return e.target.checked ? { ...x, speed: doc.speed } : rest; })} /> Step speed</label>
-            {s.speed !== undefined && <label><input type="number" aria-label={`Step ${number} speed percent`}
-              min={speedPercent(.05)} max="100" step="0.1" disabled={locked} value={Number(speedPercent(s.speed).toFixed(3))}
-              onChange={e => { const speed = Number(e.target.value) * MAX_SPEED / 100;
-                if (Number.isFinite(speed) && speed >= .05 && speed <= MAX_SPEED) change(s.id, x => ({ ...x, speed })); }} /> %</label>}
-            <label title="Run this step with the hardware profile's stiffer gains (all joints), blended in over 0.3 s before it starts and out after it ends. Use it for docking and force strokes; holds and other steps keep the normal gains.">
-              <input type="checkbox" aria-label={`Step ${number} stiff gains`} checked={s.stiff === true} disabled={locked}
-                onChange={e => change(s.id, x => { const { stiff, ...rest } = x; return e.target.checked ? { ...rest, stiff: true } : rest; })} /> Stiff</label>
-          </div>
-        </>}
-        {['wait', 'gripper'].includes(s.kind) && <label className="sequence-value">{s.kind === 'wait' ? 'Pause for' : 'Finger travel'}
-          <input type="number" aria-label={`Step ${number} ${s.kind === 'wait' ? 'seconds' : 'millimeters'}`} disabled={locked}
-            min={s.kind === 'wait' ? .05 : 0} max={s.kind === 'wait' ? 30 : 50} step={s.kind === 'wait' ? .1 : .5}
-            value={s.kind === 'wait' ? s.seconds : s.opening * 1000} onChange={e => {
-              const n = Number(e.target.value); if (!Number.isFinite(n) || n < (s.kind === 'wait' ? .05 : 0) || n > (s.kind === 'wait' ? 30 : 50)) return;
-              change(s.id, x => ({ ...x, ...(s.kind === 'wait' ? { seconds: n } : { opening: n / 1000 }) }));
-            }} /> {s.kind === 'wait' ? 's' : 'mm'}</label>}
-        {s.kind === 'loop' && <>
-          <label className="sequence-value">Run block <input type="number" aria-label={`Step ${number} repeat count`} min="2" max={MAX_LOOP_COUNT} step="1"
-            value={s.count} disabled={locked} onChange={e => { const count = Number(e.target.value);
-              if (Number.isInteger(count) && count >= 2 && count <= MAX_LOOP_COUNT) change(s.id, x => ({ ...x, count })); }} /> times</label>
-          {isActive && active?.loop_iteration && <p className="step-tool">Run {active.loop_iteration} of {active.loop_count}</p>}
-          {list(s.steps, s.id, path)}
-        </>}
+        {s.kind === "loop" && list(s.steps, s.id, path)}
       </div>);
       children.push(slot(parentId, index + 1));
     });
     return <div className={`sequence-list${parentId ? ' repeat-steps' : ''}`} data-sequence-list={parentId ?? 'root'}>
-      {children}{!steps.length && <div className="sequence-drop-empty">{parentId ? 'Drag steps here to repeat' : 'Add a pose or drag a step here'}</div>}
+      {children}{!steps.length && <div className="sequence-drop-empty">{parentId ? 'Drop steps' : 'Empty sequence'}</div>}
     </div>;
   }
   return <div ref={root} className={`sequence-editor${drag ? ' is-dragging' : ''}`}>
-    <div className="sequence-toolbar"><span className="section-label">SEQUENCE <span>{executedStepCount(doc.steps)}/60 steps</span></span>
-      <select aria-label="Add sequence logic" value="" disabled={locked || size >= MAX_SEQUENCE_STEPS} onChange={e => add(e.target.value)}>
-        <option value="" disabled>＋ Add logic</option><option value="wait">Timed pause</option><option value="loop">Repeat block</option>
-        <option value="move">Go to pose</option><option value="delta_xyz">Move (relative XYZ)</option><option value="force_xyz">Force move</option>
-        {doc.tool === 'gripper' && <option value="gripper">Gripper action</option>}
+    <div className="sequence-toolbar">
+      <strong>Sequence <small>{size}</small></strong>
+      <select aria-label="Add step" value="" disabled={locked || size >= MAX_SEQUENCE_STEPS} onChange={e => add(e.target.value)}>
+        <option value="" disabled>＋ Add step</option>
+        <option value="move">Go to pose</option>
+        <option value="delta_xyz">Move XYZ</option>
+        <option value="force_xyz">Push XYZ</option>
+        {doc.tool === "wingman" && doc.tool_scene && <option value="dock">Go to holder</option>}
+        {doc.tool === "wingman" && <option value="tool_change">Tool change</option>}
+        {doc.tool === "gripper" && <option value="gripper">Gripper action</option>}
+        <option value="wait">Timed pause</option>
+        <option value="loop">Repeat block</option>
       </select>
     </div>
     <span className="sr-only" id="sequence-drag-help">Drag the numbered grip to reorder. Space picks up, Up or Down chooses a slot, Right enters a repeat, Left exits, Enter places, Escape cancels.</span>
     <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
-    {list(doc.steps)}
-    {!doc.steps.length && <div className="empty-sequence"><h3>No steps yet</h3><p>Add saved poses with ＋.</p><button disabled={locked} onClick={demo}>Load example</button></div>}
+    <div className="scroll step-scroll">{list(doc.steps)}
+    {!doc.steps.length && <button className="text-button" disabled={locked} onClick={demo}>Load example</button>}
+    </div>
     {drag && !drag.keyboard && createPortal(<div className="sequence-drag-preview" style={{ left: drag.x - drag.offsetX, top: drag.y - Math.min(drag.offsetY, 24), width: drag.width }}>
       <span>{drag.number}</span><strong>{drag.step.name}</strong>{drag.step.kind === 'loop' && <small>{drag.step.count}×</small>}
     </div>, document.body)}

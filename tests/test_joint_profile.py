@@ -66,8 +66,6 @@ class RecordedProfileTests(unittest.TestCase):
         from rebot_planner.planning import plan_sequence
         with self.assertRaisesRegex(ValueError, 'Start collides'):
             plan_sequence({'start': q, 'steps': [{'kind': 'wait'}]}, model)
-        obstacle = {'center': [0.383, 0, 0.634], 'size': [0.1, 0.1, 0.1]}
-        self.assertIn('obstacle_1', RobotModel([obstacle]).collision(HOME))
 
     def test_folded_datum_does_not_shift_encoder_commands(self):
         model = RobotModel()

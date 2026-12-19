@@ -51,7 +51,7 @@ test('visible Release motors requires a double click in every powered gravity ph
   }
 });
 
-test('held teaching offers resume and saving guidance; playback and unsettled holds cannot resume', async () => {
+test('held teaching offers resume; playback and unsettled holds cannot resume', async () => {
   const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false}, appType:'custom'});
   try {
     const {default:Controls} = await server.ssrLoadModule('/web/src/RobotStopControls.jsx');
@@ -63,7 +63,6 @@ test('held teaching offers resume and saving guidance; playback and unsettled ho
       const resume = elements(tree, 'button').find(button => text(button) === 'Resume gravity mode');
       assert.ok(resume);
       assert.equal(resume.props.disabled, false);
-      assert.match(text(tree), /Save robot pose in the Pose library/);
       resume.props.onClick();
       const waiting = Controls({...props, hardware:{...state, teaching_resume_ready:false}});
       assert.equal(elements(waiting, 'button').find(button => text(button) === 'Resume gravity mode').props.disabled, true);
@@ -94,7 +93,7 @@ test('Pose library keeps measured capture enabled during a stable teaching hold'
     assert.doesNotMatch(save, /disabled/);
     assert.doesNotMatch(html.match(/<input[^>]*aria-label="Pose name"[^>]*>/)[0], /disabled/);
     assert.doesNotMatch(html, /Save editor pose/);
-    assert.match(html, /aria-label="Assign tool for Default Home"/);
+    assert.doesNotMatch(html, /aria-label="Assign tool for Default Home"/);
     assert.doesNotMatch(html, /aria-label="Delete Default Home"/);
     const editor = renderToStaticMarkup(React.createElement(PosePanel, {...props, showPoseEditor:true}));
     assert.match(editor.match(/<button[^>]*>＋ Save editor pose<\/button>/)[0], /disabled/);
@@ -143,7 +142,6 @@ test('playback reports a missed accuracy target without offering teaching contro
       if (phase === 'holding') assert.match(text(tree), /Sequence finished/);
       if (phase === 'ready') {
         assert.match(text(tree), /Previous run/);
-        assert.match(text(tree), /not a result for the current plan/);
       } else assert.doesNotMatch(text(tree), /Previous run/);
     }
   } finally { await server.close(); }

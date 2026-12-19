@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sequenceStartContext, moveSequenceStep, sequenceEntries, executedStepCount, sequenceProblem } from '../web/src/sequence.js';
+import {
+  sequenceStartContext, moveSequenceStep, removeSequenceStep, inheritTools,
+  sequenceEntries, executedStepCount, sequenceProblem, motionStep, planSteps,
+} from '../web/src/sequence.js';
 import { defaultDocument, validateDocument, HOME } from '../web/src/document.js';
+import { poseToolContext, toolContext, toolSceneAt } from '../web/src/toolScene.js';
 import { createHistory } from '../web/src/history.js';
 
 const pause = id => ({id, kind:'wait', name:id, seconds:1});
@@ -56,83 +60,68 @@ test('repeat projects round trip nested load and speed snapshots, including inco
   assert.match(sequenceProblem([block([{kind:'gripper'}])],'wingman'),/require J7/);
 });
 
+const dock = { name: 'Dock', q: [...HOME.slice(0, 6), 0] };
+const away = [.2, ...dock.q.slice(1)];
+const project = { ...defaultDocument(), tool: 'wingman', tool_scene: toolSceneAt(dock) };
+const bare = toolContext(project), loaded = poseToolContext(project, bare, 'adapter');
+const joint = (q, tool_context) => ({ kind: 'move', name: 'Pose', q, tool_context });
+const delta = { kind: 'delta_xyz', name: 'Lift', delta_xyz: [0, 0, .02], frame: 'tool' };
+const change = (id, tool_context) => ({ kind: 'tool_change', id, name: id, tool_context });
+const snapshots = steps => sequenceEntries(steps).map(e => e.step).filter(motionStep).map(s => s.tool_context);
 
-test('first movement selects the starting tool independently of editor tool and position', () => {
-  const scene = {configuration:'adapter', attachment:'attached', dock:{name:'Docked',q:[...HOME.slice(0,6),0]},
-    loads:{adapter:{mass_kg:.156}},tcp_m:[0,0,.006]};
-  const loaded = {tool:'wingman',tool_scene:scene};
-  const doc = {tool:'wingman',q:[...HOME],tool_scene:{...scene,attachment:'docked',loads:{}},
-    steps:[pause('initial'),block([{kind:'move',q:[...HOME],tool_context:loaded}])]};
-  const original = structuredClone(doc);
-  assert.deepEqual(sequenceStartContext(doc),loaded);
-  assert.deepEqual(doc,original);
-  // Editing the first step changes the starting assembly without changing q.
-  doc.steps[1].steps[0].tool_context={tool:'wingman',tool_scene:null};
-  doc.tool_scene=scene;
-  const bare = sequenceStartContext(doc);
-  assert.equal(bare.tool_scene.attachment,'docked');
-  assert.deepEqual(bare.tool_scene.loads,{});
-  assert.deepEqual(bare.tool_scene.dock,scene.dock);
-  assert.deepEqual(doc.q,original.q);
+test('explicit transfers govern poses, moves and pushes after reordering and deletion', () => {
+  const original = { ...project, start_tool: bare, steps: [
+    joint(dock.q, loaded), change('pick', loaded),
+    block([{ ...delta, tool_context: bare }, { ...delta, kind: 'force_xyz', torque_nm: 2 }]),
+    joint(dock.q), change('drop', bare), joint(away, loaded),
+  ] };
+  const saved = inheritTools(original);
+  assert.deepEqual(snapshots(saved.steps), [bare, loaded, loaded, loaded, bare]);
+  assert.deepEqual(snapshots(validateDocument(saved).steps), snapshots(saved.steps));
+  const moved = inheritTools({ ...saved, steps: moveSequenceStep(saved.steps, 'pick', null, 3) });
+  assert.deepEqual(snapshots(moved.steps), [bare, bare, bare, loaded, bare]);
+  const removed = inheritTools({ ...saved, steps: removeSequenceStep(saved.steps, 'drop') });
+  assert.deepEqual(snapshots(removed.steps).at(-1), loaded);
+  assert.deepEqual(saved.steps[0].q, dock.q);
+  assert.deepEqual(original.steps[0].tool_context, loaded);
 });
 
-test('wait-only and legacy sequences preserve the explicitly selected editor tool', () => {
-  const doc={tool:'gripper',tool_scene:null,steps:[pause('wait')]};
-  assert.deepEqual(sequenceStartContext(doc),{tool:'gripper',tool_scene:null});
-  doc.steps=[{kind:'move',q:[...HOME]}];
-  assert.deepEqual(sequenceStartContext(doc),{tool:'gripper',tool_scene:null});
+test('legacy sequences infer start from the first movement and migrate dock arrivals and departures once', () => {
+  const doc = { ...project, steps: [pause('before'), block([
+    joint(away, loaded), joint(dock.q, bare), pause('empty'), joint(away, loaded),
+  ])] };
+  delete doc.program_version;
+  assert.deepEqual(sequenceStartContext(doc), loaded);
+  assert.deepEqual(sequenceStartContext({ ...doc, steps: [pause('only')] }), bare);
+  const migrated = validateDocument(doc), loop = migrated.steps[1];
+  assert.deepEqual(migrated.start_tool, loaded);
+  assert.deepEqual(loop.steps.map(s => s.kind), ['move', 'move', 'tool_change', 'wait', 'tool_change', 'move']);
+  assert.deepEqual(loop.steps.filter(motionStep).map(s => s.q), [away, dock.q, away]);
+  assert.deepEqual(loop.steps.map(s => s.tool_context), [loaded, loaded, bare, null, loaded, loaded]);
+  const saved = validateDocument(JSON.parse(JSON.stringify(migrated)));
+  assert.deepEqual(planSteps(saved.steps), planSteps(migrated.steps));
+  assert.equal(doc.steps[1].steps.length, 4);
 });
 
-test('Delta XYZ snapshots round trip inside repeats, select the starting tool, and undo edits', () => {
-  const step={id:'delta',kind:'delta_xyz',name:'Lift',delta_xyz:[.01,-.02,.03],speed:12,tool_context:{tool:'gripper',tool_scene:null}};
-  const doc={...defaultDocument(),steps:[pause('before'),block([step],3)]};
-  const restored=validateDocument(JSON.parse(JSON.stringify(doc)));
-  const child=restored.steps[1].steps[0];
-  assert.deepEqual(child.delta_xyz,step.delta_xyz);
-  assert.equal(child.speed,12);
-  assert.deepEqual(child.tool_context,step.tool_context);
-  assert.equal(sequenceProblem(restored.steps,'gripper'),'');
-  assert.deepEqual(sequenceStartContext({...doc,tool:'wingman'}),step.tool_context);
-  for(const delta of [[],[1,2],[0,0,0,0],[NaN,0,0],[Infinity,0,0],[true,0,0],['.01',0,0],[0,0,1.01]])
-    assert.throws(()=>validateDocument({...doc,steps:[{...step,delta_xyz:delta}]}));
-  const zero=validateDocument({...doc,steps:[{...step,delta_xyz:[0,0,0]}]});
-  assert.match(sequenceProblem(zero.steps,'gripper'),/nonzero/);
-  const history=createHistory();history.record(doc);
-  const changed={...doc,steps:[{...step,delta_xyz:[0,0,.05]}]};
-  assert.deepEqual(history.undo(changed),doc);
-  assert.deepEqual(history.redo(doc),changed);
+test('relative coordinates retain their axes and reject malformed vectors while allowing zero drafts', () => {
+  const restore = step => validateDocument({ ...project, steps: [step] }).steps;
+  assert.deepEqual(restore(delta)[0].frame, 'tool');
+  for (const delta_xyz of [[], [1, 2], [0, 0, 0, 0], [NaN, 0, 0], [true, 0, 0], ['.01', 0, 0]])
+    assert.throws(() => restore({ ...delta, delta_xyz }));
+  assert.throws(() => restore({ ...delta, frame: 'unknown' }));
+  const draft = restore({ ...delta, delta_xyz: [0, 0, 0] });
+  assert.match(sequenceProblem(draft, project.tool), /nonzero/);
 });
 
-test('Force moves round trip with bounded stroke and force, and set the starting tool', () => {
-  const step={id:'pull',kind:'force_xyz',name:'Pull out',delta_xyz:[.0018,.04995,.0012],force_n:35,speed:4,tool_context:{tool:'wingman',tool_scene:null}};
-  const doc={...defaultDocument(),tool:'wingman',steps:[pause('before'),step]};
-  const restored=validateDocument(JSON.parse(JSON.stringify(doc)));
-  assert.deepEqual(restored.steps[1].delta_xyz,step.delta_xyz);
-  assert.equal(restored.steps[1].force_n,35);
-  assert.equal(sequenceProblem(restored.steps,'wingman'),'');
-  assert.deepEqual(sequenceStartContext(doc),step.tool_context);
-  for(const force_n of [undefined,0,100.5,NaN,'35'])
-    assert.throws(()=>validateDocument({...doc,steps:[{...step,force_n}]}));
-  assert.equal(validateDocument({...doc,steps:[{...step,press:true}]}).steps[0].press,true);
-  assert.equal(validateDocument({...doc,steps:[{...step,press:false}]}).steps[0].press,false);
-  assert.equal(validateDocument({...doc,steps:[{...step,press_force_n:55}]}).steps[0].press_force_n,55);
-  for(const press_force_n of [0,100.5,'55',NaN])
-    assert.throws(()=>validateDocument({...doc,steps:[{...step,press_force_n}]}));
-  for(const press of ['yes',1,null])
-    assert.throws(()=>validateDocument({...doc,steps:[{...step,press}]}));
-  assert.throws(()=>validateDocument({...doc,steps:[{...step,delta_xyz:[.11,0,0]}]}));
-  assert.match(sequenceProblem([{...step,delta_xyz:[0,0,0]}],'wingman'),/direction and distance/);
-  assert.match(sequenceProblem([{...step,delta_xyz:[.08,.08,0]}],'wingman'),/limited to 100 mm/);
-});
-
-test('new straight-line steps carry the tool of the last movement, not the editor selection', async () => {
-  const { carriedToolContext } = await import('../web/src/sequence.js');
-  const carried={tool:'wingman',tool_scene:{configuration:'adapter',attachment:'attached',loads:{adapter:null}}};
-  const doc={...defaultDocument(),tool:'wingman',tool_scene:null,steps:[
-    {id:'a',kind:'move',name:'Pick up',q:[...HOME],tool_context:carried},pause('p'),
-    block([{id:'d',kind:'delta_xyz',name:'Out',delta_xyz:[0,.01,0],tool_context:carried}])]};
-  const context=carriedToolContext(doc);
-  assert.deepEqual(context,carried);
-  assert.notEqual(context,carried);  // a copy, not a shared snapshot
-  assert.deepEqual(carriedToolContext({...doc,steps:[pause('only')]}),{tool:'wingman',tool_scene:null});
+test('push steps retain one positive force or torque setting through import and planning', () => {
+  const push = { ...delta, kind: 'force_xyz', delta_xyz: [0, .15, 0] };
+  const restore = effort => validateDocument({ ...project, steps: [{ ...push, ...effort }] }).steps;
+  for (const effort of [{ force_n: .25 }, { force_n: 135 }, { torque_nm: 4.1 }]) {
+    const steps = restore(effort);
+    assert.equal(sequenceProblem(steps, project.tool), '');
+    assert.deepEqual(planSteps(steps), [{ ...push, ...effort, tool_context: bare }]);
+  }
+  for (const effort of [{}, { force_n: 0 }, { force_n: '35' }, { torque_nm: NaN },
+    { torque_nm: -2 }, { force_n: 30, torque_nm: 2 }]) assert.throws(() => restore(effort));
+  assert.match(sequenceProblem([{ ...push, force_n: 35, delta_xyz: [0, 0, 0] }], project.tool), /direction and distance/);
 });

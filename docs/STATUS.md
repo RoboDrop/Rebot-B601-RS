@@ -1,10 +1,7 @@
 # Project status
 
-Last updated 2026-12-17. This page says where Motion Studio stands: what works on
-the real arm, what is unverified or broken, the known issues, and the hardware
-checks still owed. Update it when one of those changes. Setup and architecture
-are in the [README](../README.md); day-to-day operation is in the
-[operator guide](operator-guide.md).
+Updated 2026-12-18. See the [README](../README.md) for setup and the
+[operator guide](operator-guide.md) for operating procedures.
 
 ## The system in one paragraph
 
@@ -17,37 +14,70 @@ server (planning, supervised execution, gravity support, Live sessions) plus a
 React/three.js UI. Nothing runs automatically: every powered run is explicitly
 confirmed, and the server never enables torque on startup.
 
-## Working (verified on the arm)
+## Program revision
+
+**Program** now shares poses, XYZ moves, repeats and pauses between planned
+and Live operation. **Record pose** writes a library pose and a program step.
+Offsets, moves and Live nudges support tool and base axes. **Calculate XYZ**
+copies a translation between two poses. **Starting tool** and explicit dock
+changes determine the carried load. Live refuses to skip a push or transfer.
+
+Planned checks cover self-contact, including the carried assembly. The fixed
+holder, docked tool and boxes are visual references. Live and manual jogging
+skip self-collision checking. Planned pushes use force or peak joint assist.
+The installed gravity profile and push calculations use rated motor torque.
+Live trip settings remain independent of assist. See [planned push](operator-guide.md#planned-push)
+for the automatic transfer constraints and trace fields.
+
+The offline Wingman calculator applies the installed link3 and link4 first
+moments to potential energy and gravity effort. Its mass matrix still comes
+from the rigid-body inertias. Command offsets and drive friction compensation
+belong to the controller and are excluded from the physics estimate.
+
+| Isolated startup comparison | Before | After |
+| --- | ---: | ---: |
+| Measured and planned starts match | 4.83 s | 1.51 s |
+| Slight start drift | 4.59 s | 1.83 s |
+
+These preflight measurements excluded CAN. They do not predict time from
+click to motion on the arm. Independent workers start concurrently. Gravity
+loads kinematics without collision meshes. An exact start needs no alignment
+move. Small differences take only the time required by the velocity,
+acceleration and jerk bounds.
+Fresh feedback, motor mode, watchdog and path checks still precede enable.
+
+## Earlier hardware evidence
+
+These measurements predate the Program revision. The updated behavior still
+needs supervised verification on the physical arm.
 
 | Area | State | Evidence |
 | --- | --- | --- |
 | Telemetry, supervised execution, powered hold, fault holds | In daily use; fault and timing holds latch a fixed powered hold with gravity support | `tests/test_hardware.py`, `test_studio_safety.py`; arm sessions 11-26 to 12-06 |
 | Planning: direct, RRT detours, straight Cartesian, force moves | Working. Docking sequence plan time 74 s → 24 s (parallel collision helpers, same density and margins) | `.runtime/analysis/perf-2026-12-01/` |
-| Tool change at the holder (taught poses, force moves, press to seat) | Cycles run 2026-12-03 with `projects/tool-change-cycle-taught-force-v4-2026-12-03.json`. Latch is not sensed | `.runtime/analysis/undock-2026-12-03/` |
+| Tool change at the holder | Historical cycles, including the retired final press, ran 2026-12-03 with `projects/tool-change-cycle-taught-force-v4-2026-12-03.json`. Latch is not sensed | `.runtime/analysis/undock-2026-12-03/` |
 | 200 Hz command rate | 0 skipped ticks, 0 overruns, lateness ≤ 0.43 ms; J2 tracking RMS −15 % vs 50 Hz | `.runtime/analysis/metal-inspired-2026-12-06/` |
 | Flow-through blending of Go-to-pose moves (opt-in) | Passes through poses at commanded speed; stopped time 3.96 → 1.46 s on Home → P1–P4 | same |
 | Drive torque-ripple feedforward (J1–J3) | 2026-12-06 refit: ripple left for the servo −65/−54/−21 %, 0.8–10 Hz wobble −48/−49/−11 % (J1/J2/J3) | `docs/hardware/drive-torque-ripple-2026-12-06.json` |
 | Straight Cartesian strokes | ±30 mm Y run, mean per stroke, 12-02 → 12-06 (200 Hz, refit ripple; before the 12-06 gravity refits): error vs plan 1.65 → 1.11 mm, sideways 1.19 → 1.03 mm, endpoint 1.09 → 0.86 mm, tool twist 0.49° → 0.37°, Z wobble 1.46 → 1.41 mm. The residual repeats every stroke (systematic): mostly J2 (0.31 mm of Z) and J4 (~0.2 mm sideways); J4 tracking RMS rose 0.11° → 0.15° | `.runtime/analysis/y-straightness-2026-12-02/results.md`, `.runtime/analysis/followups-2026-12-06/trace_y_mirrored.json` (`yrun.py`) |
-| Live tab (tape, nudges, force guard, back-off) | In use with Wingman and gravity support; no collision checking by operator decision | `tests/test_live_*.py` |
+| Live sessions, nudges, force guard and back-off | In use with Wingman and gravity support; no collision checking by operator decision | `tests/test_live_*.py` |
 | Live Guide / gravity teaching | J4 drift fixed (untouched J4 moved 0.04° in 10 s, was 16°). J2–J4 travel limit (45°, re-anchored at rest) stops runaway | `docs/hardware/gravity-distal-fit-2026-12-06.json`, `gravity-link3-fit-2026-12-06.json` |
-| Stiff steps (per-step **Stiff** on Go-to-pose, Move and Force steps; Live poses and moves) | Profile `stiff_gains` (kp 250 J1–J3 / 200 J4–J6, kd 10.7/12.9/12.9/5/5/5) blended over 0.3 s. Bare ±30 mm Y strokes, normal → stiff (12-06, 10 strokes each): error vs plan 1.47 → 1.00 mm, sideways 1.21 → 0.81 mm, Z wobble 1.55 → 1.07 mm, twist 0.42° → 0.28°, endpoint 0.91 → 0.60 mm; stroke torque noise unchanged, 0 overruns. Live stiff move verified (gains raised only while it ran) | `.runtime/analysis/wrist-tests-2026-12-06/` (`stiffrun.py`, `trace-ynormal/ystiff.json`, `live_stiff.py`) |
+| Retired higher-gain experiment | Profile `stiff_gains` (kp 250 J1–J3 / 200 J4–J6, kd 10.7/12.9/12.9/5/5/5) blended over 0.3 s. Bare ±30 mm Y strokes, normal → stiff (12-06, 10 strokes each): error vs plan 1.47 → 1.00 mm, sideways 1.21 → 0.81 mm, Z wobble 1.55 → 1.07 mm, twist 0.42° → 0.28°, endpoint 0.91 → 0.60 mm; stroke torque noise unchanged, 0 overruns. Live stiff move verified (gains raised only while it ran) | `.runtime/analysis/wrist-tests-2026-12-06/` (`stiffrun.py`, `trace-ynormal/ystiff.json`, `live_stiff.py`) |
 | Switch 2 Pro Controller jogging, rewind and redo | Working | operator guide |
-| Test suite | 523 Python tests (parallel shards) + 123 JS tests, fake motors, no CAN | `npm test` |
 
 ## Project holder location
 
 **Scene → Tool holder → Set holder** takes a snapshot of a saved Wingman pose
 or Go to pose step. One undoable edit updates the scene, pose library, sequence
 (including repeats) and Home. The planner still checks the coupling position,
-orientation and collision geometry on both sides of a transfer. The new
-location has no physical latch verification.
+orientation and self-contact on both sides of a transfer. A fixed holder is a
+transfer datum and visual reference. No sensor verifies the latch.
 
 ## Unverified: hardware checks owed
 
-These changes are live, but no arm run has measured them yet. Do them in a
-supervised session **before further tuning**, so that a regression can be traced
-to one change. (The untouched Guide retest was done 2026-12-06 as part of the J3
-tests; see the J3 entry under Known issues.)
+Keep these checks separate from tuning changes so the source of any regression
+is clear. The untouched Guide retest was completed on 2026-12-06 as part of the
+J3 investigation below.
 
 1. **Dock run at speed ~20** for the J2/J3 gravity slew change (2 → 6 N·m/s,
    commit 6acfc8d). Compare J2 tracking with
@@ -55,18 +85,20 @@ tests; see the J3 entry under Known issues.)
    limit barely binds, so the comparison must be at dock speed.
 2. **Gravity survey with a tool carried** (needs a pickup from the holder). All
    fits so far are bare-adapter.
-3. **Stiff steps on a real dock and undock** (adapter in the holder): mark the
-   slide and force strokes Stiff in the tool-change project and compare the
-   progress gate's lag and J1/J4 tracking with the 12-03 runs. Only bare free-air
-   strokes have been measured.
+3. **Revised execution and dock transfers.** Measure startup latency with the
+   physical drives. Compare assisted arrival, pull-out, progress and J1/J4 tracking
+   against the 12-03 traces using the commissioned gains. Prior runs used a
+   different final press and cannot verify this implementation.
+4. **Live controls.** Verify hand guidance → Pause → hand guidance, capture,
+   tool-frame nudges and contact behavior with the installed load.
 
 The Y-straightness rerun was done 2026-12-06 (table above). It predates the
 commanded-torque gravity refit, so another run is optional, not owed.
 
 ## Known issues
 
-- **J3 reports more torque than it is commanded; gravity is fitted in the wrong
-  units (found 2026-12-06).** Across 54 two-sided static holds on four survey days,
+- **J3 torque reporting differs from commanded torque (2026-12-06).**
+  Across 54 two-sided static holds on four survey days,
   J3's reported torque exceeds its MIT command (feedforward + kp·error + kd·velocity
   error) by **+0.226 ± 0.081 N·m** on average, independent of approach direction.
   It is **not a constant**: 3,884 static windows from 68 traces (11-26 to 12-06)
@@ -80,7 +112,7 @@ commanded-torque gravity refit, so another run is optional, not owed.
   J2 shows the same curve, and it changes sign with the torque. Over all 63 holds, for both
   RS06 joints, gap ≈ −0.07 + 0.32·tanh(τ/w) with w 2.2 (J3) / 3.3 (J2) N·m. It rises
   steeply below ~3 N·m and levels off near +0.25 above 4 N·m (`shape_fit.py`, evidence
-  `docs/hardware/torque-report-shape-2026-12-06.json`). Every gravity fit so far used *reported*
+  `docs/hardware/torque-report-shape-2026-12-06.json`). Gravity fits before that date used *reported*
   torque, but Guide and feedforward act in *commanded* torque. That mismatch
   explains the recurring J3 symptoms: Guide over-support, the parked equilibrium, the
   12-06 runaway, and the link3 fit forced to its bound.
@@ -88,12 +120,12 @@ commanded-torque gravity refit, so another run is optional, not owed.
     link3 [0.018, −0.024], link4 [0.046, 0], J2/J3 +0.109/+0.225. link3 sits at
     59 % of its bound, and the runaway mismatch is −0.01 N·m.
     Candidate file: `.runtime/analysis/j3-torque-2026-12-06/gravity.wingman.cmd-candidate.json`.
-  - **Test A** (six new two-sided holds, not used in either fit): the live profile
+  - **Test A** (six new two-sided holds, not used in either fit): the previous profile
     over-supports J3 by +0.15 N·m mean (RMS 0.18); the candidate gives +0.05
     (RMS 0.11). J2 is equal (RMS 0.12 for both).
-  - **Test B** (untouched Guide, live profile; also the owed Guide retest): no
+  - **Test B** (untouched Guide, previous profile, also the owed Guide retest): no
     runaway, no travel-limit stop. J3 jumped +1.8° in the first 0.5 s at J3 14°,
-    then held. At 50° and 70° it did not move. This matches the live profile's
+    then held. At 50° and 70° it did not move. This matches the previous profile's
     predicted over-support (+0.19, +0.06, +0.02 N·m). J4 moved ≤ 0.22° and J5 sank
     about 1° every time.
   - **Installed 2026-12-06** (operator approval): the commanded-torque profile in
@@ -118,8 +150,8 @@ commanded-torque gravity refit, so another run is optional, not owed.
   (limit 15 N, mostly −X). It trips, backs off 5 mm along the path (J2/J3 end
   ~1.3°/1.6° above Home: the "1.6° short" seen earlier) and drops the step, so
   "home" never completes. Reproduced twice (`live_home.py`, `trace-live-home.json`;
-  `live_stiff.py`). Until this is handled, end a Live tape just above the fold, or
-  raise that step's force limit, and release there.
+  `live_stiff.py`). Account for this contact when choosing the last Live pose. Support
+  the arm before releasing torque. A trip always requires an explicit next action.
 - **J5 gravity residual** ±0.3 N·m, unexplained and asymmetric (J4 −43° vs +43°,
   J5 ±46°), so no centre-of-mass term can fit it. **Not drive ripple:** the 12-06
   slow J4/J5 sweep (`wrist-tests-2026-12-06/`, `analyse_sweep.py`) found RS00
@@ -160,22 +192,22 @@ commanded-torque gravity refit, so another run is optional, not owed.
 - **Flaky tests under load.** `tests.test_live_session` and
   `tests.test_live_stream` can fail with "the planner missed its splice deadline"
   when the parallel suite runs on a loaded host; they pass when rerun alone.
-- **`hardware.py` is 3,158 lines** and is the single CAN owner. Splitting it is
+- **`hardware.py` is the single CAN owner.** Splitting it is
   deferred: it is live control code, and its source hash is part of every
   execution identity.
 
 ## Settled decisions: don't reopen without new evidence
 
-- **No Z lift on the dock slide.** Raising the path +1 mm jammed the tool and
-  faulted J4 (12-01). The press-down helps the tool slide out.
+- **Dock height matters.** Raising the path +1 mm jammed the tool and faulted
+  J4 (12-01). Program uses the supplied XYZ path without automatic vertical offsets.
 - **No drive-cogging cancellation in Guide.** It ran J3 away (12-06, reverted in
   f7aab6f). The J3 jump it targeted is gone since the commanded-torque gravity
   refit, so it is no longer needed. Any Guide feedforward change must first be
   tried with a travel limit or a hand on the arm.
 - **No ripple cancellation at the measured angle**, moving or in Guide: it acts as
   a delayed position-dependent spring and exposed the J3 runaway.
-- **Soft free-space wrist stays off.** Measured worse: J4 tracking 0.31° → 0.76°,
-  tool error 1.2 → 2.1 mm.
+- **Retired soft-wrist experiment.** J4 tracking RMS rose from 0.31° to 0.76°.
+  Tool error rose from 1.2 to 2.1 mm despite roughly 30% less torque jitter.
 - **400 Hz is evaluation-only.** Only 368 Hz is delivered (six blocking USB sends
   take ~1.9 ms of a ~2.3 ms tick); no tracking gain over 200 Hz.
 - **No C++/non-blocking CAN driver rewrite.** The drives close kp/kd internally;
@@ -187,8 +219,8 @@ commanded-torque gravity refit, so another run is optional, not owed.
   kd, while kd 14 raised at-rest torque noise ~45–55 % (J2 0.11 → 0.16, J3
   0.16 → 0.24 N·m). The ~3 Hz ringing seen before the 12-06 refits is no longer
   measurable (`analyse_kd.py`, `trace-kdA*/kdB*.json`).
-- **No absolute torque calibration** (known weight): gravity and feedforward are
-  fitted in commanded torque, so nothing depends on the drives' true torque scale.
+- **No absolute torque calibration.** Gravity and feedforward use commanded
+  torque. A known-weight test has not established an absolute force scale.
 - **Base tilt rejected** by the gravity fit; the pose-interpolated J2/J3 bias
   table (12-03) was replaced by physical link moments (12-06).
 - **Live sessions skip collision checking** (operator decision 12-03); the force
@@ -196,9 +228,9 @@ commanded-torque gravity refit, so another run is optional, not owed.
 
 ## Current control tuning
 
-All values are in `config/hardware.local.json` (tracked; git history is the
-record from 2026-12-06, and its `tuning_history` block summarises earlier
-changes) and `config/gravity.wingman.json`.
+The tracked hardware profile is `config/hardware.local.json`. Its `tuning_history`
+summarizes changes before 2026-12-06. Gravity uses `config/gravity.wingman.json`.
+Moving friction is implemented in `rebot_planner/hardware.py`.
 
 | Item | J1 | J2 | J3 | J4 | J5 | J6 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -207,8 +239,7 @@ changes) and `config/gravity.wingman.json`.
 | Moving friction FF (N·m) | 0.5 Coulomb | 0.07 + 1.2 N·m·s/rad viscous | 0.2 (+) / 0.4 (−) | – | – | – |
 | Ripple FF, 1st harmonic (N·m) | 0.41 | 0.44 | 0.23 | – | – | – |
 | Gravity slew (N·m/s) | 2 | 6 | 6 | 1 | 1 | 1 |
-| Stiff-step kp (steps marked Stiff) | 250 | 250 | 250 | 200 | 200 | 200 |
-| Stiff-step kd | 10.7 | 12.9 | 12.9 | 5.0 | 5.0 | 5.0 |
+| Rated torque (N·m) | 11 | 11 | 11 | 5 | 5 | 5 |
 
 - Command rate 200 Hz (50/100/200/400 selectable per session; Live ≤ 200 Hz; the
   force guard runs on its own 20 ms cadence).
@@ -219,8 +250,11 @@ changes) and `config/gravity.wingman.json`.
 - Gravity (fitted on commanded torque, 2026-12-06): link4 moment 0.046/0/0 kg·m,
   link3 0.018/−0.024/0 kg·m, J2/J3 constants +0.109/+0.225 N·m. Teaching gains kp 15 / kd 2.5.
 - J2/J3 torque reports differ from the command by a load-dependent amount (≈ −0.07 + 0.32·tanh(τ/w), w 2–3 N·m). The force guard currently removes a constant J3 +0.226 N·m (`reported_torque_offset`).
-- `stiff_gains` must lie between the commissioned gains and twice them, inside each
-  drive's MIT range; the commissioned kd sanity bound is 20.
+- The controller uses commissioned gains for playback and holds. Legacy
+  `stiff_gains` and `free_space_wrist` data are inactive. Teaching still has its
+  own transition. Rated load references are the RobStride
+  [RS06](https://www.robstride.com/products/robStride06) and
+  [RS00](https://robstride.com/products/robStride00) specifications.
 - RS00 drives cap kd at 5.0 and motorbridge clamps silently. The 12-01 change
   that set J4–J6 kd to 7.1/5.7/5.7 never took effect. hardware.py now rejects any
   gain outside a drive's range.

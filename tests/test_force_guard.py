@@ -93,9 +93,16 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             settings_for(30, False).floors_nm[0] = 0.  # Shared settings are read-only.
 
-    def test_force_outside_3_to_100_n_is_refused(self):
-        for bad in (2.99, 100.01, float('nan'), float('inf'), -5):
-            with self.subTest(force=bad), self.assertRaisesRegex(ValueError, 'between 3 and 100'):
+    def test_contact_threshold_is_operator_selected(self):
+        for value in (1, 110):
+            self.assertEqual(settings_for(value, False).force_n, value)
+        for value in (5e-324, 1e308):
+            guard = ForceGuard()
+            guard.start(0, 'test')
+            guard.update(0, vec(j1=1.), np.zeros(6), P20, None, settings_for(value, False))
+            json.dumps(guard.readout(), allow_nan=False)
+        for bad in (True, 0, float('nan'), float('inf'), -5, 10**400):
+            with self.subTest(force=bad), self.assertRaisesRegex(ValueError, 'positive and finite'):
                 settings_for(bad, False)
 
 
