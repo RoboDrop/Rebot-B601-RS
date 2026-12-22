@@ -862,6 +862,14 @@ If disabling fails, the error remains visible even after the adapter is released
 this does not confirm that torque is off. Support the arm and verify robot power
 is off before recovering a controller whose motor state cannot be read.
 
+If the CAN adapter is unplugged while the robot is connected and idle, the
+connection closes and the Studio shows `CAN adapter unplugged`. Plug it in, then
+connect again. A run or powered hold keeps its own fault handling instead.
+
+If the server stops answering, motor state is unknown. Support the arm, switch
+off robot power, then run `./stop-rebot.command` and type `OFF`. The start
+launcher refuses to start a second server over one that does not answer.
+
 Launchers reuse a running server. For updates, first confirm fresh feedback
 with every installed motor off and the controller idle. Preserve the trace,
 disconnect, wait for completion, then use the [normal launchers](../README.md#run-and-test)

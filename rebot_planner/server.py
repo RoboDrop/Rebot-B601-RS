@@ -4,12 +4,13 @@ import signal
 import threading
 import xml.etree.ElementTree as ET
 from functools import lru_cache
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 
-from .hardware import Hardware, geometry_pose, LIVE_SUPPORT_REQUIRED
+from .hardware import ADAPTER_CHECK_S, Hardware, geometry_pose, LIVE_SUPPORT_REQUIRED
 from .model import HOME, PROFILE, LOWER, ROOT, UPPER, VELOCITY, RobotModel, vector, configure_limits, tool_pose, robot_root
 from .planning import plan_sequence
+from .request_pool import RequestPool, READ_TIMEOUT_S, SEND_TIMEOUT_S
 from .force_guard import RATED_NM
 from .planning_worker import PlanningWorker, shared_collision_pool
 from .switch_controller import SwitchController
@@ -452,6 +453,8 @@ class Application:
 
 def handler(application):
     class Handler(SimpleHTTPRequestHandler):
+        timeout = READ_TIMEOUT_S
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(ROOT / "dist"), **kwargs)
 
@@ -485,7 +488,14 @@ def handler(application):
             return {f"{host}:{port}" for host in ("127.0.0.1", "localhost")
                              for port in (8776, 5178, self.server.server_port)}
 
+        def end_headers(self):
+            # The page names the hashed assets. A cached copy would keep loading an old build.
+            if getattr(self, "path", "").split("?", 1)[0] in ("/", "/index.html"):
+                self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
         def do_GET(self):
+            self.connection.settimeout(SEND_TIMEOUT_S)
             if self.headers.get("Host") not in self.allowed_hosts():
                 return self.json(403, {"error": "Host is not allowed"})
             if self.path == "/api/robot/wingman.urdf":
@@ -586,6 +596,7 @@ def handler(application):
                 if not 0 < length <= 1_000_000:
                     raise ValueError("Request size is invalid")
                 data = json.loads(self.rfile.read(length))
+                self.connection.settimeout(SEND_TIMEOUT_S)
                 if not isinstance(data, dict):
                     raise ValueError("Expected a JSON object")
                 result = application.post(self.path, data)
@@ -615,11 +626,30 @@ def main():
         parser.error("--hardware is required for execution")
     hw = Hardware(args.hardware, args.allow_physical_execution, gravity_profile_path=args.gravity_profile or 'auto')
     app = Application(hw)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(app))
+    server = RequestPool(("127.0.0.1", args.port), handler(app))
+    stopping = threading.Event()
+
+    def close():
+        stopping.wait()
+        server.shutdown()
+
+    def watch_adapter():
+        while not stopping.wait(ADAPTER_CHECK_S):
+            try:
+                if hw.release_lost_adapter():
+                    print("CAN adapter unplugged; idle connection closed", flush=True)
+            except Exception as exc:
+                print(f"Adapter check failed: {exc}", flush=True)
+
+    # Started now: a signal must not depend on creating a thread.
+    threading.Thread(target=close, daemon=True, name="server-shutdown").start()
+    threading.Thread(target=watch_adapter, daemon=True, name="adapter-watch").start()
 
     def stop(*_):
-        hw.stop()
-        threading.Thread(target=server.shutdown, daemon=True).start()
+        try:
+            hw.stop()
+        finally:
+            stopping.set()
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

@@ -3,8 +3,8 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from rebot_planner.hardware import Hardware
+from rebot_planner.request_pool import RequestPool
 from rebot_planner.server import Application, handler
 
 
@@ -12,7 +12,7 @@ class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = Application(Hardware())
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler(cls.app))
+        cls.server = RequestPool(("127.0.0.1", 0), handler(cls.app))
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.url = f"http://127.0.0.1:{cls.server.server_port}"
@@ -89,6 +89,13 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("--hardware", result["error"])
         self.assertIsNone(self.app.hardware.controller)
+
+    def test_the_page_is_revalidated_so_updates_load(self):
+        from rebot_planner.model import ROOT
+        if not (ROOT / "dist/index.html").exists():
+            self.skipTest("interface not built")
+        with urllib.request.urlopen(self.url + "/") as response:
+            self.assertEqual(response.headers["Cache-Control"], "no-cache")
 
     def test_stop_is_available_without_planner_lock(self):
         with self.app.planning_lock:

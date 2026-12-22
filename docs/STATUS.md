@@ -184,13 +184,20 @@ commanded-torque gravity refit, so another run is optional, not owed.
   0.5 ms GIL switch interval) but not eliminated: a 185 ms overrun on 12-01
   happened under heavy host load (tests and builds), and a 242 ms wait with almost
   no CPU has no identified trigger. Never run heavy work while motors are on.
-- **Server thread exhaustion (2026-12-04).** A live server reached 8,192
-  threads five minutes after start and failed every request. The suspected cause
-  is a request handler blocked on a lock (jog-input path) with
-  `ThreadingHTTPServer` spawning one stuck thread per poll. It recovered after an
-  adapter replug, and the root cause has not been found. The operator deprioritised
-  the investigation on 12-06. If `/api/status` stops answering, support the arm
-  before anything else.
+- **Server thread exhaustion (mitigated 2026-12-22).** The server log holds seven
+  lockups since mid-November. Each reached the macOS limit of 8,192 threads per
+  process, and then every request failed, Stop and Release included. One leak is
+  measured: with the CAN adapter absent, each failed PCBUSB 0.13 `CAN_Initialize`
+  leaves one thread behind, and MotorBridge 0.6.0 retries about seven times a
+  second. That reaches the limit in about 20 minutes. It fits the lockups but is
+  not proven for each one; the log does not record when the adapter was unplugged.
+  - Requests now use fixed threads (`request_pool.py`) with two reserved for Stop,
+    Release and Live halt. In simulation at the real thread limit the old server
+    reset every request and the new one answered Stop and Release in 1–2 ms.
+  - An idle connection closes within seconds of the adapter disappearing.
+  - Still open: a run, powered hold or recording keeps its connection, so the
+    library leaks until Release. Not yet tried with the physical adapter: unplug it
+    while connected with motors off, and expect `CAN adapter unplugged`.
 - **Workcell and model calibration.** The Nov 28 home fit leaves a 2.23 mm J4/J2
   gap and ~0.74° docked-face tilt. Probing (12-03) found the model-frame table
   dropping ~2.4 mm per 100 mm of reach; a −1.9° J2 offset only halves it, so

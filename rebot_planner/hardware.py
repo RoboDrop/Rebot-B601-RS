@@ -52,6 +52,9 @@ class ControlLoopOverrun(RuntimeError):
         self.tick, self.observed, self.stage = tick, observed, stage
 
 
+ADAPTER_LOST = 'CAN adapter unplugged. Plug it in, then Connect.'
+ADAPTER_CHECK_S = 2.
+
 TORQUE_FEEDBACK_NOTE = "Reported motor output torque estimate in N·m. Jaw force is unmeasured."
 TIMING_HOLD_REASON = 'Control timing interrupted; motion cancelled. Fixed powered hold requested.'
 
@@ -602,7 +605,7 @@ class Hardware:
         # File reads and hashes belong to construction, never to the motor loop.
         self.software = {
             "source_sha256": {name: hashlib.sha256((ROOT / "rebot_planner" / name).read_bytes()).hexdigest()
-                              for name in ("hardware.py", "control_timing.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "docking.py", "tool_loads.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py", "contact_managers.yaml", "force_guard.py")},
+                              for name in ("hardware.py", "control_timing.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "docking.py", "tool_loads.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py", "contact_managers.yaml", "force_guard.py", "request_pool.py")},
             "joint_profile_sha256": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
             "tool_assets_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in sorted((ROOT / "public/robot/tools/wingman").iterdir()) if p.suffix in (".stl", ".urdf", ".json")},
@@ -1017,6 +1020,72 @@ class Hardware:
         return ({**trace.snapshot(), "previous_traces": [item.snapshot() for item in previous]}
                 if trace else {"samples": [], "summary": {"samples": 0}})
 
+    def _adapter_devices(self):
+        """USB devices matching the configured CAN adapter model (macOS, read-only)."""
+        identity = self.config["adapter_usb"]
+        tree = plistlib.loads(
+            subprocess.check_output(["ioreg", "-a", "-p", "IOUSB", "-l"], timeout=5)
+        )
+        devices = []
+
+        def walk(nodes):
+            if isinstance(nodes, dict):
+                nodes = [nodes]
+            for node in nodes:
+                if (
+                    node.get("idVendor") == identity["vendor_id"]
+                    and node.get("idProduct") == identity["product_id"]
+                ):
+                    devices.append(node)
+                walk(node.get("IORegistryEntryChildren", []))
+
+        walk(tree)
+        return devices
+
+    def _idle_feedback_lost(self):
+        """No run, hold or recording owns the connection, and a motor is silent. Needs self.lock."""
+        if not self.controller or self.disconnect_requested or (self.worker and self.worker.is_alive()):
+            return False
+        snapshots = [motor.get_state_snapshot() for motor in self.motors]
+        return any(s is None or s.feedback_age_s > 0.3 for s in snapshots)
+
+    def release_lost_adapter(self):
+        """Close an idle connection whose USB adapter is gone. Sends no motor command.
+
+        MotorBridge 0.6.0 reopens a missing adapter about seven times a second
+        (pcan.rs reconnect_locked), and each failed PCBUSB 0.13 CAN_Initialize
+        leaks one thread. At that rate the 8,192-thread process limit is about
+        20 minutes away (docs/STATUS.md). A run, hold or recording keeps its
+        connection and its own fault handling. Returns True when it closed.
+        """
+        if self.bus_lock is None or sys.platform != "darwin" or not self.lock.acquire(blocking=False):
+            return False
+        try:
+            if not self._idle_feedback_lost():
+                return False
+            controller = self.controller
+        finally:
+            self.lock.release()
+        # Unpowered motors are silent too; only a missing USB device counts.
+        # No lock here: the lookup can take seconds, and Stop must not wait for it.
+        if self._adapter_devices() or not self.stop_lock.acquire(blocking=False):
+            return False
+        try:
+            if not self.lock.acquire(blocking=False):
+                return False
+            try:
+                if self.controller is not controller or not self._idle_feedback_lost():
+                    return False
+                unconfirmed = self.error if self.error.startswith('Disable failed:') else ''
+                self._close()
+                self.motor_states = []
+                self.error = f'{unconfirmed}. {ADAPTER_LOST}' if unconfirmed else ADAPTER_LOST
+                return True
+            finally:
+                self.lock.release()
+        finally:
+            self.stop_lock.release()
+
     def _claim_adapter(self):
         identity = self.config.get("adapter_usb")
         if sys.platform == "darwin":
@@ -1024,23 +1093,7 @@ class Hardware:
                 raise ValueError(
                     "Configure the dedicated USB adapter identity for macOS can0"
                 )
-            tree = plistlib.loads(
-                subprocess.check_output(["ioreg", "-a", "-p", "IOUSB", "-l"], timeout=5)
-            )
-            devices = []
-
-            def walk(nodes):
-                if isinstance(nodes, dict):
-                    nodes = [nodes]
-                for node in nodes:
-                    if (
-                        node.get("idVendor") == identity["vendor_id"]
-                        and node.get("idProduct") == identity["product_id"]
-                    ):
-                        devices.append(node)
-                    walk(node.get("IORegistryEntryChildren", []))
-
-            walk(tree)
+            devices = self._adapter_devices()
             if (
                 len(devices) != 1
                 or devices[0].get("locationID") != identity["location_id"]
@@ -1958,7 +2011,12 @@ class Hardware:
             self.worker = threading.Thread(
                 target=self._run, args=(plan,), daemon=True, name="rebot-execution"
             )
-            self.worker.start()
+            try:
+                self.worker.start()
+            except RuntimeError:  # Thread limit, before any motor was enabled.
+                self.worker = None
+                self._disable_all()
+                raise
             return {**self.status(), "lease": self.lease}
 
     def _check_abort(self):
@@ -1991,7 +2049,12 @@ class Hardware:
             self.phase = "recording"
             self.worker = threading.Thread(target=self._record_positions, daemon=True,
                                            name="rebot-passive-recording")
-            self.worker.start()
+            try:
+                self.worker.start()
+            except RuntimeError:  # Thread limit. Stop must not find a recording that never began.
+                self.worker, self.recording_active, self.phase = None, False, "ready"
+                self.survey.finish("Recording could not start")
+                raise
             return self.status()
 
     def stop_recording(self):
@@ -3173,7 +3236,11 @@ class Hardware:
             if self.controller and not (self.worker and self.worker.is_alive()):
                 self.phase = "stopping"
                 self.worker = threading.Thread(target=self._disable_all, daemon=True)
-                self.worker.start()
+                try:
+                    self.worker.start()
+                except RuntimeError:  # Thread limit: disable on this request's thread.
+                    self.worker = None
+                    self._disable_all()
         return self.status()
 
     def release(self):
@@ -3201,7 +3268,12 @@ class Hardware:
 
                 self.disconnect_worker = threading.Thread(
                     target=finish, daemon=True, name="rebot-disconnect")
-                self.disconnect_worker.start()
+                try:
+                    self.disconnect_worker.start()
+                except RuntimeError:  # Thread limit: finish on this request's thread.
+                    self.disconnect_worker = None
+                    finish()
+                    return self.status()
             pending = self.disconnect_worker
         pending.join(timeout=5)
         return self.status()

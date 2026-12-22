@@ -325,6 +325,11 @@ function App() {
       ? "Sequence completed. All motors disabled."
       : "Stopped. All motors disabled.");
   }, [active, hardware.phase, hardware.error, hardware.elapsed, plan?.duration]);
+  useEffect(() => {
+    // Disconnect reports its own failed motor disable with recovery advice.
+    if (hardware.phase === "disconnected" && hardware.error && !hardware.error.startsWith("Disable failed:"))
+      message(hardware.error, true);
+  }, [hardware.phase, hardware.error]);
   const liveTripKey = hardware.live?.trip ? JSON.stringify([hardware.live.trip.item_id, hardware.live.trip.force_n,
     hardware.live.trip.at_q, hardware.live.trip.backoff_done, hardware.live.trip.backoff_result]) : null;
   // Set by a force trip; only a fresh (non-repeat) nudge press clears it (liveNudgeGate).

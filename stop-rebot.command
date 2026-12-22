@@ -3,6 +3,7 @@
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 exec .venv/bin/python - <<'PY'
+import http.client
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,18 @@ try:
     state = json.load(urllib.request.urlopen(request, timeout=15))
 except urllib.error.HTTPError as exc:
     raise SystemExit(json.load(exc).get('error', str(exc)))
+except (OSError, http.client.HTTPException) as exc:
+    # No answer, so motor state cannot be read. Only the operator can confirm it.
+    print(f'Motion Studio is not answering ({exc}). Motor torque state is unknown.')
+    try:
+        with open('/dev/tty') as terminal:  # Standard input is this script.
+            print('Support the arm and switch off robot power. Type OFF to end the server: ', end='', flush=True)
+            confirmed = terminal.readline().strip() == 'OFF'
+    except OSError:
+        confirmed = False
+    if not confirmed:
+        raise SystemExit('No process was stopped.')
+    state = {'phase': 'disconnected'}
 deadline = time.monotonic() + 120
 while state['phase'] != 'disconnected' and time.monotonic() < deadline:
     time.sleep(0.5)
@@ -45,5 +58,5 @@ for _ in range(100):
         break
     time.sleep(0.1)
 else:
-    raise SystemExit('Adapter released, but server has not exited. Check before restarting.')
+    raise SystemExit(f'Server {pid} has not exited. Check before restarting.')
 PY

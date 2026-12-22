@@ -52,7 +52,7 @@ npm ci
 | `./start.sh` | Build and launch simulation only |
 | `./start-motion-studio.command` | Start/open the Studio with `config/hardware.local.json`; connection stays explicit |
 | `./start-rebot.command` | Start/open the Studio and connect telemetry; never enables torque |
-| `./stop-rebot.command` | Disable torque, disconnect and stop the launcher-owned server (support the arm first) |
+| `./stop-rebot.command` | Disable torque, disconnect and stop the launcher-owned server (support the arm first). If the server does not answer, asks you to confirm robot power is off |
 | `npm test` | Python suite in parallel shards (`scripts/run_tests.py`, `REBOT_TEST_JOBS`) plus `node --test` |
 | `npm run build` | Build the UI into `dist/` (meshes are served in place from `public/robot/`) |
 | `./scripts/physics.sh -m unittest tests.test_physics -v` | Offline physics tests (optional environment, `./scripts/physics.sh --install`) |
@@ -113,7 +113,7 @@ offline only: physics.py + scripts/calculate_physics.py (.runtime/physics-venv)
 | `control_timing.py` | macOS QoS, Mach deadline waits, GIL switch interval, timing/GC evidence; no CAN I/O |
 | `trace.py`, `joint_recording.py` | Run diagnostics, passive encoder recording and recorded-limit setup |
 | `switch_controller.py` | Nintendo Switch 2 Pro Controller reader (separate venv) |
-| `server.py` | Local HTTP API; never connects hardware at startup |
+| `server.py`, `request_pool.py` | Local HTTP API; never connects hardware at startup. Fixed request threads, two reserved for Stop, Release and Live halt |
 | `physics.py`, `benchmark.py` | Offline rigid-body and speed-sweep calculations |
 | `scripts/` | Launch helpers, `run_tests.py`, asset builders, ripple/gravity fitting, offline validation |
 | `public/robot/` | URDF, meshes, collision parts, shared `joint_profile.json`, Wingman runtime assets |
