@@ -71,12 +71,16 @@ export function migrateTransfers(doc, makeId) {
 }
 
 export const planSteps = steps => steps.map(({ live, id, steps: children, ...step }) =>
-  children ? { ...step, steps: planSteps(children) } : step);
+  // A distinct wire kind makes older servers reject the request instead of applying a default push.
+  children ? { ...step, steps: planSteps(children) } : step.dock_line ? { ...step, kind: 'dock_line' } : step);
 
 export const sequenceSize = steps => sequenceEntries(steps).length;
 export const executedStepCount = steps => steps.reduce((n, s) => n + (s.kind === 'loop' ? s.count * s.steps.length : 1), 0);
 export function sequenceProblem(steps, tool) {
   const entries = sequenceEntries(steps);
+  if (tool !== 'wingman' && entries.some(({step}) => step.dock_line)) return 'Dock line requires Wingman.';
+  if (entries.some(({step}) => step.dock_line && Math.hypot(...step.delta_xyz) < 1e-6))
+    return 'Dock line needs a direction and distance.';
   if (entries.some(({step}) => step.kind === 'delta_xyz' && Math.hypot(...step.delta_xyz) < 1e-6))
     return 'Move needs a nonzero XYZ distance.';
   if (entries.some(({step}) => step.kind === 'force_xyz' && Math.hypot(...step.delta_xyz) < 1e-6))

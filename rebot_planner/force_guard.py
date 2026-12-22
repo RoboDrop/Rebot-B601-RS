@@ -33,6 +33,11 @@ import numpy as np
 # https://www.robstride.com/products/robStride06
 # https://robstride.com/products/robStride00
 RATED_NM = np.array([11., 11., 11., 5., 5., 5.])
+# Peak (transient) torque, same order. RS06 36 N·m, RS00 14 N·m: RS06/RS00 user
+# manuals p.3 (docs/wingman-docking-plan.md, "Available torque"), matching the drives'
+# limitTorque registers. Only an explicit Dock line `peak_effort` row uses it
+# (operator direction 2026-12-19); its stall and 5 s arrival timeouts bound the time.
+PEAK_NM = np.array([36., 36., 36., 14., 14., 14.])
 # Per-joint floors on |d| (N·m). They catch contact on a link that the TCP force map
 # would mis-attribute. Model floors cover the free-air model residuals measured on
 # 2026-12-03 (J2 up to ~2 N·m moving); recorded floors cover pass-to-pass repeatability.

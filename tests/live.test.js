@@ -51,6 +51,7 @@ test('live queues keep planned pushes, transfers, mismatched loads and incomplet
   const bare = toolContext(project), carried = poseToolContext(project, bare, 'adapter');
   const change = { kind: 'tool_change', name: 'Pick up', id: 'change', tool_context: carried };
   for (const boundary of [
+    { ...move, kind: 'force_xyz', dock_line: true },
     { ...move, kind: 'force_xyz', force_n: 35 }, { ...move, kind: 'force_xyz', torque_nm: 2 },
     change, { ...move, tool_context: carried }, { ...move, delta_xyz: [0, 0, 0] },
     { kind: 'gripper', opening: .02 }, { kind: 'loop', count: 2, steps: [] },

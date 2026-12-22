@@ -306,6 +306,14 @@ class HeldExecutionTests(unittest.TestCase):
 
 
 class HoldPositionWindowTests(unittest.TestCase):
+    def test_high_rate_dock_can_prove_rest_without_shortening_the_window(self):
+        stable = _HoldPositionWindow(6)
+        for i in range(160):
+            result = stable.update([i]*6, [0.]*6, [0.]*7, i/400)
+            if i < 80:
+                self.assertFalse(result['settled'])
+        self.assertTrue(result['settled'])
+
     def sample(self, window, i, q, sequences=None, ages=None):
         return window.update(sequences or [i] * 7, ages or [0] * 7, q, 100 + .02 * i)
 

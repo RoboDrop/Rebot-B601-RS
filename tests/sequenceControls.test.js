@@ -128,3 +128,18 @@ test('holder placement offers saved poses and numbered repeat targets, excluding
   button(placed, 'Load docking pose', false);
   assert.doesNotMatch(render(Scene, { doc: defaultDocument() }), /Set holder/);
 });
+
+test('Dock line reuses XYZ controls and reports the estimate without a manual assist field', () => {
+  const step = {...doc.steps[1],kind:'force_xyz',dock_line:true};
+  const show = dock => render(Fields, {doc,q,step,number:2,result:{dock}});
+  assert.match(show(), /Unverified/);
+  const estimated = show({available_n:42.96,limiter:'J4',description:'Inner · bare wrist support'});
+  assert.match(estimated,/value="dock" selected="">Dock line/);
+  assert.match(estimated,/Available · 43.0 N · J4/);
+  assert.match(estimated,/Inner · bare wrist support/);
+  assert.match(estimated,/Step 2 delta Y millimeters/);
+  assert.match(estimated,/From two poses/);
+  assert.doesNotMatch(estimated,/Push force newtons|Peak assist torque|Live settings|type="checkbox"/);
+  assert.match(show({guard:true}),/Guarded withdrawal/);
+  assert.doesNotMatch(render(Fields,{doc:{...doc,tool:'gripper'},q,step:doc.steps[1],number:2}),/Dock line/);
+});

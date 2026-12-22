@@ -67,7 +67,7 @@ def _serve(pipe):
                     raise ValueError("Live pose collision: " + collision)
                 plan = (plan_jog(payload, model) if payload.get('jog_stream') else
                         plan_sequence(payload, model, deadline=job['deadline'], collision_pool=pool,
-                                      geometry=geometry))
+                                      geometry=geometry, gravity_profile=payload.get('_gravity_profile')))
                 pipe.send({"id": job["id"], "plan": plan})
             except Exception as exc:
                 pipe.send({"id": job["id"], "error": str(exc),

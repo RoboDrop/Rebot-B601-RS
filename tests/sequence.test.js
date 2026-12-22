@@ -5,7 +5,7 @@ import {
   sequenceEntries, executedStepCount, sequenceProblem, motionStep, planSteps,
 } from '../web/src/sequence.js';
 import { defaultDocument, validateDocument, HOME } from '../web/src/document.js';
-import { poseToolContext, toolContext, toolSceneAt } from '../web/src/toolScene.js';
+import { planToolScene, poseToolContext, toolContext, toolSceneAt } from '../web/src/toolScene.js';
 import { createHistory } from '../web/src/history.js';
 
 const pause = id => ({id, kind:'wait', name:id, seconds:1});
@@ -124,4 +124,42 @@ test('push steps retain one positive force or torque setting through import and 
   for (const effort of [{}, { force_n: 0 }, { force_n: '35' }, { torque_nm: NaN },
     { torque_nm: -2 }, { force_n: 30, torque_nm: 2 }]) assert.throws(() => restore(effort));
   assert.match(sequenceProblem([{ ...push, force_n: 35, delta_xyz: [0, 0, 0] }], project.tool), /direction and distance/);
+});
+
+test('Dock line round trips as a Wingman-only planned push with no manual effort or Live fallback', () => {
+  const line = {name:'Dock line',kind:'force_xyz',dock_line:true,frame:'tool',delta_xyz:[0,-.012,0]};
+  const doc = {...defaultDocument(),tool:'wingman',steps:[block([line])]};
+  const restored = validateDocument(JSON.parse(JSON.stringify(doc)));
+  const [step] = restored.steps[0].steps;
+  assert.ok(motionStep(step));
+  const [wire] = planSteps(restored.steps)[0].steps;
+  assert.equal(wire.kind,'dock_line');
+  assert.equal(wire.dock_line,true);
+  assert.deepEqual(wire.delta_xyz,line.delta_xyz);
+  assert.equal(wire.force_n,undefined);
+  assert.equal(wire.torque_nm,undefined);
+  assert.match(sequenceProblem(doc.steps,'gripper'),/Wingman/);
+  for (const patch of [{kind:'delta_xyz'}, {force_n:1}, {torque_nm:2}, {dock_line:1}])
+    assert.throws(() => validateDocument({...doc,steps:[{...line,...patch}]}),/sequence steps/);
+  assert.throws(() => validateDocument({...doc,tool:'gripper'}),/sequence steps/);
+  assert.throws(() => validateDocument({...doc,program_version:1}),/sequence steps/);
+  const tilted = validateDocument(JSON.parse(JSON.stringify({...doc,steps:[{...line,slot_tilt_rad:.005}]})));
+  assert.equal(planSteps(tilted.steps)[0].slot_tilt_rad,.005);
+  assert.equal(validateDocument({...doc,steps:[{...line,seat_push_m:.0003}]}).steps[0].seat_push_m,.0003);
+  assert.equal(validateDocument({...doc,steps:[{...line,peak_effort:true}]}).steps[0].peak_effort,true);
+  for (const patch of [{slot_tilt_rad:'x'}, {slot_tilt_rad:.005,dock_line:undefined,force_n:5}, {seat_push_m:-.001}, {peak_effort:false}, {seat_overtravel_m:-.001}, {peak_effort:true,dock_line:undefined,force_n:5}])
+    assert.throws(() => validateDocument({...doc,steps:[{...line,...patch}]}),/sequence steps/);
+});
+
+test('preview switches attachment at W2 and support at the paired W3 in each direction', () => {
+  const rack = {attachment:'docked'}, carried = {attachment:'attached'};
+  const plan = {tool_scene:rack,tool_changes:[
+    {start:1,load_transfer:{start:3},tool_scene:carried},
+    {start:9,load_transfer:{start:7},tool_scene:rack},
+  ]};
+  for (const t of [1,2,7,8]) {
+    assert.equal(planToolScene(plan,t),carried);
+    assert.equal(planToolScene(plan,t,true),rack);
+  }
+  for (const t of [0,3,4,9]) assert.equal(planToolScene(plan,t),planToolScene(plan,t,true));
 });

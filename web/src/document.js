@@ -177,6 +177,13 @@ export function validateDocument(d) {
   let stepCount = 0, changes = 0;
   function validStep(s, inLoop = false) {
     if (!s || !name(s.name)) return false;
+    if (s.dock_line !== undefined && (s.dock_line !== true || d.program_version !== 2 ||
+        d.tool !== "wingman" || s.kind !== "force_xyz" || s.force_n !== undefined || s.torque_nm !== undefined))
+      return false;
+    if (s.slot_tilt_rad !== undefined && (s.dock_line !== true || !Number.isFinite(s.slot_tilt_rad))) return false;
+    if (s.seat_overtravel_m !== undefined && (s.dock_line !== true || !Number.isFinite(s.seat_overtravel_m) || s.seat_overtravel_m < 0)) return false;
+    if (s.peak_effort !== undefined && (s.dock_line !== true || s.peak_effort !== true)) return false;
+    if (s.seat_push_m !== undefined && (s.dock_line !== true || !Number.isFinite(s.seat_push_m) || s.seat_push_m < 0)) return false;
     // Legacy programs may gain explicit transfer rows during migration.
     if ((s.kind === "tool_change" ? ++changes : ++stepCount) > MAX_SEQUENCE_STEPS) return false;
     if (s.kind === 'loop') return !inLoop && s.speed === undefined &&
@@ -194,7 +201,7 @@ export function validateDocument(d) {
           Number.isFinite(s.speed) && s.speed >= 0.05 && s.speed <= MAX_SPEED)) &&
         (["delta_xyz", "force_xyz"].includes(s.kind) ? Array.isArray(s.delta_xyz) && s.delta_xyz.length === 3 &&
           s.delta_xyz.every(n => Number.isFinite(n) && Math.abs(n) <= 1) &&
-          (s.kind !== "force_xyz" || (Number.isFinite(push) && push > 0 &&
+          (s.kind !== "force_xyz" || s.dock_line || (Number.isFinite(push) && push > 0 &&
             (s.force_n === undefined || s.torque_nm === undefined))) :
           s.kind === "move" ? qOk(s.q) :
           s.kind === "wait" ? Number.isFinite(s.seconds) && s.seconds > 0 && s.seconds <= 30 :

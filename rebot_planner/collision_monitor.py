@@ -18,7 +18,7 @@ class GravityPoseLag(RuntimeError):
     """Healthy worker result no longer represents the moving arm closely enough."""
 
 
-def _serve(pipe, limits, tool, gravity_profile, tool_scene, tool_scenes):
+def _serve(pipe, limits, tool, gravity_profile, tool_scene, tool_scenes, dock=False):
     q = None
     try:
         configure_limits(limits)
@@ -46,7 +46,11 @@ def _serve(pipe, limits, tool, gravity_profile, tool_scene, tool_scenes):
             if gravity is not None:
                 # Rigid model gravity (no measured bias) and the TCP force map from
                 # the same frames, returned together so both describe one pose.
-                effort, _, jacobian = gravity.evaluate_with_jacobian(q)
+                if dock:
+                    result['coupling'] = {}
+                    effort, _, jacobian = gravity.evaluate_with_jacobian(q, coupling=result['coupling'])
+                else:
+                    effort, _, jacobian = gravity.evaluate_with_jacobian(q)
                 result['gravity_nm'] = effort
                 result['force_map'] = gravity.force_map(jacobian).tolist()
             pipe.send(result)
@@ -62,13 +66,13 @@ def _serve(pipe, limits, tool, gravity_profile, tool_scene, tool_scenes):
 
 
 class _ModelWorker:
-    def __init__(self, *, tool, tool_scene, tool_scenes, gravity_profile=None):
+    def __init__(self, *, tool, tool_scene, tool_scenes, gravity_profile=None, dock=False):
         self.tool_index = 0
         self.tool_count = len(tool_scenes) if tool_scenes else 1
         context = multiprocessing.get_context("spawn")
         self.pipe, child = context.Pipe()
         self.process = context.Process(
-            target=_serve, args=(child, active_limits(), tool, gravity_profile, tool_scene, tool_scenes), daemon=True
+            target=_serve, args=(child, active_limits(), tool, gravity_profile, tool_scene, tool_scenes, dock), daemon=True
         )
         self.pending_since = None
         self.latest = None
@@ -198,7 +202,7 @@ class CollisionMonitor:
     """
 
     def __init__(self, obstacles, check_abort, tool="gripper", gravity_profile=None,
-                 check_collisions=True, tool_scene=None, tool_scenes=None):
+                 check_collisions=True, tool_scene=None, tool_scenes=None, dock=False):
         self.workers = []
         self.collision = self.gravity = None
         options = dict(tool=tool, tool_scene=tool_scene, tool_scenes=tool_scenes)
@@ -211,6 +215,8 @@ class CollisionMonitor:
                 self.workers.append(self.collision)
             if gravity_profile is not None:
                 check_abort()
+                if dock:
+                    options['dock'] = True
                 self.gravity = _ModelWorker(gravity_profile=gravity_profile, **options)
                 self.workers.append(self.gravity)
             for worker in self.workers:
@@ -249,6 +255,12 @@ class CollisionMonitor:
         if self.gravity is None:
             raise RuntimeError('Gravity result is stale or missing')
         return self.gravity.gravity_and_force_map(q)
+
+    def coupling(self, measured, since):
+        _, result = self.gravity._gravity_result(measured)
+        if self.gravity.latest_at < since:
+            return None
+        return result['coupling']
 
     def select_scene(self, index):
         for worker in self.workers:

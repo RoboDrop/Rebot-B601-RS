@@ -138,6 +138,142 @@ print(json.dumps({'gravity': GravityModel(model, profile).evaluate(DOCK)[0], 'tc
         with self.assertRaisesRegex(ValueError, 'J7 acceleration'):
             arm.inverse(DOCK, [0]*7, [0]*6+[1])
 
+    def dock_fixture(self, q, direction, scene=None):
+        """Linearized loaded arm, MIT servo and a synthetic 20 N/mm lateral guide."""
+        from scipy.spatial.transform import Rotation
+        from rebot_planner.model import coupling_transform
+        from rebot_planner.force_guard import RATED_NM
+        from tests.test_docking import KP, KD
+        arm = ArmPhysics(tool='wingman', tool_scene=scene)
+        mass, bias = arm.dynamics(q)
+        inv = np.linalg.inv(mass[:6,:6])
+        g = bias[:6]
+        j = np.empty((6,6))
+        for i, delta in enumerate(np.eye(7)[:6]*1e-6):
+            a, b = coupling_transform(q+delta), coupling_transform(q-delta)
+            j[:,i] = np.r_[a[:3,3]-b[:3,3], Rotation.from_matrix(a[:3,:3]@b[:3,:3].T).as_rotvec()]/2e-6
+        d = coupling_transform(q)[:3,:3] @ direction
+        d /= np.linalg.norm(d)
+        u = j[:3].T @ d
+        projector = np.eye(3) - np.outer(d,d)
+        move = dict(kind='dock', dock={'guard':False}, times=[0.,1.], start=0., end=1.,
+                    direction=d, normal=coupling_transform(q)[:3,2], unit=[u,u], jacobian=[j,j],
+                    flange_map=[np.linalg.inv(j.T)[:3]]*2, support_nm=[g,g], limits_nm=RATED_NM)
+        A = np.zeros((18,18))
+        A[:6,6:12] = np.eye(6)
+        A[6:12,:6] = -inv @ (np.diag(KP) + 20000*j[:3].T@projector@j[:3])
+        A[6:12,6:12] = -inv @ np.diag(KD)
+        A[6:12,12:] = inv
+        return move, A, j, g, d, u, projector
+
+    def test_dock_delayed_response_against_linear_fixture(self):
+        from scipy.linalg import expm
+        from rebot_planner.planning import ForceMoveSchedule
+        from tests.test_docking import W2, KP, KD
+        for sign in (1.,-1.):
+            move, A, j, g, d, u, projector = self.dock_fixture(np.array(W2), [0.,sign,0.])
+            dt = .005
+            tick = expm(A*dt)[:12]
+            control = ForceMoveSchedule(dict(force_moves=[move]), kp=KP, kd=KD)
+            history = [np.zeros(12)]*3
+            for step in range(320):
+                dq, dv = np.split(history[-3],2)  # 10 ms delay
+                tau = control.effort(.5, dq, np.zeros(6), g, dt, pd=-KP*dq-KD*dv,
+                                     gravity=g, velocity_error=-dv, age=2*dt)
+                load = -30*u + 3*j[2] if 20 < step < 180 else np.zeros(6)
+                history.append(tick @ np.r_[history[-1],tau+load])
+            held = np.array(history[135:180])[:,:6] @ j[:3].T
+            self.assertLess(np.ptp(held@d), .0001)
+            self.assertLess(max(np.linalg.norm(held@projector,axis=1)), .0003)
+            self.assertLess(np.linalg.norm(j[:3]@history[-1][:6]), .0001)
+
+    def test_loaded_prelock_under_resistance_then_sudden_release(self):
+        from scipy.linalg import expm
+        from rebot_planner.command_limits import POSITION_BIN_RAD
+        from rebot_planner.planning import ForceMoveSchedule
+        from tests.test_docking import PRELOCK, KP, KD
+        from tests.test_tool_teaching import estimated_scene
+        q = np.array(PRELOCK['desired_position'])
+        move, A, j, g, d, u, projector = self.dock_fixture(
+            q, PRELOCK['incoming_tool_delta_mm'], estimated_scene('adapter'))
+        for hz, noisy in ((50,False), (100,False), (200,False), (400,False), (200,True)):
+            with self.subTest(hz=hz, noisy=noisy):
+                dt = 1/hz
+                delay = max(1, round(.01*hz))
+                tick = expm(A*dt)[:12]
+                control = ForceMoveSchedule(dict(force_moves=[move]), kp=KP, kd=KD)
+                initial = np.array(PRELOCK['actual_position'])[:6] - q[:6]
+                history = [np.r_[initial,np.zeros(6)]] * (delay+1)
+                for step in range(4*hz):
+                    dq, dv = np.split(history[-delay-1],2)
+                    if noisy:
+                        dq = np.round((dq-initial)/POSITION_BIN_RAD)*POSITION_BIN_RAD + initial
+                        dv = dv + (-1)**step*np.array(PRELOCK['actual_velocity'][:6])
+                    tau = control.effort(1., dq, np.zeros(6), g, dt, pd=-KP*dq-KD*dv,
+                                         gravity=g, velocity_error=-dv, age=delay*dt,
+                                         dock_event={'dock_move':0})
+                    load = -40*u + 3*j[2] if step < 3*hz else np.zeros(6)
+                    history.append(tick @ np.r_[history[-1],tau+load])
+                xyz = np.array(history[-4*hz:])[:,:6] @ j[:3].T
+                held = xyz[2*hz:3*hz]
+                self.assertLess(max(np.linalg.norm(held,axis=1)), .001)
+                if not noisy:
+                    self.assertLess(np.ptp(held@d), .0001)
+                self.assertLess(np.linalg.norm(xyz[-1]), .0001)
+                self.assertEqual(control.dock_sample['dock_integral_n'], 0.)
+
+    def test_redock_lateral_load_arrival_and_stationary_transfer(self):
+        """Linearized guide with a constant disturbance balancing the recorded W2 miss."""
+        from scipy.linalg import expm
+        from rebot_planner import docking
+        from rebot_planner.command_limits import POSITION_BIN_RAD
+        from rebot_planner.hardware import _HoldPositionWindow, HOLD_TARGET_TOLERANCE
+        from rebot_planner.planning import (ForceMoveSchedule, DOCK_AXIS_TOLERANCE_M,
+                                            CARTESIAN_ANGULAR_TOLERANCE_RAD)
+        from rebot_planner.tool_loads import DOCK_SETTLE_TIMEOUT_S
+        from tests.test_docking import REDOCK, KP, KD
+        q = np.array(REDOCK['target'])
+        expected = docking.waypoint(q)
+        initial = (np.array(REDOCK['timeout_position']) - q)[:6]
+        move, A, j, g, _, u, projector = self.dock_fixture(q, [0., 1., 0.])
+        # Undo the fixture's own restoring force at the measured offset.
+        load = 20000*j[:3].T@projector@j[:3]@initial - REDOCK['estimated_static_nm']
+        for hz in (50, 100, 200, 400):
+            for noisy in (False, True):
+                with self.subTest(hz=hz, noisy=noisy):
+                    dt = 1/hz
+                    delay = max(1, round(.01*hz))
+                    tick = expm(A*dt)[:12]
+                    control = ForceMoveSchedule(dict(force_moves=[move]), kp=KP, kd=KD)
+                    window = _HoldPositionWindow(6)
+                    history = [np.r_[initial,np.zeros(6)]] * (delay+1)
+                    arrived = None
+                    for step in range(int((DOCK_SETTLE_TIMEOUT_S+1)*hz)):
+                        dq, dv = np.split(history[-delay-1], 2)
+                        if noisy:
+                            dq = np.round((dq-initial)/POSITION_BIN_RAD)*POSITION_BIN_RAD + initial
+                            dv = dv + (-1)**step*np.array(REDOCK['samples'][-1]['actual_velocity'][:6])
+                        rest = window.update([step]*6, [dt*delay]*6, dq, step*dt)
+                        if arrived is None or step == arrived+hz:
+                            ok = (rest['settled'] and np.all(abs(dq) <= HOLD_TARGET_TOLERANCE[:6])
+                                  and abs(u@dq) <= DOCK_AXIS_TOLERANCE_M
+                                  and docking.aligned(expected, docking.waypoint(q+np.r_[dq,0]), {},
+                                                      DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD))
+                            if arrived is not None:
+                                self.assertTrue(ok, 'lost alignment during transfer')
+                                break
+                            if ok:
+                                arrived = step
+                                self.assertLess(step*dt, DOCK_SETTLE_TIMEOUT_S)
+                        tau = control.effort(1., dq, np.zeros(6), g, dt, pd=-KP*dq-KD*dv,
+                                             gravity=g, velocity_error=-dv, age=delay*dt,
+                                             dock_event={'dock_move':0}, arrived=arrived is not None)
+                        if arrived is not None:
+                            self.assertGreater(control.dock_sample['dock_delivered_n'], 0.)
+                        history.append(tick @ np.r_[history[-1], tau+load])
+                    else:
+                        self.fail('W2 arrival and transfer never completed')
+
     def test_reject_invalid_physical_parameters(self):
         for p in [PhysicsParameters(payload_kg=-1),PhysicsParameters(armature=(0,)*7),PhysicsParameters(timestep=.1)]:
             with self.assertRaises(ValueError):build_xml(p)

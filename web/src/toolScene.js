@@ -32,10 +32,11 @@ export function visualSceneKey(toolConfiguration, scene) {
   return JSON.stringify([toolConfiguration, scene.configuration, scene.attachment,
     (scene.dock?.q ?? []).slice(0, 6).map(Number), (scene.tcp_m ?? []).map(Number)]);
 }
-export function planToolScene(plan, seconds) {
+export function planToolScene(plan, seconds, support = false) {
   let scene = plan?.tool_scene ?? null;
   for (const change of plan?.tool_changes ?? []) {
-    if (seconds < change.start) break;
+    const event = support ? (change.load_transfer ?? change) : change;
+    if (seconds < event.start) break;
     scene = change.tool_scene;
   }
   return scene;

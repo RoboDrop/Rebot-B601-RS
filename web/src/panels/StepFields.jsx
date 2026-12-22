@@ -69,19 +69,26 @@ function Stroke({ doc, q, step, change, result, number }) {
   const frame = step.frame ?? "base";
   const setDelta = delta_xyz => change({ delta_xyz });
   const push = step.kind === "force_xyz";
-  const unit = push ? (step.torque_nm != null ? "torque_nm" : "force_n") : "off";
+  const unit = step.dock_line ? "dock" : push ? (step.torque_nm != null ? "torque_nm" : "force_n") : "off";
   return <>
     <div className="fields">
       <FramePicker label="Move frame" frame={frame} set={frame => change({ frame })} />
       <select aria-label="Push mode" value={unit} onChange={e => {
         const mode = e.target.value;
         change({ kind: mode === "off" ? "delta_xyz" : "force_xyz",
-          name: ["Move", "Push"].includes(step.name) ? (mode === "off" ? "Move" : "Push") : step.name,
-          torque_nm: mode === "torque_nm" ? 1 : undefined, force_n: mode === "force_n" ? DEFAULT_PUSH_N : undefined });
+          dock_line: mode === "dock" || undefined,
+          name: ["Move", "Push", "Dock line"].includes(step.name)
+            ? (mode === "off" ? "Move" : mode === "dock" ? "Dock line" : "Push") : step.name,
+          torque_nm: mode === "torque_nm" ? 1 : undefined, force_n: mode === "force_n" ? DEFAULT_PUSH_N : undefined,
+          slot_tilt_rad: mode === "dock" ? step.slot_tilt_rad : undefined,
+          seat_push_m: mode === "dock" ? step.seat_push_m : undefined,
+          peak_effort: mode === "dock" ? step.peak_effort : undefined,
+          seat_overtravel_m: mode === "dock" ? step.seat_overtravel_m : undefined });
       }}>
         <option value="off">Move only</option>
         <option value="force_n">Push · N</option>
         <option value="torque_nm">Push · N·m</option>
+        {doc.tool === "wingman" && <option value="dock">Dock line</option>}
       </select>
     </div>
     <div className="fields three">
@@ -91,7 +98,37 @@ function Stroke({ doc, q, step, change, result, number }) {
       </label>)}
     </div>
     <BetweenPoses {...{doc, q, frame}} set={setDelta} />
-    {push && <div className="fields">
+    {step.dock_line && <div className="fields">
+      <label title="Set on the W2–W3 line. Tilt held through this transfer's seat, slot and outer line, about the in-plane axis across the slot. Positive moves the holder-side face edge toward the tool.">
+        Slot tilt · °
+        <Numeric optional aria-label={`Step ${number} slot tilt degrees`} value={step.slot_tilt_rad == null ? null : step.slot_tilt_rad * 180 / Math.PI}
+          placeholder="0" set={n => change({ slot_tilt_rad: n == null || n === 0 ? undefined : n * Math.PI / 180 })} />
+      </label>
+      <label title="Set on the W2–W3 line. Seat this transfer this far past W2 into the face (tool +Z). Include it in the line's Z.">
+        Seat push · mm
+        <Numeric optional min={0} aria-label={`Step ${number} seat push millimeters`} value={step.seat_push_m == null ? null : step.seat_push_m * 1000}
+          placeholder="0" set={n => change({ seat_push_m: n == null || n === 0 ? undefined : n / 1000 })} />
+      </label>
+      <label title="Return W3–W2 line only. Push as if the target continued this far past W2 along the slot, ramped in over the same distance. The path and arrival check stay at W2.">
+        Overtravel · mm
+        <Numeric optional min={0} aria-label={`Step ${number} overtravel millimeters`} value={step.seat_overtravel_m == null ? null : step.seat_overtravel_m * 1000}
+          placeholder="0" set={n => change({ seat_overtravel_m: n == null || n === 0 ? undefined : n / 1000 })} />
+      </label>
+      <label title="Rated: continuous motor torque. Peak: transient motor torque (36 N·m J1–J3, 14 N·m J4–J6) for this line, bounded by its stall and arrival timeouts and the 100 N changer limit.">
+        Effort
+        <select aria-label={`Step ${number} dock effort`} value={step.peak_effort ? "peak" : "rated"}
+          onChange={e => change({ peak_effort: e.target.value === "peak" || undefined })}>
+          <option value="rated">Rated</option>
+          <option value="peak">Peak</option>
+        </select>
+      </label>
+    </div>}
+    {step.dock_line && <output tabIndex={0} title={result?.dock?.description ??
+      "Plan a straight coupling move with automatic assist. Verify the slot, load and independent force protection before contact."}>
+      {result?.dock?.guard ? "Guarded withdrawal" : result?.dock?.available_n != null
+        ? "Available · " + result.dock.available_n.toFixed(1) + " N · " + result.dock.limiter : "Unverified"}
+    </output>}
+    {push && !step.dock_line && <div className="fields">
       <label title="Assist along the stroke. Torque selects the largest joint assist across the stroke.">
         {unit === "force_n" ? "Push · N" : "Peak assist · N·m"}
         <Numeric key={unit} aria-label={unit === "force_n" ? "Push force newtons" : "Peak assist torque"}

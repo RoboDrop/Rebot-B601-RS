@@ -56,7 +56,7 @@ class Application:
         context = tool_context(plan['tool'], scene)
         if not plan.get('pose_tools') and not same_installed_tool(context, tool_context(self.hardware.tool, self.hardware.tool_scene)):
             return
-        if scene is not None:
+        if scene is not None or plan.get("dock_protocol"):
             require_carried_load(scene)
             if not plan.get('load_analysis', {}).get('ready'):
                 raise ValueError('Install the isolated physics environment before planning loaded playback')
@@ -281,6 +281,10 @@ class Application:
             if data.get("tool", tool) != tool:
                 raise ValueError("Project tool differs from the installed tool. Select the matching tool in Settings while disconnected.")
             data = {**data, "tool": tool}
+            if path == '/api/plan':
+                # The isolated geometry worker must use the installed profile,
+                # including bias corrections, never a browser-supplied profile.
+                data['_gravity_profile'] = getattr(self.hardware, 'gravity_profile', None)
             scene = tool_scene(data.get('tool_scene'), tool)
             if held_planning:
                 # Branch before creating/accessing ANY parent-process geometry.
@@ -359,7 +363,8 @@ class Application:
                 # Saved poses are targets, not the robot's starting position.
                 # Read the start here so stale browser telemetry cannot choose it.
                 data = {**data, "start": list(state["actual"])}
-            plan = plan_sequence(data, model, collision_pool=shared_collision_pool())
+            plan = plan_sequence(data, model, collision_pool=shared_collision_pool(),
+                                 gravity_profile=getattr(self.hardware, 'gravity_profile', None))
             plan["start_source"] = source
             if hasattr(self.hardware, "bind_tool_plan"):
                 self.bind_tool_plan(plan)

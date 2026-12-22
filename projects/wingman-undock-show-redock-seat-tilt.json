@@ -1,0 +1,1214 @@
+{
+  "schema": 1,
+  "model": "B601-RS",
+  "name": "Wingman · Undock, show and redock · Adapter · retaught · seat tilt",
+  "speed": 6,
+  "q": [
+    -0.05833679011449205,
+    -0.010003209139612139,
+    -0.011275519539326997,
+    0.001093318452905475,
+    -0.012962048946377756,
+    -2.6706247452169767,
+    0
+  ],
+  "poses": [
+    {
+      "name": "ShowOffTool",
+      "q": [
+        0.065457697723061,
+        0.568038291880395,
+        0.63672815290431,
+        0.0008436493517365307,
+        -0.012962136359419674,
+        -2.670624751597643,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      },
+      "id": "253c7d89-5878-43a9-b682-0ef67ae2ee0a"
+    },
+    {
+      "id": "03f7d730-b355-4eeb-a230-7b367a2a6fea",
+      "name": "HighAboveToolChanger",
+      "q": [
+        0.8072001602763793,
+        1.390578085534272,
+        1.1512401222690631,
+        -1.2749744699546106,
+        0.0010583947725881432,
+        -1.8376304510586288,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "d68ceb7b-82c3-4c38-b6a8-9c9fa71ad434",
+      "name": "Docked",
+      "q": [
+        0.8083892525173724,
+        1.3991617825231515,
+        0.8961274624016369,
+        -0.9659769536519889,
+        0.0031446621869690716,
+        -1.8391809426248074,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "513299ad-3248-40cd-82e2-2921ad4c69b4",
+      "name": "HalfDocked",
+      "q": [
+        0.7723392308689654,
+        1.3669466641149484,
+        0.8715837597992504,
+        -0.9897544385457877,
+        0.007363109209109098,
+        -1.8602746687829494,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "e37e8fc2-09df-4367-a883-fe36bb2d82a0",
+      "name": "Undocked",
+      "q": [
+        0.7627518237568438,
+        1.3642621901235543,
+        0.8681322932388866,
+        -1.011997938301647,
+        0.022320920892525464,
+        -1.8606581650674343,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "552bc41a-da25-43ff-b57d-eb146e49795f",
+      "name": "ClearOfDock",
+      "q": [
+        0.6323589743115008,
+        1.2607155707082711,
+        0.7914302349236095,
+        -1.044596552994335,
+        0.021170435764361173,
+        -1.9906675182282925,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "name": "Docked_retaught",
+      "q": [
+        0.8087727488018572,
+        1.400695767661091,
+        0.8988134265091503,
+        -0.9747981430555228,
+        0.002377672411967069,
+        -1.8326615057885647,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "name": "HalfDocked_retaught",
+      "q": [
+        0.7750236452557147,
+        1.367713656683918,
+        0.8735012412216747,
+        -0.9928231240774039,
+        0.01580150268273428,
+        -1.8575901947915554,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "name": "Undocked_retaught",
+      "q": [
+        0.765052801463753,
+        1.3665631678304635,
+        0.8704332709457958,
+        -1.012381434586132,
+        0.013115538575220853,
+        -1.8679445944726467,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "kind": "move",
+      "name": "HighAboveToolChanger",
+      "q": [
+        0.8072001602763793,
+        1.390578085534272,
+        1.1512401222690631,
+        -1.2749744699546106,
+        0.0010583947725881432,
+        -1.8376304510586288,
+        0
+      ],
+      "id": "7ec2ca29-5e7e-4b28-9d5a-8f6cf8dbfb05",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "kind": "move",
+      "name": "W1 · Aligned (tilt out)",
+      "q": [
+        0.8119251297198387,
+        1.379900311193502,
+        1.0078808581044674,
+        -1.1115682776728386,
+        0.010324175408134661,
+        -1.8294657799191039,
+        0.0
+      ],
+      "id": "e796622b-d2ce-42bd-aaff-0ee49c301624",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "4ae485b5-0727-4552-bd4b-a9313c235c24",
+      "name": "W2 · Docked (tilt out)",
+      "kind": "force_xyz",
+      "dock_line": true,
+      "frame": "tool",
+      "delta_xyz": [
+        0,
+        0,
+        0.03
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "kind": "tool_change",
+      "name": "Pick up Adapter",
+      "id": "347992b7-1524-4f1a-8609-122ad05175e4",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "5d01f166-f1fd-480d-9ce9-e3ab4fcb8dc7",
+      "name": "W3 · Pre-lock (tilt out)",
+      "kind": "force_xyz",
+      "dock_line": true,
+      "frame": "tool",
+      "delta_xyz": [
+        0,
+        -0.012,
+        0
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      },
+      "slot_tilt_rad": 0.010471975511965976
+    },
+    {
+      "id": "a264703d-df48-4d47-8324-ca749ae1abc9",
+      "name": "W4 · Clear (tilt out)",
+      "kind": "force_xyz",
+      "dock_line": true,
+      "frame": "tool",
+      "delta_xyz": [
+        0,
+        -0.058,
+        -0.003
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "kind": "move",
+      "name": "ShowOffTool",
+      "q": [
+        0.065457697723061,
+        0.568038291880395,
+        0.63672815290431,
+        0.0008436493517365307,
+        -0.012962136359419674,
+        -2.670624751597643,
+        0
+      ],
+      "id": "2833e317-80b7-46ad-b30b-c589335802ff",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "kind": "wait",
+      "id": "34480e46-4110-4306-b313-c22e70b865f7",
+      "name": "Show tool",
+      "seconds": 2
+    },
+    {
+      "kind": "move",
+      "name": "W4 · Return (tilt in)",
+      "q": [
+        0.5246186718875643,
+        1.2220557984505687,
+        0.76437182709549,
+        -1.0148206332472838,
+        -0.013343351938472784,
+        -2.1167106159006535,
+        0.0
+      ],
+      "id": "45a8f0a5-c3a0-4670-a7c0-7d309e8870fb",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "2d1615ee-bb5a-4c1e-ab0a-04806fd28d3c",
+      "name": "W3 · Pre-lock (tilt in)",
+      "kind": "force_xyz",
+      "dock_line": true,
+      "frame": "tool",
+      "delta_xyz": [
+        0,
+        0.058,
+        0.003
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "4cf2056f-b502-4576-b7eb-a1170acd6aad",
+      "name": "W2 · Docked (tilt in, push, peak)",
+      "kind": "force_xyz",
+      "dock_line": true,
+      "frame": "tool",
+      "delta_xyz": [
+        0,
+        0.012,
+        0.0005
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "attached",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {
+            "adapter": {
+              "mass_kg": 0.156,
+              "com_m": [
+                7.980603815684026e-08,
+                0.0003645198222867408,
+                -0.005563212583335279
+              ],
+              "inertia_kg_m2": [
+                [
+                  5.4377684239356246e-05,
+                  1.465817488470961e-10,
+                  -9.685227478445032e-11
+                ],
+                [
+                  1.465817488470961e-10,
+                  5.3854930212014976e-05,
+                  3.955690086291001e-07
+                ],
+                [
+                  -9.685227478445032e-11,
+                  3.955690086291001e-07,
+                  9.751036260532486e-05
+                ]
+              ],
+              "source": "Estimate: TripleA Wingman tool side 156 g; uniform supplier CAD volume for COM/inertia. No printed harness. See docs/hardware/wingman-tool-load-estimates-2026-11-30.json."
+            }
+          },
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      },
+      "slot_tilt_rad": -0.010471975511965976,
+      "seat_push_m": 0.0005,
+      "peak_effort": true
+    },
+    {
+      "kind": "tool_change",
+      "name": "Return Adapter",
+      "id": "3b7fdf6a-ee85-4f7d-be07-08beee810a43",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "id": "bac9097e-5ba6-48ea-a78f-fc572869a221",
+      "name": "W1 · Withdraw (tilt in)",
+      "kind": "force_xyz",
+      "dock_line": true,
+      "frame": "tool",
+      "delta_xyz": [
+        0,
+        0,
+        -0.03
+      ],
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "kind": "move",
+      "name": "HighAboveToolChanger",
+      "q": [
+        0.8072001602763793,
+        1.390578085534272,
+        1.1512401222690631,
+        -1.2749744699546106,
+        0.0010583947725881432,
+        -1.8376304510586288,
+        0
+      ],
+      "id": "fb3d3fdd-8b79-4b10-b89a-5a1a258baa8a",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    },
+    {
+      "kind": "move",
+      "name": "Home",
+      "q": [
+        -0.05833679011449205,
+        -0.010003209139612139,
+        -0.011275519539326997,
+        0.001093318452905475,
+        -0.012962048946377756,
+        -2.6706247452169767,
+        0
+      ],
+      "id": "6c0455a2-fbbe-4839-b2f2-1edb73d283e0",
+      "tool_context": {
+        "tool": "wingman",
+        "tool_scene": {
+          "configuration": "adapter",
+          "attachment": "docked",
+          "dock": {
+            "name": "Docked_retaught",
+            "q": [
+              0.8087727488018572,
+              1.400695767661091,
+              0.8988134265091503,
+              -0.9747981430555228,
+              0.002377672411967069,
+              -1.8326615057885647,
+              0
+            ]
+          },
+          "loads": {},
+          "tcp_m": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    }
+  ],
+  "obstacles": [],
+  "freeze_orientation": false,
+  "ramp": 0.25,
+  "tool": "wingman",
+  "homes": {
+    "gripper": [
+      0,
+      1.2,
+      1.6,
+      0,
+      0,
+      0,
+      0.025
+    ],
+    "wingman": [
+      -0.05833679011449205,
+      -0.010003209139612139,
+      -0.011275519539326997,
+      0.001093318452905475,
+      -0.012962048946377756,
+      -2.6706247452169767,
+      0
+    ]
+  },
+  "tool_scene": {
+    "configuration": "adapter",
+    "attachment": "docked",
+    "dock": {
+      "name": "Docked_retaught",
+      "q": [
+        0.8087727488018572,
+        1.400695767661091,
+        0.8988134265091503,
+        -0.9747981430555228,
+        0.002377672411967069,
+        -1.8326615057885647,
+        0
+      ]
+    },
+    "loads": {},
+    "tcp_m": [
+      0,
+      0,
+      0.006
+    ]
+  },
+  "home_tool_contexts": {
+    "gripper": null,
+    "wingman": {
+      "tool": "wingman",
+      "tool_scene": {
+        "configuration": "adapter",
+        "attachment": "docked",
+        "dock": {
+          "name": "Docked_retaught",
+          "q": [
+            0.8087727488018572,
+            1.400695767661091,
+            0.8988134265091503,
+            -0.9747981430555228,
+            0.002377672411967069,
+            -1.8326615057885647,
+            0
+          ]
+        },
+        "loads": {},
+        "tcp_m": [
+          0,
+          0,
+          0.006
+        ]
+      }
+    }
+  },
+  "live": {
+    "steps": [
+      {
+        "id": "17f99692-7042-4de8-9e25-79f8720b3fa3",
+        "kind": "move",
+        "name": "Move 0 / 20 / 0 mm",
+        "delta_m": [
+          0,
+          0.02,
+          0
+        ],
+        "speed": 0.5,
+        "force_n": 40,
+        "dwell_s": 0,
+        "baseline": null,
+        "frame": "base"
+      },
+      {
+        "id": "7795d345-2957-4f0b-9ca4-f3650bd0f298",
+        "kind": "move",
+        "name": "Move 0 / −20 / 0 mm",
+        "delta_m": [
+          0,
+          -0.02,
+          0
+        ],
+        "speed": 0.25,
+        "force_n": 58,
+        "dwell_s": 0,
+        "baseline": null,
+        "frame": "base"
+      }
+    ],
+    "backoff_mm": 10,
+    "nudge_mm": 5,
+    "speed": 0.5,
+    "stiffness": 74,
+    "cartesian_impedance": true,
+    "frame": "base"
+  },
+  "blend": false,
+  "program_version": 2,
+  "start_tool": {
+    "tool": "wingman",
+    "tool_scene": {
+      "configuration": "adapter",
+      "attachment": "docked",
+      "dock": {
+        "name": "Docked_retaught",
+        "q": [
+          0.8087727488018572,
+          1.400695767661091,
+          0.8988134265091503,
+          -0.9747981430555228,
+          0.002377672411967069,
+          -1.8326615057885647,
+          0
+        ]
+      },
+      "loads": {},
+      "tcp_m": [
+        0,
+        0,
+        0.006
+      ]
+    }
+  }
+}

@@ -175,6 +175,109 @@ requests a powered hold. The trace records `force_nm`, stroke progress and
 lag statistics in `force_moves.strokes`, and the joint and effort that caused
 any assist drop in `force_moves.dropped`. Transfer waits appear in `dock_waits`.
 
+### Dock line
+
+With Wingman selected, add **Move XYZ** or **Push XYZ** and select **Dock line**
+in the existing mode menu. Choose tool or base axes, enter XYZ or use
+**From two poses**, and use **Plan sequence**. The line begins at its own
+start, keeps its orientation and controls the center of the mating face.
+Calculate XYZ copies only the displacement, including when one recording
+has a different load. Check **Starting tool** against the actual wrist.
+A standalone line changes no tools. Live stops at a Dock line.
+
+For a tool change use all three Dock lines and one explicit **Tool change**.
+A wait may separate rows. Each line must meet the next waypoint at the
+taught orientation. A missed datum requires correcting the path or teaching
+the reference with physical evidence.
+
+| Pickup, starting bare at W1 | Return, starting loaded at W4 |
+| --- | --- |
+| W1 → W2 along tool +Z, at least 25 mm | W4 → W3 along the verified slot approach |
+| **Tool change** to Adapter or Pipette | W3 → W2 straight in, 12 mm |
+| W2 → W3 straight out, 12 mm | **Tool change** to Bare wrist |
+| W3 → W4 until at least 70 mm along the slot from W2 | W2 → W1 along tool −Z, at least 25 mm, guarded without assist |
+
+**Slot tilt** (degrees) and **Seat push** (mm) are set on a transfer's W2–W3
+line and define its seat: W2 tilted about the in-plane axis across the slot
+(positive moves the holder-side face edge toward the tool) and pushed into
+the face along tool +Z. The tilt holds on every leg of that transfer, at
+W1, W2, W3 and W4, so its Go-to-pose W1 or W4 must carry it. The push
+applies at W2 only: include it in the W2–W3 line's Z and the W1 line.
+Operator direction 2026-12-19 to counter undetected arm flex in the slot;
+values are explicit, never automatic, and W3 and W4 stay on the holder geometry.
+
+**Effort · Peak** on a Dock line uses the motors' transient torque (RS06
+36 N·m, RS00 14 N·m, `force_guard.PEAK_NM`) instead of rated torque for that
+line only. The 100 N changer limit, stall timeout, 5 s arrival check and
+temperature checks still apply. Use it for the final insertion, not routinely.
+
+**Overtravel · mm** (return W3–W2 line only) makes the force law push as if
+the target continued that far past W2 along the slot, ramped in over the
+same distance before W2. The path, arrival check and Tool change stay at
+W2; the push holds through the arrival check and transfer and never carries
+into the withdrawal. Operator direction 2026-12-19.
+
+W2 is the fully seated holder reference. Measure the slot direction in the
+coupling plane. Keep any verified incline on the outer W3–W4 leg; the slot itself stays flat apart from an explicit Seat push at W2.
+The marked change uses the 20 mm/s profile. At W2 self-contact geometry
+changes. On the inner leg the model assigns the removable weight to the
+holder and keeps the attached geometry. At W3 the gravity worker switches
+load during a one-second stationary interval. The drive support slews at
+the installed rate. Departure requires fresh worker results, a completed
+ramp and settled alignment. Each endpoint uses the existing 1 mm and
+0.01 rad Cartesian criteria plus the joint and settle checks. These
+criteria do not establish mechanical clearance.
+
+**Available** estimates axial force at the weakest point. Focus or hover
+for direction, load and assumptions. The drive springs and damping stay
+commissioned. Feedback corrects sideways and rotational error. Path progress
+slows as the face deviates and pauses outside the existing 1 mm cross-track
+or 0.01 rad orientation tolerance. The stall clock still runs. Dock line
+has no catch-up acceleration. It recomputes signed headroom for feedforward
+and estimated total drive effort each tick, including friction, ripple and
+drive feedback. After the immediate alignment correction, it preserves
+feasible forward pressure and uses remaining torque to correct persistent
+drift across the line. While off line and lateral error dominates, it pauses
+further axial buildup. If resistance pushes the arm back, it can still
+oppose that lag at the fixed target. The first joint or changer constraint
+determines the available effort. See [RobStride ratings](https://github.com/RobStride/Product_Information)
+and [the return replay](wingman-docking-plan.md#final-insertion-at-w2).
+
+Dock line keeps correcting at the fixed endpoint during the five-second
+arrival check. Its pressure no longer fades with plan time. Existing pressure
+can continue through an immediately adjoining stationary transfer.
+A small encoder crossing within the projected command and report resolution
+preserves pressure. A resolvable lead, a resolved forward step through zero
+or loss of immediate alignment authority clears stored axial pressure.
+After verified arrival, forward pressure cannot accumulate further. Lateral
+correction can build again if position drifts outside tolerance during the
+transfer. The final measured check and deadline still apply.
+It never carries into a new stroke, an ordinary pause, Stop or fault hold.
+Withdrawal after returning the tool remains unassisted.
+A stall, lost feedback or failed handoff still requests a powered hold.
+
+**Before contact**, verify independent force limiting and stopping under
+the [Wingman guide §9.7](https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_User-Guide.pdf#page=53).
+The automatic-change calculation includes an estimated 100 N flange constraint.
+Impact, real force, latch state and holder load sharing are unmeasured.
+A powered hold may sustain contact. Verify the slot, actual assembly mass and
+balance, face clearance and stopping on an instrumented fixture first.
+Sudden unloading can produce overshoot before fresh feedback arrives.
+Keep hands clear of the arm and fixture during motion and powered holds.
+
+In traces, `tool_index` follows attachment and `support_index` follows the
+selected gravity target. `gravity_nm` shows the ramp. `dock_waits` records
+arrival and transfer checks. Assisted samples include `dock_cross_m`,
+`dock_tilt_rad`, `dock_spin_rad`, `dock_alignment` (immediate spring fraction),
+`dock_transverse_n` and `dock_transverse_integral_n` (allocated lateral
+command magnitude and its integral component), `dock_advance` (alignment
+multiplier on path speed),
+`dock_requested_n`, `dock_delivered_n` (allocated axial command),
+`dock_available_n` (instantaneous axial headroom after alignment),
+`dock_integral_n` (retained pressure contribution) and
+`dock_limiter` (0 unrestricted, 1–6 joint, −1 flange). See the
+[calculation and verification plan](wingman-docking-plan.md).
+
 ### Files, view and shortcuts
 
 Projects autosave under `rebot-project-v1` in browser storage. Keep one

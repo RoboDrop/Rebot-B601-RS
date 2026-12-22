@@ -21,7 +21,8 @@ def identity(config):
              ROOT / 'public/robot/tools/wingman/manifest.json',
              ROOT / 'public/robot/tools/wingman/attachments/manifest.json']
     files += [ROOT / 'rebot_planner' / name for name in
-              ('gravity.py', 'hardware.py', 'model.py', 'collision_monitor.py', 'command_limits.py', 'tool_loads.py')]
+              ('gravity.py', 'hardware.py', 'model.py', 'collision_monitor.py', 'command_limits.py', 'tool_loads.py',
+               'docking.py', 'planning.py')]
     data = {'files': {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
             'hardware': {k: config.get(k) for k in
                          ('tool', 'model_sign', 'model_offset', 'joint_limits', 'kp', 'kd', 'control_hz')}}
@@ -296,7 +297,7 @@ class GravityModel:
         if len(self.moments) != len(corrections):
             raise ValueError('link_moment_corrections names a link outside this gravity chain.')
 
-    def _evaluate(self, q, jacobian):
+    def _evaluate(self, q, jacobian, coupling=None):
         frames = self.model.state(q).link_transforms
         axes, origins = [], []
         for name in NAMES[:6]:
@@ -327,25 +328,34 @@ class GravityModel:
             return effort, energy, None
         # Same frames as the gravity sum: no extra FK. All six joints are revolute
         # and upstream of the TCP, so column i = axis_i x (p_tcp - origin_i).
-        tcp = frames[self.model.tcp_link].translation()
+        if coupling is not None:
+            frame = frames['wingman_tcp']
+            coupling.update(xyz=frame.translation().tolist(), rotation=frame.rotation().tolist())
+        tcp = frames['wingman_tcp' if jacobian == 'coupling' else self.model.tcp_link].translation()
         matrix = np.column_stack([np.cross(axes[i], tcp - origins[i]) for i in range(6)])
         if not np.isfinite(matrix).all():
             raise ValueError('Non-finite TCP Jacobian.')
+        if jacobian == 'coupling':
+            matrix = np.vstack((matrix, np.asarray(axes).T))
         return effort, energy, matrix
+
+    def evaluate_coupling(self, q):
+        """Rigid support and six-row geometric Jacobian at the mating center."""
+        return self._evaluate(q, 'coupling')
 
     def evaluate(self, q):
         """Return (support torque list[6] in N·m, potential energy in J) at model q."""
         effort, energy, _ = self._evaluate(q, False)
         return effort.tolist(), float(energy)
 
-    def evaluate_with_jacobian(self, q):
+    def evaluate_with_jacobian(self, q, *, coupling=None):
         """Return (support torque list[6] N·m, energy J, TCP Jacobian ndarray (3, 6)).
 
         The Jacobian is the translational velocity Jacobian (m/rad) of the model's
         TCP point (``model.tcp_link`` origin, the point ``model.tcp_pose(q)`` reports
         with no tool offset) in the robot base frame, model coordinates, J1-J6.
         """
-        effort, energy, matrix = self._evaluate(q, True)
+        effort, energy, matrix = self._evaluate(q, True, coupling)
         return effort.tolist(), float(energy), matrix
 
     @staticmethod

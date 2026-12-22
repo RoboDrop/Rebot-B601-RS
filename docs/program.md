@@ -15,7 +15,7 @@ server. See the [operator guide](operator-guide.md) for controls and units.
 | Live projection, cursor, rewind, trips and recorded passes | `web/src/live.js` |
 | USB polling and mappings | `web/src/liveController.js`, `controller.js`, `panels/ControllerJogDialog.jsx` |
 | Request validation, plan retention and command dispatch | `rebot_planner/server.py` |
-| Path generation and timing | `planning.py`, `motion.py`, `cartesian_motion.py` |
+| Path generation, timing and coupling control | `planning.py`, `motion.py`, `cartesian_motion.py`, `docking.py` |
 | Model, carried assemblies and isolated workers | `model.py`, `tool_loads.py`, `planning_worker.py`, `collision_monitor.py` |
 | Live inputs and motor commands | `jog.py`, `jog_stream.py`, `force_guard.py`, `hardware.py` |
 
@@ -48,7 +48,8 @@ can supply it when unspecified. `inheritTools` derives saved motion snapshots
 after adding, reordering or removing rows. The planner resolves the carried
 assembly again in expanded execution order with `inherit_tools: true`.
 A Tool change never inserts an approach. It checks the taught coupling
-transform and changes the carried geometry and load at the same coordinates.
+transform and changes the carried geometry at W2. Ordinary changes also
+switch support there. A paired Dock line schedules the support change at W3.
 Switching the motor assembly is a separate disconnected hardware operation.
 
 ## Frames and effort
@@ -63,7 +64,26 @@ while the resulting stroke holds its starting orientation. New moves use
 `frame: "tool"`. An absent frame means base for historical moves. Continuous
 controller inputs distinguish tool_x/y/z from legacy x/y/z in the base frame.
 
-A planned push stores exactly one of `force_n` or `torque_nm`. Sample the
+Wingman Dock line stores `kind: "force_xyz"` with `dock_line: true` and no
+manual effort field in Program v2. Optional `slot_tilt_rad` and
+`seat_push_m` (≥ 0) on the W2–W3 line define that transfer's seat
+(`docking.seat_transform`); all its legs and the Tool change keep the seat
+orientation, and transfer legs translate in the W2 holder frame. `peak_effort: true`
+selects `force_guard.PEAK_NM` for that line's allocation. `seat_overtravel_m`
+(return W3–W2 only) adds virtual axial travel past W2 to `DockControl`'s force
+law; it never changes the path. The planner request uses `kind: "dock_line"`
+with the marker so that older servers reject it. Capability and retained plan
+both have `dock_protocol: 1`. Resolve roles after repeat expansion. A marked
+transfer has three explicit legs. A standalone line has no transfer. Only
+`tool_changes[].load_transfer` selects the gravity event separately. Use
+`plan_tool_scene(..., support=True)` for the gravity target and the default
+for geometry. The display uses the same schedule. Runtime docking events
+bind the incoming force-move index at its exact end time. Keep that controller
+at its final knot during the arrival check and adjoining transfer. Never look
+up the next stroke by frozen plan time or retain dock assist in a fault hold.
+See [Dock line](operator-guide.md#dock-line).
+
+An ordinary planned push stores exactly one of `force_n` or `torque_nm`. Sample the
 Jacobian transpose along the path to resolve peak joint assist. The runtime
 compares feedback with the last sent target, accounts for signed gravity,
 friction and ripple, and excludes assist from cached holds. See

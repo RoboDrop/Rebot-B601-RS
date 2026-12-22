@@ -22,7 +22,7 @@ import {
 import { api, download } from "./utils.js";
 import PosePanel from "./panels/PosePanel.jsx";
 import SequencePanel from "./panels/SequencePanel.jsx";
-import { sequenceStartContext, sequenceProblem, sequenceSize, MAX_SEQUENCE_STEPS, inheritTools, planSteps, updateSequenceStep } from "./sequence.js";
+import { sequenceStartContext, sequenceProblem, sequenceSize, MAX_SEQUENCE_STEPS, inheritTools, planSteps, sequenceEntries, updateSequenceStep } from "./sequence.js";
 import ScenePanel from "./panels/ScenePanel.jsx";
 import { toolContext, sameInstalledTool, planToolScene } from './toolScene.js';
 import ToolPanel from './panels/ToolPanel.jsx';
@@ -497,7 +497,8 @@ function App() {
     message(`Added “${p.name}”.`);
   }
   async function buildPlan() {
-    if (hardware.live_protocol !== LIVE_PROTOCOL) { message("Reload the updated server before planning.", true); return; }
+    const dock = sequenceEntries(doc.steps).some(({ step }) => step.dock_line);
+    if (hardware.live_protocol !== LIVE_PROTOCOL || (dock && hardware.dock_protocol !== 1)) { message("Reload the updated server before planning.", true); return; }
     const problem = sequenceProblem(doc.steps, doc.tool);
     if (problem) {
       message(problem, true);
@@ -528,6 +529,7 @@ function App() {
         throw error;
       });
       if (current !== revision.current) return;
+      if (dock && result.dock_protocol !== 1) throw Error("Dock line requires an updated server.");
       setPlan(result);
       setTime(0);
       setPreview(true);
@@ -1025,7 +1027,8 @@ function App() {
                 className={"status-dot " + (check?.collision || check?.error ? "bad" : "")}
               />
               {recordingPreview ? "Setup preview" : active ? (hardware.jog ? "Live · unchecked" : "Physical control")
-                : preview && plan ? "Preview · self-check" : check?.error ? "Pose check failed"
+                : preview && plan ? (planToolScene(plan, time) !== planToolScene(plan, time, true)
+                  ? "Preview · holder support" : "Preview · self-check") : check?.error ? "Pose check failed"
                 : check?.collision ? "Self-contact" : check ? "Self-check clear" : "Editing"}
               <small>{!active && !preview && (check?.error || check?.collision)}</small>
             </div>

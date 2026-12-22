@@ -147,10 +147,12 @@ def at_tool_dock(q, scene):
     return np.allclose(coupling_transform(q), coupling_transform(scene['dock']['q']), rtol=0, atol=1e-7)
 
 
-def plan_tool_scene(plan, seconds):
+def plan_tool_scene(plan, seconds, *, support=False):
+    """Attachment (W2) by default. The gravity reference can switch separately at W3."""
     scene = plan.get('tool_scene')
     for change in plan.get('tool_changes', []):
-        if seconds < change['start']:
+        event = change.get('load_transfer', change) if support else change
+        if seconds < event['start']:
             break
         scene = change['tool_scene']
     return scene

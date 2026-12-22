@@ -1,0 +1,536 @@
+"""Offline coupling FK, actuator effort and paired Wingman handoffs."""
+import json
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from rebot_planner import docking
+from rebot_planner.model import ROOT, RobotModel, coupling_transform
+from rebot_planner.planning import (ForceMoveSchedule, ForceMoveStalled, plan_sequence,
+                                    sample_plan_state, translation_target)
+from rebot_planner.tool_loads import plan_tool_scene, tool_context
+from tests.test_hardware import ClearMonitor
+from tests import test_tool_teaching as fixtures
+
+# Same W2 and nominal slot as the Dec 18 adapter run.
+W2 = [.8083892525173724, 1.3991617825231515, .8961274624016369,
+      -.9659769536519889, .0031446621869690716, -1.8391809426248074, 0.]
+KP = np.array([150.]*3 + [100.]*3)
+KD = np.array([8.3, 10., 10., 5., 5., 5.])
+PRELOCK = json.loads((ROOT/'docs/hardware/wingman-prelock-2026-12-18.json').read_text())
+REDOCK = json.loads((ROOT/'docs/hardware/wingman-redock-2026-12-18.json').read_text())
+
+
+def line(y, z=0.):
+    return dict(kind='dock_line', dock_line=True, frame='tool', delta_xyz=[0., y, z])
+
+
+def change(scene):
+    return dict(kind='tool_change', tool_context=tool_context('wingman', scene))
+
+
+def cycle(config='adapter'):
+    loaded = fixtures.estimated_scene(config)
+    loaded['dock']['q'] = list(W2)
+    bare = dict(loaded, attachment='docked', loads={})
+    model = RobotModel(tool='wingman', tool_scene=bare)
+    w1 = model.ik_pose(translation_target(model, W2, np.zeros(3), [0., 0., -.025], 'tool'), W2)
+    return dict(tool='wingman', tool_scene=bare, start=w1, inherit_tools=True,
+                steps=[line(0., .025), change(loaded), line(-.012), line(-.058, -.003),
+                       line(.058, .003), line(.012), change(bare), line(0., -.025)])
+
+
+class DockTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.payload = cycle()
+        cls.plan = plan_sequence(cls.payload)
+        cls.moves = cls.plan['force_moves']
+
+    def test_explicit_w2_geometry_and_w3_support_in_both_directions(self):
+        p = self.plan
+        self.assertEqual(p['dock_protocol'], 1)
+        self.assertEqual([m['dock']['leg'] for m in self.moves],
+                         ['normal', 'inner', 'outer', 'outer', 'inner', 'normal'])
+        self.assertEqual([m['dock']['support'] for m in self.moves],
+                         ['bare wrist'] * 2 + ['adapter'] * 2 + ['bare wrist'] * 2)
+        events = docking.events(p, [1, 2])
+        self.assertEqual([e['dock_move'] for e in events], list(range(6)))
+        self.assertEqual([e['action'] for e in events],
+                         ['geometry', 'support', 'arrival', 'support', 'geometry', 'arrival'])
+        for c in p['tool_changes']:
+            w3 = c['load_transfer']
+            t = (c['start'] + w3['start']) / 2
+            self.assertEqual(plan_tool_scene(p,t)['attachment'], 'attached')
+            self.assertEqual(plan_tool_scene(p,t,support=True)['attachment'], 'docked')
+            for event in (c, w3):
+                for when in np.linspace(event['start'],event['end'],4):
+                    q,v = sample_plan_state(p,when)
+                    np.testing.assert_allclose(q,event['q'],atol=1e-8)
+                    np.testing.assert_allclose(v,0.,atol=1e-8)
+        self.assertEqual(self.moves[-1]['kind'], 'guard')
+        self.assertEqual(self.moves[-1]['stall_s'], 1.5)
+        self.assertTrue(all(m['catch_up_rate'] == 1 for m in self.moves))
+        self.assertEqual(self.moves[1]['dock']['limiter'], 'J4')
+        self.assertAlmostEqual(self.moves[1]['dock']['available_n'], 47.6, delta=.2)
+        self.assertAlmostEqual(self.moves[-2]['dock']['available_n'], 43., delta=.2)
+        if self.plan['load_analysis']['ready']:
+            self.assertEqual(len(self.plan['load_analysis']['report']['dock_availability']), 6)
+        json.dumps(p, allow_nan=False)
+
+    def test_dock_invariant_under_virtual_nozzle_change(self):
+        loaded = cycle('pipette')['steps'][1]['tool_context']['tool_scene']
+        payload = dict(tool='wingman', start=W2, inherit_tools=True, tool_scene=loaded, steps=[line(-.012)])
+        a = plan_sequence(payload)
+        b = plan_sequence(dict(payload, tool_scene=dict(loaded, tcp_m=[.1,.1,.05])))
+        for key in ('jacobian', 'unit', 'progress_m', 'support_nm'):
+            np.testing.assert_allclose(a['force_moves'][0][key], b['force_moves'][0][key], atol=1e-8)
+        self.assertAlmostEqual(a['segments'][0]['dock']['available_n'], b['segments'][0]['dock']['available_n'], places=5)
+
+    def test_dense_coupling_jacobian_against_independent_fk_and_speed(self):
+        model = RobotModel(tool='wingman',kinematics_only=True)
+        for m in self.moves:
+            matrices = np.asarray(m['jacobian'])
+            for i in range(48):
+                t = m['start'] + (i+.5)/48 * (m['end'] - m['start'])
+                q,v = sample_plan_state(self.plan,t)
+                w = (i+.5)/2
+                j = docking.DockControl.at(matrices, int(w), w-int(w))
+                self.assertLessEqual(np.linalg.norm(j[:3]@v[:6]),.02001)
+                # Independent central differences at the mating face.
+                dq = np.r_[np.sin(np.arange(6)+i)*1.e-5,0.]
+                a,b = [model.state(q+sign*dq).link_transforms['wingman_tcp'].matrix().copy() for sign in (1,-1)]
+                dx = np.r_[a[:3,3]-b[:3,3], Rotation.from_matrix(a[:3,:3]@b[:3,:3].T).as_rotvec()]/2
+                np.testing.assert_allclose(j@dq[:6], dx, atol=1.e-8)
+
+    def test_malformed_or_ambiguous_lines_cannot_become_ordinary_pushes(self):
+        for patch_step in (dict(force_n=5), dict(torque_nm=1), dict(dock_line=False), dict(kind='delta_xyz')):
+            with self.assertRaisesRegex(ValueError,'Dock line'):
+                docking.dock_roles([{**line(.01), **patch_step}], 'wingman')
+        with self.assertRaisesRegex(ValueError,'Wingman'):
+            docking.dock_roles([line(.01)], 'gripper')
+        with self.assertRaisesRegex(ValueError,'three distinct'):
+            docking.dock_roles(deepcopy(self.payload['steps'][:3]),'wingman')
+        for i, bad, text in ((2, line(-.011), '12 mm'), (2, line(-.012, .001), '12 mm'),
+                             (3, line(-.057), '70 mm'), (0, line(.0001, .025), 'W1')):
+            p = deepcopy(self.payload)
+            p['steps'][i] = bad
+            with self.assertRaisesRegex(ValueError,text):
+                plan_sequence(p)
+
+    def test_explicit_seat_tilt_and_push_hold_through_the_slot(self):
+        from scipy.optimize import least_squares
+        tilt, push = -.01, .0003
+        p = deepcopy(self.payload)
+        datum = coupling_transform(W2)
+        # Positive tilt moves the holder-side (+Y, inward here) edge along tool +Z.
+        seat = docking.seat_transform(p['tool_scene'], dict(tilt=tilt, push=push, sign=-1,
+                                                           delta=[0., .012, push], frame='tool'))
+        edge = datum[:3, :3].T @ seat[:3, :3] @ [0., .01, 0.]
+        self.assertLess(edge[2], 0)
+        np.testing.assert_allclose(datum[:3, :3].T @ (seat[:3, 3] - datum[:3, 3]), [0., 0., push], atol=1e-12)
+
+        def solve(position, rotation, seed):
+            def r(arm):
+                t = coupling_transform(np.r_[arm, 0.])
+                return np.r_[(t[:3, 3] - position) * 1e3,
+                             Rotation.from_matrix(rotation.T @ t[:3, :3]).as_rotvec() * 1e3]
+            return list(least_squares(r, seed[:6], xtol=1e-15, ftol=1e-15, gtol=1e-15).x) + [0.]
+        w4 = solve(datum[:3, 3] + datum[:3, :3] @ [0., -.070, -.003], seat[:3, :3],
+                   np.asarray(sample_plan_state(self.plan, self.moves[2]['end'])[0]))
+        steps = p['steps']
+        steps[4:4] = [dict(kind='move', q=w4)]
+        steps[6] = {**line(.012, push), 'slot_tilt_rad': tilt, 'seat_push_m': push}
+        steps[8] = line(0., -.025 - push)
+        plan = plan_sequence(p)
+        q = lambda t: sample_plan_state(plan, t)[0]
+        moves = plan['force_moves']
+        for k, t in ((3, moves[3]['start']), (4, moves[4]['start']), (4, moves[4]['end']), (5, moves[5]['end'])):
+            got = coupling_transform(q(t))
+            np.testing.assert_allclose(got[:3, :3], seat[:3, :3], atol=1e-7)
+        np.testing.assert_allclose(coupling_transform(q(moves[4]['end'])), seat, atol=1e-7)
+        w3 = coupling_transform(q(moves[4]['start']))
+        np.testing.assert_allclose(datum[:3, :3].T @ (w3[:3, 3] - datum[:3, 3]), [0., -.012, 0.], atol=1e-7)
+        w1 = coupling_transform(q(moves[5]['end']))
+        np.testing.assert_allclose(datum[:3, :3].T @ (w1[:3, 3] - datum[:3, 3]), [0., 0., -.025], atol=1e-7)
+        for patch, text in ((dict(seat_push_m=-.001), 'into the face'), (dict(seat_push_m=0.), 'meet the taught W2'),
+                            (dict(slot_tilt_rad=-tilt), 'orientation')):
+            bad = deepcopy(p)
+            bad['steps'][6].update(patch)
+            with self.assertRaisesRegex(ValueError, text):
+                plan_sequence(bad)
+        bad = deepcopy(p)
+        bad['steps'][5]['slot_tilt_rad'] = tilt
+        with self.assertRaisesRegex(ValueError, 'W2–W3'):
+            plan_sequence(bad)
+
+    def test_peak_effort_is_explicit_per_line_and_keeps_the_changer_limit(self):
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'peak_effort': True}
+        moves = plan_sequence(p)['force_moves']
+        self.assertTrue(moves[4]['dock']['peak'])
+        np.testing.assert_array_equal(moves[4]['limits_nm'], [36.] * 3 + [14.] * 3)
+        self.assertGreater(moves[4]['dock']['available_n'], self.moves[4]['dock']['available_n'] * 2)
+        self.assertLessEqual(moves[4]['dock']['available_n'], docking.CHANGE_MAX_N)
+        self.assertFalse(any(m['dock']['peak'] for k, m in enumerate(moves) if k != 4))
+        self.assertEqual(docking.DockControl(moves[4], KP, KD, .001, .001, .01, .05).limit.tolist(),
+                         [36.] * 3 + [14.] * 3)
+        bad = deepcopy(self.payload)
+        bad['steps'][5] = {**line(.012), 'peak_effort': 1}
+        with self.assertRaisesRegex(ValueError, 'peak effort'):
+            plan_sequence(bad)
+
+    def test_overtravel_pushes_at_w2_without_moving_the_path(self):
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'peak_effort': True, 'seat_overtravel_m': .005}
+        plan = plan_sequence(p)
+        moves = plan['force_moves']
+        self.assertEqual(moves[4]['dock']['overtravel_m'], .005)
+        np.testing.assert_allclose(sample_plan_state(plan, moves[4]['end'])[0],
+                                   sample_plan_state(self.plan, self.moves[4]['end'])[0], atol=1e-9)
+        event = docking.events(plan, [1, 2])[4]
+        self.assertEqual(event['action'], 'geometry')
+
+        def seated(plan, move, k):
+            s = ForceMoveSchedule(plan, kp=KP, kd=KD)
+            g = np.array(move['support_nm'][k])
+            t = move['times'][k]
+            for _ in range(5):
+                s.effort(t, np.zeros(6), np.zeros(6), g, .005, pd=np.zeros(6), gravity=g,
+                         velocity_error=np.zeros(6), age=.005, dock_event=event if k == -1 else None,
+                         arrived=k == -1)
+            return s.dock_sample
+        full = seated(plan, moves[4], -1)
+        self.assertGreater(full['dock_delivered_n'], 60.)
+        self.assertLessEqual(full['dock_delivered_n'], docking.CHANGE_MAX_N)
+        self.assertEqual(seated(plan, moves[4], 0)['dock_delivered_n'], 0.)
+        self.assertEqual(seated(self.plan, self.moves[4], -1)['dock_delivered_n'], 0.)
+        for i, step in ((2, {**line(-.012), 'seat_overtravel_m': .005}),
+                        (4, {**line(.058, .003), 'seat_overtravel_m': .005}),
+                        (5, {**line(.012), 'seat_overtravel_m': -.001})):
+            bad = deepcopy(self.payload)
+            bad['steps'][i] = step
+            with self.assertRaisesRegex(ValueError, '[Oo]vertravel'):
+                plan_sequence(bad)
+
+    def test_asynchronous_feedback_matches_only_already_sent_commands(self):
+        history = [(np.arange(6)*.0001+t,np.full(6,t),np.full(6,-t)) for t in (1.,2.,3.)]
+        pos, speed = docking.sent_reference(history,[1.5,2.,2.5,2.9,3.,3.5])
+        np.testing.assert_equal(pos,[1,1,2,2,2,3])
+        np.testing.assert_equal(speed,-pos)
+
+    def test_signed_limits_saturation_recovery_guard_and_jam(self):
+        r = docking.RATED_NM
+        unit = np.array([0.,-1.,1.,0.,0.,0.])
+        self.assertEqual(docking.capacity(r,np.array([11.,8.,0.,0.,0.,0.]),unit),(11.,2))
+        self.assertEqual(docking.capacity(r,np.array([12.,0.,0.,0.,0.,0.]),unit),(0.,0))
+        amount, reason = docking.allocate(r,np.zeros(6),np.zeros(6),unit/100,100.,np.array([60.,0.,0.]),np.array([0.,1.,0.]))
+        self.assertEqual((amount,reason),(80.,'flange'))
+        for m in (self.moves[1],self.moves[4],self.moves[-1]):
+            s = ForceMoveSchedule(dict(force_moves=[m]),kp=KP,kd=KD)
+            t = np.mean([m['start'], m['end']])
+            j = np.asarray(m['jacobian'][12])
+            err = np.linalg.solve(j,np.r_[np.asarray(m['direction'])*.0035,np.zeros(3)])
+            g = np.array(m['support_nm'][12])
+            def effort(dq, ff=g):
+                return s.effort(t,np.zeros(6),dq,ff,.005,pd=KP*dq,gravity=g,velocity_error=np.zeros(6),age=.01)
+            if m['dock']['guard']:
+                self.assertIsNone(effort(err))
+            else:
+                for _ in range(300):
+                    tau = effort(err)
+                self.assertGreater(s.dock_sample['dock_delivered_n'], 30.)
+                self.assertNotEqual(s.dock_sample['dock_limiter'], 0)
+                self.assertAlmostEqual(max(abs(g + tau + KP*err)/r), 1., places=8)
+                self.assertTrue(np.all(abs(g + tau) <= r+1e-10))
+                np.testing.assert_allclose(effort(-err),0.,atol=1e-9)
+                self.assertGreater(np.linalg.norm(effort(err)),0.)
+                self.assertFalse(s.dropped)
+                for i in range(1,6):
+                    displacement = np.eye(6)[i] * .0004
+                    delta = np.linalg.solve(s.moves[0]['dock'].j[12],displacement)
+                    self.assertGreater(effort(delta)@delta,0.)
+                    self.assertLess(effort(-delta)@delta,0.)
+            self.assertLessEqual(s.gate(t,.01,err,np.zeros(6))[1], 1.)
+            with self.assertRaises(ForceMoveStalled):
+                for _ in range(500):
+                    s.gate(t,.01,np.zeros(6),err)
+
+    def test_recorded_w3_error_uses_signed_headroom_until_release(self):
+        r = PRELOCK
+        event = docking.events(self.plan, [1, 2])[3]
+        np.testing.assert_allclose(event['q'], r['desired_position'], atol=1e-9)
+        self.assertEqual(event['action'], 'support')
+        s = ForceMoveSchedule(self.plan, kp=KP, kd=KD)
+        t = event['start']
+        q = np.array(r['actual_position'])
+        v = np.array(r['actual_velocity'][:6])
+        ff = np.array(r['feedforward_nm'])
+        pd = KP * (event['q'] - q)[:6] - KD*v
+        drive = dict(feedforward=ff, dt=1/r['hz'], pd=pd, gravity=np.array(r['gravity_nm']),
+                     velocity_error=-v, age=max(r['feedback_age']))
+        np.testing.assert_equal(r['force_nm'], [0.] * 6)
+        # Last moving tick and frozen plan time. No ramp down, even if a
+        # clock subtraction would round to either side of the endpoint.
+        s.effort(t-1e-6, q, event['q'], **drive)
+        before = s.dock_sample['dock_delivered_n']
+        self.assertGreater(before, 1.)
+        for _ in range(r['hz']):
+            tau = s.effort(t+1e-10, q, event['q'], dock_event=event, **drive)
+            self.assertGreaterEqual(s.dock_sample['dock_delivered_n'], before)
+            self.assertTrue(np.all(abs(ff+tau) <= docking.RATED_NM+1e-9))
+            self.assertTrue(np.all(abs(ff+tau+pd) <= docking.RATED_NM+1e-9))
+        sample = s.dock_sample
+        # The vertical correction slightly unloads the limiting joint.
+        self.assertAlmostEqual(sample['dock_delivered_n'], 33.298, delta=.01)
+        self.assertEqual(sample['dock_delivered_n'], sample['dock_available_n'])
+        self.assertAlmostEqual(max(abs(ff+tau+pd)/docking.RATED_NM),1., places=8)
+        self.assertLessEqual(sample['dock_integral_n'], sample['dock_delivered_n'])
+        # Firmware velocity once predicted crossing while the position was
+        # stationary. A noisy projection alone must not erase the pressure.
+        near = event['q'] - (event['q']-q)*.05
+        closing = -np.array(event['q'][:6]-near[:6])*2*r['hz']
+        s.effort(t, near, event['q'], dock_event=event, **dict(drive, velocity_error=closing))
+        self.assertGreater(s.dock_sample['dock_integral_n'],0.)
+        # A sub-bin step to zero retains pressure. A resolved breakaway
+        # through zero must unload in one tick.
+        s.effort(t, event['q'], event['q'], dock_event=event, **drive)
+        self.assertGreater(s.dock_sample['dock_integral_n'], 0.)
+        s.effort(t, q, event['q'], dock_event=event, **drive)
+        tau = s.effort(t, event['q'], event['q'], dock_event=event, **drive)
+        np.testing.assert_allclose(tau, 0., atol=1e-10)
+        self.assertEqual(s.dock_sample['dock_integral_n'], 0.)
+        self.assertIsNone(s.effort(t, q, event['q'], dock_event={'action':'both'}, **drive))
+        self.assertIsNone(s.effort(t, q, event['q'], **drive))
+
+    def test_w2_recorded_crossing_and_persistent_side_load(self):
+        event = docking.events(self.plan, [1, 2])[4]
+        np.testing.assert_allclose(event['q'], REDOCK['target'], atol=1e-9)
+        before, crossing, stuck = REDOCK['samples']
+        self.assertEqual(crossing['dock_delivered_n'], 0.)
+        s = ForceMoveSchedule(self.plan, kp=KP, kd=KD)
+        dock = s.moves[4]['dock']
+        # Start with the actual pressure memory one tick before the reset.
+        dock.integral_n = before['dock_integral_n']
+        def replay(row, arrived=False):
+            q = np.array(row['actual_position'])
+            v = np.array(row['actual_velocity'][:6])
+            ff = np.array(row['feedforward_nm'])
+            pd = KP * (event['q'] - q)[:6] - KD*v
+            g = np.array(row['gravity_nm'])
+            tau = s.effort(event['start'], q, event['q'], ff, 1/REDOCK['hz'], pd=pd,
+                           gravity=g, velocity_error=-v, age=max(row['feedback_age']), dock_event=event,
+                           arrived=arrived)
+            peak = np.maximum(abs(ff+tau), abs(ff+pd+tau)) / docking.RATED_NM
+            self.assertLessEqual(peak.max(), 1.+1e-10)
+            self.assertLessEqual(np.linalg.norm(dock.maps[-1] @ (ff+pd+tau-g)), docking.CHANGE_MAX_N)
+            self.assertEqual(s.dock_sample['dock_advance'], 0.)
+            self.assertAlmostEqual(s.dock_sample['dock_integral_n'], before['dock_integral_n'])
+            self.assertGreaterEqual(s.dock_sample['dock_delivered_n'], before['dock_integral_n']-1e-10)
+            return peak
+        replay(before)
+        replay(crossing)
+        first = s.dock_sample['dock_transverse_n']
+        for _ in range(REDOCK['hz']*5):
+            peak = replay(stuck)
+        self.assertGreater(s.dock_sample['dock_transverse_n'], first)
+        self.assertEqual(s.dock_sample['dock_limiter'], 4)
+        self.assertAlmostEqual(peak[3], 1., places=9)
+        # A momentary increase in drive damping torque cuts allocated side
+        # force. Do not integrate behind the limit or forget the prior load.
+        memory = dock.transverse_n.copy()
+        full = s.dock_sample['dock_transverse_n']
+        disturbed = deepcopy(stuck)
+        disturbed['actual_velocity'][3] -= .05
+        for i in range(10):
+            replay(disturbed, arrived=i >= 5)
+            self.assertLess(s.dock_sample['dock_transverse_n'], full)
+            np.testing.assert_equal(dock.transverse_n, memory)
+        replay(stuck)
+        self.assertAlmostEqual(s.dock_sample['dock_transverse_n'], full)
+
+    def test_reuse_signed_alignment_headroom_freed_by_thrust(self):
+        s = ForceMoveSchedule(self.plan, kp=KP, kd=KD)
+        dock = s.moves[4]['dock']
+        # J1 receives side minus thrust. J2 receives thrust alone. The
+        # initial 1 N preload permits 12 N lateral, the full 3 N permits 14.
+        j = np.eye(6)
+        j[:2, :2] = [[-1., 1.], [1., 0.]]
+        z = np.zeros(6)
+        force, available, _, scale, limit = dock._translation(
+            j, z, z, np.zeros(3), np.array([20., 0.]), 1., 3.)
+        self.assertEqual(limit, 'J1')
+        self.assertAlmostEqual(force, 3.)
+        self.assertAlmostEqual(available, 11.)
+        self.assertAlmostEqual(scale*20., 14.)
+        # The automatic changer constraint must also cover the combined
+        # vector, even when none of the drives is close to rated effort.
+        force, _, _, scale, limit = dock._translation(
+            j*.01, z, z, np.zeros(3), np.array([100., 0.]), 60., 60.)
+        self.assertEqual(limit, 'flange')
+        self.assertAlmostEqual(force, 60.)
+        self.assertAlmostEqual(scale*100., 80.)
+
+    def test_transverse_authority_reversal_stall_and_transfer(self):
+        move = self.moves[4]
+        t = (move['start'] + move['end'])/2
+        g = np.array(move['support_nm'][12])
+        for axis in (1, 2):
+            for sign in (-1, 1):
+                s = ForceMoveSchedule(dict(force_moves=[move]), kp=KP, kd=KD)
+                dock = s.moves[0]['dock']
+                j = dock.j[12]
+                err = np.linalg.solve(j, np.eye(6)[axis]*sign*.002)
+                def command(dq, arrived=False):
+                    return s.effort(t, -dq, np.zeros(6), g, .01, pd=KP*dq, gravity=g,
+                                    velocity_error=np.zeros(6), age=.01, arrived=arrived)
+                command(err)
+                self.assertEqual(s.gate(t, .01, -err, np.zeros(6))[1], 0.)
+                held = dock.transverse_n.copy()
+                command(err*.4, arrived=True)
+                np.testing.assert_equal(dock.transverse_n, held)
+                command(err, arrived=True)
+                self.assertGreater(np.linalg.norm(dock.transverse_n), np.linalg.norm(held))
+                for _ in range(1000):
+                    tau = command(err)
+                    if s.dock_sample['dock_limiter']:
+                        break
+                peak = np.maximum(abs(g+tau), abs(g+tau+KP*err)) / docking.RATED_NM
+                self.assertAlmostEqual(peak.max(), 1., places=8)
+                self.assertGreater(tau @ err, 0.)
+                self.assertLess(command(-err) @ err, 0.)
+                self.assertLessEqual(np.linalg.norm(dock.transverse_n), np.linalg.norm(held)+1e-10)
+                np.testing.assert_allclose(command(np.zeros(6)), 0., atol=1e-10)
+                self.assertEqual(s.gate(t, .01, np.zeros(6), np.zeros(6))[1], 1.)
+                command(err)
+                with self.assertRaises(ForceMoveStalled):
+                    for _ in range(500):
+                        s.gate(t, .01, -err, np.zeros(6))
+
+    def test_small_stuck_error_builds_pressure_without_windup_or_handoff_growth(self):
+        event = docking.events(self.plan, [1, 2])[3]
+        move = self.moves[3]
+        j = np.array(move['jacobian'][-1])
+        lag = np.linalg.solve(j, np.r_[np.array(move['direction'])*.00055, np.zeros(3)])
+        for rate in (50, 100, 200, 400):
+            s = ForceMoveSchedule(self.plan, kp=KP, kd=KD)
+            t = move['end']
+            g = np.array(move['support_nm'][-1])
+            def push(dq, arrived=False):
+                s.effort(t, -dq, np.zeros(6), g, 1/rate, pd=KP*dq, gravity=g,
+                         velocity_error=np.zeros(6), age=1/rate, dock_event=event, arrived=arrived)
+                return s.dock_sample
+            initial = push(lag)
+            for _ in range(rate*4):
+                full = push(lag)
+            self.assertGreater(full['dock_delivered_n'], initial['dock_delivered_n'])
+            self.assertEqual(full['dock_delivered_n'], full['dock_available_n'])
+            self.assertEqual(push(-lag)['dock_delivered_n'],0.)
+            for _ in range(rate):
+                noise = push(lag*.1)
+            self.assertEqual(noise['dock_integral_n'], 0.)
+            fresh = push(lag)
+            self.assertEqual(fresh,initial)
+            held = push(lag, arrived=True)
+            self.assertEqual(held['dock_integral_n'],fresh['dock_integral_n'])
+            self.assertGreater(held['dock_delivered_n'], 0.)
+
+    def test_fake_drive_worker_roundtrip_and_interrupted_handoff(self):
+        for scenario in ('roundtrip', 'stop_ramp', 'stuck', 'stop_pressure', 'resisted'):
+            with self.subTest(scenario=scenario):
+                hw = fixtures.ToolTeachingTests.make(self)
+                hw.connect()
+                for motor,value in zip(hw.motors,hw.to_motor(self.plan['start'])):
+                    motor.pos = value
+                hw.read()
+                selected = []
+                clock = SimpleNamespace(now=100.)
+                clock.monotonic = lambda: clock.now
+                class Monitor(ClearMonitor):
+                    def __init__(self,*args,**kw):
+                        self.scenes = kw['tool_scenes']
+                        self.latest = {}
+                        self.load = 0.
+                        self.collision = SimpleNamespace(select_scene=lambda n: selected.append('geometry'))
+                        self.gravity = SimpleNamespace(select_scene=self.weight)
+                    def weight(self,n):
+                        self.load = .5 if self.scenes[n]['attachment']=='attached' else 0.
+                        selected.append('support')
+                    def coupling(self,q,since):
+                        return docking.waypoint(q)
+                    def gravity_effort(self,q):
+                        return np.full(6,self.load)
+                interrupted = []
+                w3 = self.plan['tool_changes'][1]['load_transfer']
+                missed = np.array(PRELOCK['actual_position'])
+                start = np.array(w3['q'])
+                blocked_at = None
+                def wait(abort,deadline,**kw):
+                    nonlocal blocked_at
+                    clock.now = max(clock.now, deadline)
+                    hw.last_heartbeat = clock.now
+                    if scenario=='stop_ramp' and len(selected)==2 and not interrupted:
+                        interrupted.append(deepcopy(hw.hold_commands))
+                        hw.stop()
+                    if (scenario in ('stuck', 'stop_pressure', 'resisted') and hw.phase=='running'
+                            and w3['start']-.05 <= hw.elapsed < w3['end']):
+                        if blocked_at is None:
+                            blocked_at = clock.now
+                        duration = clock.now - blocked_at
+                        # The encoder stops at the measured Dec 18 pose, then
+                        # either stays there or moves inside tolerance under load.
+                        q = start + .2*(missed-start) if scenario=='resisted' and duration>2. else missed
+                        for motor, value in zip(hw.motors,hw.to_motor(q)):
+                            motor.pos = value
+                        if scenario=='stop_pressure' and duration > 2. and not interrupted:
+                            interrupted.append(deepcopy(hw.hold_commands))
+                            hw.stop()
+                    if hw.phase in ('support_hold','holding') or clock.now > 115.+self.plan['duration']:
+                        hw.release()
+                plan = hw.bind_tool_plan(deepcopy(self.plan))
+                plan['simulation_only'] = False  # Synthetic drives only.
+                with patch('rebot_planner.hardware.CollisionMonitor',Monitor), \
+                     patch('rebot_planner.hardware.time',clock), \
+                     patch('rebot_planner.hardware.wait_control_deadline',wait):
+                    hw.execute(plan)
+                    hw.worker.join(10.)
+                    self.assertFalse(hw.worker.is_alive())
+                log = hw.trace.snapshot()
+                if scenario in ('stuck','stop_pressure','resisted'):
+                    record = log['dock_waits'][3]
+                    rows = [r for r in log['samples'] if r['phase']=='motion'
+                            and abs(r['trajectory_time']-w3['start']) < 1e-6]
+                    self.assertTrue(rows)
+                    self.assertTrue(all(r['dock_delivered_n'] > 0 for r in rows))
+                    self.assertTrue(any(r['dock_limiter'] for r in rows))
+                    self.assertTrue(all(r['support_index']==1 for r in rows[:-1]))
+                    if scenario=='resisted':
+                        ramp = [r for r in log['samples'] if w3['start']+.1 < r['trajectory_time'] < w3['end']-.1]
+                        self.assertTrue(ramp)
+                        self.assertTrue(all(r['dock_delivered_n']>0 and r['support_index']==2 for r in ramp))
+                    else:
+                        self.assertEqual(selected, ['geometry','support'])
+                        hold = next(r for r in log['samples'] if r['phase']=='support_hold')
+                        np.testing.assert_allclose([c[4] for c in hold['motor_commands']], hold['gravity_nm'])
+                        self.assertNotIn('dock_delivered_n',hold)
+                        if scenario=='stuck':
+                            self.assertEqual(record['status'],'timed_out')
+                            self.assertAlmostEqual(record['wait_seconds'], 5., delta=.03)
+                            self.assertIn('did not settle',log['support_pause']['reason'])
+                        else:
+                            self.assertTrue(interrupted)
+                        continue
+                if scenario=='stop_ramp':
+                    self.assertEqual(selected, ['geometry','support'],log.get('support_pause'))
+                    np.testing.assert_allclose(log['support_pause']['gravity_nm'],[c[4] for c in interrupted[0]])
+                else:
+                    self.assertNotIn('support_pause',log, str(log.get('support_pause')))
+                    self.assertEqual(selected, ['geometry','support','support','geometry'])
+                    self.assertEqual(len(log['dock_waits']),6)
+                    self.assertTrue(all(w['status']=='settled' for w in log['dock_waits']))
+                    self.assertTrue(any(row.get('support_index')!=row.get('tool_index') for row in log['samples']))
+                    self.assertTrue(any('dock_cross_m' in row for row in log['samples']))

@@ -17,7 +17,7 @@ function detail(s) {
     case "gripper": return (s.opening * 1000).toFixed(1) + " mm";
     case "loop": return s.count + " runs";
     default: return [(s.frame === "tool" ? "Tool" : "Base"), deltaText(s.delta_xyz),
-      s.kind === "force_xyz" && (s.torque_nm ? s.torque_nm + " N·m" : s.force_n + " N")].filter(Boolean).join(" · ");
+      s.dock_line ? s.name !== "Dock line" && "Dock line" : s.kind === "force_xyz" && (s.torque_nm ? s.torque_nm + " N·m" : s.force_n + " N")].filter(Boolean).join(" · ");
   }
 }
 
@@ -168,7 +168,7 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
   function change(id, patch) {
     edit(d => ({ ...d, steps: updateSequenceStep(d.steps, id, s => {
       const next = { ...s, ...patch };
-      if (s.live?.baseline && (patch.delta_xyz || patch.q || patch.frame || next.live?.speed !== s.live.speed ||
+      if (s.live?.baseline && (patch.delta_xyz || patch.q || patch.frame || next.slot_tilt_rad !== s.slot_tilt_rad || next.seat_push_m !== s.seat_push_m || next.peak_effort !== s.peak_effort || next.seat_overtravel_m !== s.seat_overtravel_m || next.kind !== s.kind || next.dock_line !== s.dock_line || next.live?.speed !== s.live.speed ||
           next.live?.mode !== s.live.mode)) next.live = { ...next.live, baseline: null };
       return next;
     }) }));
@@ -220,7 +220,10 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
       const isActive = running || (preview && path.every((n, i) => runningPath[i] === n));
       const open = expanded === s.id;
       const item = session && live.tape.steps.find(item => item.id === s.id);
-      const result = plan?.segments.find(segment => segment.source_path?.join(".") === path.join("."));
+      const results = plan?.segments.filter(segment => segment.source_path?.join(".") === path.join("."));
+      const result = s.dock_line && results?.length
+        ? results.reduce((a, b) => b.dock?.available_n < a.dock?.available_n ? b : a)
+        : results?.[0];
       children.push(<div className={`step${s.kind === 'loop' ? ' repeat-block' : ''}${isActive ? ' highlight' : ''}${drag?.step.id === s.id ? ' drag-source' : ''}${open ? ' expanded' : ''}`}
         data-step-id={s.id} key={s.id}>
         <div className="step-header">

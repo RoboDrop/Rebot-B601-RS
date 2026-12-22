@@ -10,6 +10,7 @@ from .model import (
     LOWER, UPPER, RobotModel, base_displacement, bounded, cartesian_target, tool_offset_vector, vector,
     tool_name, tool_pose, active_limits,
 )
+from . import docking
 from .force_guard import RATED_NM as FORCE_MOVE_JOINT_LIMIT_NM
 from .motion import (MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale,
                      blended_septic, blend_junction_velocity)
@@ -32,7 +33,7 @@ CARTESIAN_TIMEOUT_S = SEQUENCE_TIMEOUT_S
 # the Wingman out of its holder, where the holder drives the latch levers.
 # TripleA's 100 N tool-part lever rating applies only to automatic changes.
 # https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_User-Guide.pdf p.4
-WINGMAN_CHANGE_MAX_FORCE_N = 100.
+WINGMAN_CHANGE_MAX_FORCE_N = docking.CHANGE_MAX_N
 FORCE_MOVE_DEFAULT_FORCE_N = 35.
 # Stroke speed cap: TripleA's default W1-W4 tool-change speed is 20 mm/s
 # (WINGMAN user guide v1.14, 8.5.6). Applies to the peak of the septic profile.
@@ -277,14 +278,15 @@ class ForceMoveSchedule:
 
     `gate` returns the plan-time correction (s) and velocity scale for this
     tick. Plan time slows and stops while the tool lags the stroke, runs at up
-    to catch_up_rate x while the tool is ahead. A stroke never adds an
-    automatic press or dwell after its endpoint.
+    to catch_up_rate x while the tool is ahead. Only an explicit Dock line
+    event keeps its endpoint controller active during arrival and transfer.
     `effort` returns model-coordinate joint torques for sent commands only,
     never for cached holds. Problems raise ForceMoveStalled (powered hold).
     """
 
-    def __init__(self, plan, max_effort=FORCE_MOVE_JOINT_LIMIT_NM):
+    def __init__(self, plan, max_effort=FORCE_MOVE_JOINT_LIMIT_NM, *, kp=None, kd=None):
         self.moves = []
+        self.dock_sample = {}
         for p in plan.get("force_moves", ()):
             times = np.asarray(p["times"], dtype=float)
             progress = np.asarray(p.get("progress_m", np.zeros(len(times))), dtype=float)
@@ -294,7 +296,9 @@ class ForceMoveSchedule:
             self.moves.append({
                 "kind": p.get("kind", "force"),
                 "start": float(p["start"]), "end": float(p["end"]), "force_n": float(p.get("force_n", 0.)),
-                "times": times, "torque": np.asarray(p["torque_nm"], dtype=float),
+                "times": times, "torque": np.asarray(p.get("torque_nm", []), dtype=float),
+                "dock": docking.DockControl(p, kp, kd, FORCE_MOVE_LAG_SLOW_M, DOCK_AXIS_TOLERANCE_M,
+                                            CARTESIAN_ANGULAR_TOLERANCE_RAD, FORCE_MOVE_ASSIST_RISE_S) if "dock" in p else None,
                 "unit": np.asarray(p["unit"], dtype=float), "progress": monotonic,
                 "lag_slow": get("lag_slow_m", FORCE_MOVE_LAG_SLOW_M),
                 "lag_hold": get("lag_hold_m", FORCE_MOVE_LAG_HOLD_M),
@@ -341,7 +345,7 @@ class ForceMoveSchedule:
     def _what(self, move):
         return "Lift after the tool transfer" if move["kind"] == "guard" else "Force move"
 
-    def gate(self, seconds, dt, measured, target):
+    def gate(self, seconds, dt, measured, target, *, dock_target=None):
         """Return (plan-time correction s, velocity scale). The caller adds the
         correction to its trajectory start: positive holds the stroke back,
         negative advances it. Raises ForceMoveStalled."""
@@ -349,6 +353,8 @@ class ForceMoveSchedule:
         if move is None or dt <= 0:
             return 0., 1.
         state, stats = self.state[index], self.stats[index]
+        if move['dock'] and dock_target is not None:
+            target = dock_target
         lag = self._lag(move, seconds, measured, target)
         stats["max_lag_m"] = max(stats["max_lag_m"], lag)
         stats["max_lead_m"] = max(stats["max_lead_m"], -lag)
@@ -357,7 +363,7 @@ class ForceMoveSchedule:
         tool = planned - lag
         if state["best"] is None or tool > state["best"] + FORCE_MOVE_STALL_PROGRESS_M:
             state["best"], state["held"] = tool, 0.
-        elif lag > move["lag_slow"]:
+        elif lag > move["lag_slow"] or (move["dock"] and move["dock"].advance == 0.):
             state["held"] += dt
             if state["held"] > move["stall_s"]:
                 stats["result"] = "stalled"
@@ -367,19 +373,45 @@ class ForceMoveSchedule:
                     f"({lag * 1000:.1f} mm behind for {state['held']:.1f} s);{hint} powered hold requested")
         else:
             state["held"] = 0.
-        if lag < -move["catch_up"]:
+        if not move["dock"] and lag < -move["catch_up"]:
             matched = float(np.interp(tool, move["progress"], move["times"]))
             correction = min(0., max(seconds - min(matched, move["end"]), -dt * (move["catch_up_rate"] - 1)))
             stats["caught_up_m"] += -lag * dt
             return correction, 1. - correction / dt
         rate = float(np.clip((move["lag_hold"] - lag) / (move["lag_hold"] - move["lag_slow"]), 0, 1))
+        if move["dock"]:
+            rate *= move["dock"].advance
         # The first tick may straddle a step boundary. Hold only this stroke.
         held = min(seconds - move["start"], dt * (1 - rate))
         stats["held_s"] += held
         return held, rate
 
-    def effort(self, seconds, measured, target, feedforward=None, dt=0.02):
-        index, move = self._active(seconds)
+    def effort(self, seconds, measured, target, feedforward=None, dt=0.02, *,
+               pd=None, gravity=None, velocity_error=None, age=0., dock_target=None,
+               dock_event=None, arrived=False):
+        self.dock_sample = {}
+        if dock_event is None:
+            index, move = self._active(seconds)
+        else:
+            index = dock_event.get('dock_move')
+            if index is None:
+                return None
+            move = self.moves[index]
+            seconds = move['end']
+        if move is not None and move["dock"]:
+            if any(v is None for v in (feedforward, pd, gravity, velocity_error)):
+                raise ForceMoveStalled('Dock line requires fresh gravity and drive feedback')
+            dock = move['dock']
+            if dock_target is not None:
+                target = dock_target
+            try:
+                tau = dock.correction(*self._knot(move, seconds), np.asarray(target[:6]) - measured[:6],
+                                      np.asarray(feedforward[:6]), pd, gravity, velocity_error, dt,
+                                      self.stats[index], age, arrived)
+            except ValueError as exc:
+                raise ForceMoveStalled(str(exc) + '; powered hold requested') from exc
+            self.dock_sample = dock.sample
+            return tau
         if move is None or move["force_n"] <= 0:
             return None
         state = self.state[index]
@@ -651,7 +683,7 @@ def blend_joint_moves(pieces, frames, segments, candidates, *, offset, collision
 
 
 def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
-                  collision_pool=None, geometry=None):
+                  collision_pool=None, geometry=None, gravity_profile=None):
     """`geometry(tool, tool_scene)` may return a cached RobotModel."""
     from .tool_loads import (tool_scene, identity, carried_load, tool_context, same_installed_tool,
                             validate_context, transfer_scene, at_tool_dock)
@@ -668,6 +700,16 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     start = tool_pose(payload.get("start"), tool)
     expanded = expand_sequence(payload.get("steps", []))
     steps = [step for step, _ in expanded]
+    roles = docking.dock_roles(steps, tool)
+    has_dock = any(step.get('dock_line') for step in steps)
+    if has_dock:
+        from .gravity import GravityModel, load_profile
+        if gravity_profile is None:
+            gravity_profile, status = load_profile('auto', {'tool': tool})
+            if not status['ready']:
+                raise ValueError(status['reason'])
+    slot = None
+    handoffs = {}
     speed = bounded(payload.get("speed", 0.5), 0.05, MAX_SPEED, "Speed")
     ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
     blend = payload.get("blend", False)
@@ -687,7 +729,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     model = model or geometry(tool, scene)
     if identity(getattr(model, 'tool_scene', None)) != identity(scene):
         raise ValueError('Plan and geometry attachment models differ')
-    offset = tool_offset_vector(payload.get("tool_offset"))
+    program_offset = offset = tool_offset_vector(payload.get("tool_offset"))
 
     def frame_tcp(q):
         return model.tcp_pose(q, offset)["xyz"] if offset.any() else model.tcp(q)
@@ -739,16 +781,22 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         clock += 1.0
         change = {'start': began, 'end': clock, 'q': current.tolist(),
                   'tool_scene': next_scene, 'source_path': expanded[index][1]['source_path']}
+        if index in roles:
+            change['coupling'] = docking.waypoint(current)
+            if index in handoffs:
+                change['load_transfer'] = handoffs.pop(index)
         if arrival_axis is not None:
+            axis_offset = docking.coupling_offset(scene) if index in roles else offset
             change.update(axis=arrival_axis.tolist(), axis_tolerance_m=DOCK_AXIS_TOLERANCE_M,
-                          axis_unit=tcp_force_torque(model, current, offset, arrival_axis).tolist())
+                          axis_unit=tcp_force_torque(model, current, axis_offset, arrival_axis).tolist())
             arrival_axis = None
         tool_changes.append(change)
         departing = True
         pieces.append({'start': began, 'end': clock, 'q0': current.tolist(), 'q1': current.tolist()})
         model, scene = next_model, next_scene
         context = tool_context(tool, scene)
-        frames.append({'t': clock, 'q': current.tolist(), 'tcp': frame_tcp(current), 'step': index})
+        tcp = change['coupling']['xyz'] if 'coupling' in change else frame_tcp(current)
+        frames.append({'t': clock, 'q': current.tolist(), 'tcp': tcp, 'step': index})
         segments.append({'name': 'Pick up tool' if scene['attachment'] == 'attached' else 'Return tool',
                          'start': began, 'end': clock, 'method': 'Tool transfer', **expanded[index][1]})
     cartesian_waypoints = 0
@@ -760,12 +808,16 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         if not isinstance(step, dict):
             raise ValueError("Invalid sequence step")
         kind = step.get("kind", "move")
+        dock = step.get('dock_line', False)
+        role = roles.get(index)
+        offset = docking.coupling_offset(scene) if dock else program_offset
         transfer_after = None
         if kind == 'tool_change':
             # An explicit transfer is stationary. Its target is never a pose
             # and cannot generate an unrequested approach to the holder.
             next_scene = transfer_scene(context, step.get('tool_context'))
-            if not at_tool_dock(current, next_scene):
+            if not (docking.at_seat(current, next_scene, roles[index]) if index in roles
+                    else at_tool_dock(current, next_scene)):
                 raise ValueError(f"Step {index + 1}: go to the saved docking pose before changing tools")
             transfer(next_scene, index)
             if clock > 300:
@@ -809,7 +861,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         # is a straight-line step: gated with no force (pauses do not count).
         guarded = departing and scene["attachment"] == "docked" and kind in ("cartesian", "delta_xyz")
         step_start = np.array(current, dtype=float)
-        if kind == "force_xyz":
+        if kind == "force_xyz" and not dock:
             if "force_n" in step and "torque_nm" in step:
                 raise ValueError("Choose either force_n or torque_nm for a push")
             field = "torque_nm" if "torque_nm" in step else "force_n"
@@ -849,6 +901,10 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 try:
                     target = (translation_target(model, current, offset, step.get("delta_xyz"), step.get("frame", "base"))
                               if kind in ("delta_xyz", "force_xyz") else step.get("target"))
+                    if dock and role:
+                        # Transfer legs translate in the W2 (holder) frame, keeping any explicit seat tilt.
+                        target = docking.leg_target(role, scene, current, model.tcp_pose(current, offset),
+                                                    step["delta_xyz"], step.get("frame", "base"))
                     path, desired = cartesian_route(
                         model, current, target, offset,
                         CARTESIAN_MAX_WAYPOINTS - cartesian_waypoints, cartesian_deadline,
@@ -856,6 +912,13 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 except ValueError as exc:
                     raise ValueError(f"Step {index + 1} ({step.get('name', kind)}): {exc}") from exc
                 goal, method = path[-1], {"delta_xyz": "Delta XYZ", "force_xyz": "Force move"}.get(kind, "Cartesian")
+                if dock:
+                    method = 'Dock line'
+                    if role:
+                        try:
+                            slot = docking.check_leg(role, scene, current, goal, slot)
+                        except ValueError as exc:
+                            raise ValueError(f'Step {index+1}: {exc}') from exc
                 cartesian_waypoints += len(path) - 1
                 cartesian_metrics = {
                     "waypoints": len(path) - 1,
@@ -888,7 +951,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             if is_cartesian:
                 if kind == "force_xyz":
                     arriving = arrives_for_transfer(index, goal)
-                    if arriving or departing:
+                    if dock and not role and (arriving or departing):
+                        raise ValueError('Pair Dock lines with an explicit Tool change and all three legs')
+                    if arriving or departing or role:
                         stroke = float(np.linalg.norm(step["delta_xyz"]))
                         minimum_duration = max(minimum_duration, stroke * PEAKS[0] / WINGMAN_CHANGE_SPEED_M_S)
                 piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration)
@@ -934,10 +999,22 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 pieces.append(piece)
                 if kind == "force_xyz":
                     try:
-                        push = force_move_schedule(model, piece, offset, end_xyz - start_xyz,
-                                                   step.get("force_n", FORCE_MOVE_DEFAULT_FORCE_N),
-                                                   torque_nm=step.get("torque_nm"))
-                        if (arriving or departing) and push["force_n"] > WINGMAN_CHANGE_MAX_FORCE_N:
+                        if dock:
+                            guard = bool(role and role[:2] == ('normal', -1))
+                            support = model
+                            if role and role[0] == 'inner':
+                                # The rack bears the removable load. Self-contact still uses the carried model.
+                                support = RobotModel(tool=tool, kinematics_only=True)
+                            push = docking.dock_schedule(piece, end_xyz - start_xyz,
+                                GravityModel(support, gravity_profile), scene, role, guard, FORCE_MOVE_KNOTS,
+                                FORCE_MOVE_GUARD_STALL_S if guard else FORCE_MOVE_STALL_S,
+                                peak=step.get('peak_effort') is True,
+                                overtravel_m=docking.overtravel(step) if role and role[:2] == ('inner', -1) else 0.)
+                        else:
+                            push = force_move_schedule(model, piece, offset, end_xyz - start_xyz,
+                                                       step.get("force_n", FORCE_MOVE_DEFAULT_FORCE_N),
+                                                       torque_nm=step.get("torque_nm"))
+                        if not dock and (arriving or departing) and push["force_n"] > WINGMAN_CHANGE_MAX_FORCE_N:
                             raise ValueError(f"Stroke requires {push['force_n']:.3f} N. Wingman automatic tool "
                                              f"changes are rated for {WINGMAN_CHANGE_MAX_FORCE_N:g} N.")
                         force_moves.append(push)
@@ -1021,6 +1098,17 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     )
                 clock += duration
             current = goal
+            if role and role[:2] in (('inner', 1), ('outer', -1)):
+                # W3 follows the outward inner leg or the inward outer leg. The
+                # support worker changes scenes during a fixed, zero-velocity hold.
+                event = dict(start=clock, end=clock+1., **push['endpoint'])
+                if role[1] == 1:
+                    tool_changes[-1]['load_transfer'] = event
+                else:
+                    handoffs[role[2]] = event
+                pieces.append(dict(start=clock, end=clock+1., q0=current.tolist(), q1=current.tolist()))
+                clock += 1.
+                frames.append(dict(t=clock, q=current.tolist(), tcp=frame_tcp(current), step=index))
             if is_cartesian:
                 # Joint/gripper planning between constrained moves must not
                 # consume the Cartesian allowance. It is shared across all
@@ -1037,7 +1125,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
         }
         if cartesian_metrics:
             segment["cartesian"] = cartesian_metrics
-        if kind == "force_xyz":
+        if dock:
+            segment["dock"] = push["dock"]
+        elif kind == "force_xyz":
             segment.update({key: push[key] for key in ("force_n", "peak_assist_nm", "max_force_n", "limiting_joint")})
             if "torque_nm" in step:
                 segment["torque_nm"] = step["torque_nm"]
@@ -1055,6 +1145,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             transfer(transfer_after, index)
         if clock > 300:
             raise ValueError('Sequence exceeds the five-minute limit')
+    offset = program_offset
     blended = []
     if blend:
         blended = blend_joint_moves(pieces, frames, segments, blend_candidates,
@@ -1087,6 +1178,8 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             "note": "Consecutive Go-to-pose moves pass through their shared pose without stopping where every "
                     "moving joint keeps its direction. Durations, limits and stops at dwells, tool transfers, "
                     "gripper, Cartesian and force steps are unchanged; blended curves are collision-checked."}
+    if has_dock:
+        plan['dock_protocol'] = 1
     if force_moves:
         plan["force_moves"] = force_moves
     if cartesian_waypoints:
@@ -1099,11 +1192,11 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
     plan['tool_changes'] = tool_changes
     plan["tool_context"] = tool_context(tool, scene)
     plan['end_tool_context'] = context
-    if scene:
+    if scene or has_dock:
         plan.update(tool_scene=scene, tool_identity=identity(scene), simulation_only=True,
                     joint_limits=active_limits())
         plan['load_analysis'] = {'ready': False, 'reason': 'Attached mass, COM and inertia are unknown.'}
-        if scene['attachment'] == 'docked' or carried_load(scene):
+        if not scene or scene['attachment'] == 'docked' or carried_load(scene):
             # A bounded, one-shot offline calculation; optional MuJoCo never
             # enters the controller interpreter or CAN loop.
             import subprocess
@@ -1121,8 +1214,16 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     if result.returncode:
                         raise ValueError(result.stderr[-2000:])
                     report = json.loads(result.stdout)
+                    for number, predicted in report.get('dock_availability', {}).items():
+                        info = force_moves[int(number)]['dock']
+                        info['static_n'] = info['available_n']
+                        if predicted['available_n'] < info['available_n']:
+                            info.update(predicted)
+                        info['description'] = (f"Motion estimate · {predicted['available_n']:.1f} N · "
+                            f"{predicted['limiter']} at {1000*predicted['position_m']:.1f} mm. "
+                            f"Static · {info['static_n']:.1f} N. " + info['description'])
                     plan['load_analysis'] = {'ready': True, 'report': report,
-                        'reason': ('Sampled effort is within the declared envelope; this is not physical qualification.' if scene.get('effort_envelope') else
+                        'reason': ('Sampled effort is within the declared envelope; this is not physical qualification.' if (scene or {}).get('effort_envelope') else
                                    'Estimated rigid-body effort; no qualified dynamic effort envelope is available. Live playback requires a ready gravity profile.')}
                 except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
                     raise ValueError('Tool dynamics analysis failed: ' + str(exc)) from exc

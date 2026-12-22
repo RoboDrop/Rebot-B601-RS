@@ -18,6 +18,9 @@ _VECTOR_FIELDS = ("desired_position", "desired_velocity", "actual_position", "ac
 _SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time", "command_interval",
     "command_latency", "send_duration", "deadline_lateness", "cycle_elapsed_s", "process_cpu_s",
     "guard_force_n", "guard_ratio", "live_progress")
+_DOCK_FIELDS = ("dock_cross_m", "dock_tilt_rad", "dock_available_n", "dock_integral_n",
+    "dock_transverse_n", "dock_transverse_integral_n", "dock_advance",
+    "dock_spin_rad", "dock_requested_n", "dock_delivered_n", "dock_alignment", "dock_limiter")
 _STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
            "commands_ready", "sends_done", "cycle_done", "trace_done")
 _PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold", "teaching_transition")
@@ -37,15 +40,19 @@ class MotionTrace:
         # Five-minute plan + <=15 s worst permitted startup alignment + settling.
         # Retain extra diagnostics during powered pauses; never extends motion.
         self.support_trace_seconds = 60 if plan.get('gravity_compensation') else 0
-        self.dock_wait_seconds = len(plan.get('tool_changes', [])) * DOCK_SETTLE_TIMEOUT_S
+        self.dock_wait_seconds = (len(plan.get('tool_changes', [])) +
+                                  sum('dock' in m for m in plan.get('force_moves', []))) * DOCK_SETTLE_TIMEOUT_S
         self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20 + self.support_trace_seconds + self.dock_wait_seconds) * control_hz) + 1
         self.motor_count = 6 if plan.get("tool", "gripper") == "wingman" else 7
         model_fields = {"desired_position", "desired_velocity", "actual_position", "actual_velocity", "tracking_error"}
         fields = {key: (dtype, ((self.motor_count, *shape[1:]) if shape and shape[0] == 7 and key not in model_fields else shape))
                   for key, (dtype, shape) in _FIELDS.items()}
+        if plan.get('dock_protocol'):
+            fields.update({key: (float, ()) for key in _DOCK_FIELDS})
+            fields['support_index'] = (np.int64, ())
         self.columns = {key: np.empty((self.capacity, *shape), dtype=dtype)
                         for key, (dtype, shape) in fields.items()}
-        self.present = {key: np.zeros(self.capacity, dtype=bool) for key in _FIELDS}
+        self.present = {key: np.zeros(self.capacity, dtype=bool) for key in fields}
         self.nulls = {key: np.zeros((self.capacity, *shape), dtype=bool)
                       for key, (dtype, shape) in fields.items()}
         self.total = 0
@@ -71,7 +78,7 @@ class MotionTrace:
             # or serialize/hash anything in the continuation's motor loop.
             "plan": {key: plan[key] for key in ("id", "start", "duration", "interpolation", "pieces", "segments",
                                                "speed", "ramp", "limits", "tool", "tool_offset", "obstacles", "tool_scene", "tool_context", "tool_identity", "tool_generation", "tool_changes", "end_tool_context",
-                                               "blending") if key in plan},
+                                               "blending", "dock_protocol") if key in plan},
         }
 
     def append(self, row, *, timing_origin=None, clock=None):
@@ -85,7 +92,7 @@ class MotionTrace:
         dock_wait = sum(wait['wait_seconds'] for wait in self.metadata.get('dock_waits', []))
         if row["wall_time"] > self.metadata["duration"] + startup + dock_wait + self.metadata["settling_seconds"] + self.support_trace_seconds:
             return
-        if row.keys() - _FIELDS.keys():
+        if row.keys() - self.columns.keys():
             raise ValueError("Unknown motion trace fields")
         with self.lock:
             index = self.total % self.capacity

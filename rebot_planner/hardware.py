@@ -30,7 +30,9 @@ from .control_timing import ControlTiming
 from .command_limits import motor_position_window
 from .model import LOWER, ROOT, UPPER, PROFILE, bounded, vector, validate_limits, tool_name, TOOLS
 from .motion import MAX_VELOCITY
-from .planning import ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state
+from . import docking
+from .planning import (ForceMoveSchedule, ForceMoveStalled, plan_start_alignment, sample_plan_state,
+                       DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD)
 from .trace import MotionTrace
 from .joint_recording import JointRecording
 from . import joint_recording
@@ -212,8 +214,13 @@ def geometry_pose(measured, joint_limits):
 class _HoldPositionWindow:
     """Confirm rest from unique encoder reports, independent of noisy firmware velocity."""
 
+    HISTORY_S = .35
+
     def __init__(self, count=7):
-        self.samples = [deque(maxlen=64) for _ in range(count)]
+        # At 400 Hz a 64-sample buffer could never prove the required 0.2 s
+        # of rest, leaving even a stationary Dock line pushing until timeout.
+        history_size = math.ceil(self.HISTORY_S * max(CONTROL_RATES_HZ)) + 1
+        self.samples = [deque(maxlen=history_size) for _ in range(count)]
         self.sequences = [None] * count
 
     def update(self, sequences, ages, positions, sampled_at):
@@ -233,7 +240,7 @@ class _HoldPositionWindow:
                     history.clear()
                 history.append((captured, positions[joint]))
                 self.sequences[joint] = sequence
-            while history and sampled_at - history[0][0] > .35:
+            while history and sampled_at - history[0][0] > self.HISTORY_S:
                 history.popleft()
             if (len(history) < 6 or sampled_at - history[-1][0] > .1
                     or history[-1][0] - history[0][0] < .2):
@@ -544,6 +551,7 @@ class Hardware:
         self.returning_home = False
         self.home_input_at = 0.
         self.gravity_effort = np.zeros(6)
+        self._support_target = None
         self.lock = threading.RLock()
         self.worker = None
         self.stop_lock = threading.RLock()
@@ -594,7 +602,7 @@ class Hardware:
         # File reads and hashes belong to construction, never to the motor loop.
         self.software = {
             "source_sha256": {name: hashlib.sha256((ROOT / "rebot_planner" / name).read_bytes()).hexdigest()
-                              for name in ("hardware.py", "control_timing.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py", "contact_managers.yaml", "force_guard.py")},
+                              for name in ("hardware.py", "control_timing.py", "gravity.py", "server.py", "collision_monitor.py", "planning_worker.py", "joint_recording.py", "planning.py", "docking.py", "tool_loads.py", "motion.py", "cartesian_motion.py", "jog.py", "jog_stream.py", "trace.py", "command_limits.py", "model.py", "contact_managers.yaml", "force_guard.py")},
             "joint_profile_sha256": hashlib.sha256((ROOT / "public/robot/joint_profile.json").read_bytes()).hexdigest(),
             "tool_assets_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in sorted((ROOT / "public/robot/tools/wingman").iterdir()) if p.suffix in (".stl", ".urdf", ".json")},
@@ -686,6 +694,9 @@ class Hardware:
         return plan
 
     def _check_plan_tool(self, plan):
+        if any('dock' in move for move in plan.get('force_moves', ())):
+            if plan.get('dock_protocol') != 1 or self.tool != 'wingman' or not self.gravity_status['ready']:
+                raise ValueError('Dock line requires a current Wingman plan and verified gravity support')
         if plan.get("tool", "gripper") != self.tool:
             raise ValueError("Plan tool differs from the installed tool; replan")
         if not plan.get('pose_tools'):
@@ -727,6 +738,7 @@ class Hardware:
                 and self.hold_position_check.get('settled') and jog_status is not None
                 and jog_status['stopped'] and not jog_status['replay'] and live['mode'] in ('hold', 'halted')
                 and (live['trip'] is None or live['trip'].get('backoff_done')))))
+        load_scene, support_identity = self._support_target or (self.tool_scene, self._tool_identity)
         return {
             "configured": bool(self.config),
             "tool": self.tool, "motor_count": self.motor_count,
@@ -737,7 +749,8 @@ class Hardware:
             "control_hz": self.control_hz,
             "gravity": {**self.gravity_status, "active": self.support_enabled,
                         "tool_identity": self._tool_identity,
-                        "load": deepcopy(self.tool_scene["loads"].get(self.tool_scene["configuration"])) if self.tool_scene and self.tool_scene["attachment"] == "attached" else None,
+                        "support_identity": support_identity,
+                        "load": deepcopy(load_scene["loads"].get(load_scene["configuration"])) if load_scene and load_scene["attachment"] == "attached" else None,
                         "effort_nm": self.gravity_effort.tolist()},
             "teaching": self.teaching_session,
             "jog": self.jog_session,
@@ -747,6 +760,7 @@ class Hardware:
             "jog_generation": self.jog_generation,
             "jog_stream": jog_status,
             "live_protocol": 2,
+            "dock_protocol": 1,
             "live": live,
             "live_capture_ready": live_capture_ready,
             "playback_accuracy": deepcopy(self.playback_accuracy),
@@ -929,11 +943,11 @@ class Hardware:
 
     def _force_moves(self, plan):
         """Build the force-move lookup outside the control tick and expose its record in the trace."""
-        forces = ForceMoveSchedule(plan)
+        forces = ForceMoveSchedule(plan, kp=self.config["kp"], kd=self.config["kd"])
         if plan.get('force_moves'):
             self.trace.metadata['force_moves'] = {
                 'planned': [{key: value for key, value in move.items()
-                             if key not in ('times', 'torque_nm', 'unit', 'progress_m')}
+                             if key not in ('times', 'torque_nm', 'unit', 'progress_m', 'jacobian', 'flange_map', 'support_nm')}
                             for move in plan['force_moves']],
                 'dropped': forces.dropped,
                 'strokes': forces.stats,
@@ -1884,6 +1898,7 @@ class Hardware:
                 self.tool_scene = deepcopy(plan.get('tool_scene'))
                 self._tool_context = tool_context(self.tool, self.tool_scene)
                 self._tool_identity = load_identity(self.tool_scene)
+            self._support_target = (self.tool_scene, self._tool_identity) if plan.get('dock_protocol') else None
             self.lease = secrets.token_urlsafe(24)
             self.last_heartbeat = time.monotonic()
             self.error = ""
@@ -2181,14 +2196,14 @@ class Hardware:
         # Prevalidated immutable contexts; no hashing or serialization in CAN.
         tool_contexts = [tool_context(self.tool, c['tool_scene']) for c in tool_changes]
         tool_identities = [load_identity(c['tool_scene']) for c in tool_changes]
-        transfer_axes = [(np.asarray(c['axis_unit'], dtype=float), float(c['axis_tolerance_m']))
-                         if c.get('axis_unit') is not None else None for c in tool_changes]
         tool_scenes = [plan.get('tool_scene')]
         scene_indices = []
         for change in tool_changes:
             if change['tool_scene'] not in tool_scenes:
                 tool_scenes.append(change['tool_scene'])
             scene_indices.append(tool_scenes.index(change['tool_scene']))
+        events = docking.events(plan, scene_indices)
+        event_index = support_index = 0
         forces = self._force_moves(plan)
         gate_at = None
         try:
@@ -2197,6 +2212,8 @@ class Hardware:
             options = {'gravity_profile': self.gravity_profile} if self.support_enabled else {}
             if plan.get('tool_scene') is not None:
                 options['tool_scene'] = plan['tool_scene']
+            if plan.get('dock_protocol'):
+                options['dock'] = True
             if tool_changes:
                 options['tool_scenes'] = tool_scenes
             if self.jog_session:
@@ -2333,6 +2350,11 @@ class Hardware:
             last_target = q
             last_command_at = None
             last_velocity = np.zeros(7)
+            # Keep only the existing feedback freshness horizon for Dock lines.
+            sent_history = None
+            if plan.get('dock_protocol'):
+                sent_history = deque([(tuple(last_sends), q, last_velocity)],
+                                     maxlen=math.ceil(.3 / period) + 1)
             guide = None
             while True:
                 try:
@@ -2346,16 +2368,20 @@ class Hardware:
                     if now - began > 0.15 and any(s != 2 for s in self.motor_states):
                         raise RuntimeError("A motor left run mode unexpectedly")
                     measured = np.array(self.measured)
+                    dock_target = dock_velocity = None
+                    if sent_history:
+                        dock_target, dock_velocity = docking.sent_reference(sent_history, self.feedback_received_at)
                     if self.teaching_session or guide is not None:
                         self._check_teaching_feedback()
                     hold_check = hold_window.update(self.feedback_sequence, self.feedback_ages,
                                                     measured, self.feedback_sample_at)
                     elapsed_tool = max(0., now - trajectory_began)
-                    if tool_index < len(tool_changes) and now >= trajectory_began:
-                        change = tool_changes[tool_index]
+                    if event_index < len(events) and now >= trajectory_began and transfer_settled:
+                        change = events[event_index]
                         if elapsed_tool >= change['start']:
                             if dock_wait is None:
-                                dock_wait = {'tool_index': tool_index + 1,
+                                dock_wait = {'tool_index': change.get('number', tool_index),
+                                    'action': change['action'],
                                     'planned_time_s': change['start'],
                                     'wall_start_s': trajectory_began + change['start'] - trace_began,
                                     'wait_seconds': 0., 'status': 'waiting'}
@@ -2369,17 +2395,23 @@ class Hardware:
                             elapsed_tool = change['start']
                             arrived = (np.all(np.abs(measured - change['q']) <= HOLD_TARGET_TOLERANCE)
                                        and hold_check['settled'])
-                            if transfer_axes[tool_index] is not None:
+                            if 'coupling' in change and arrived:
+                                actual = monitor.coupling(measured, trajectory_began + change['start'] -
+                                                          dock_wait['wait_seconds'])
+                                arrived = actual is not None and docking.aligned(
+                                    change['coupling'], actual, dock_wait,
+                                    DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD)
+                            if change.get('axis_unit') is not None:
                                 # After a force move, also require the TCP at the
                                 # dock along that stroke's axis (joint tolerance
                                 # alone accepted a tool 4 mm short of seated).
-                                unit, axis_tolerance = transfer_axes[tool_index]
+                                unit, axis_tolerance = change['axis_unit'], change['axis_tolerance_m']
                                 axis_error = float(unit @ (measured[:6] - np.asarray(change['q'][:6])))
                                 dock_wait['axis_error_m'] = axis_error
                                 arrived = arrived and abs(axis_error) <= axis_tolerance
                             if dock_wait['wait_seconds'] > DOCK_SETTLE_TIMEOUT_S:
                                 dock_wait['status'] = 'timed_out'
-                                if 'axis_error_m' in dock_wait and abs(dock_wait['axis_error_m']) > transfer_axes[tool_index][1]:
+                                if 'axis_error_m' in dock_wait and abs(dock_wait['axis_error_m']) > change['axis_tolerance_m']:
                                     raise SupportPause(
                                         f"Tool is {dock_wait['axis_error_m'] * 1000:.1f} mm from the dock along the "
                                         "slot after 5 seconds, so the transfer was not made; powered hold requested")
@@ -2387,13 +2419,26 @@ class Hardware:
                             if arrived:
                                 dock_wait['status'] = 'settled'
                                 dock_wait = None
-                                tool_index += 1
-                                monitor.select_scene(scene_indices[tool_index - 1])
-                                transfer_pending = now
-                                transfer_settled = False
-                                self.tool_scene = change['tool_scene']
-                                self._tool_context = tool_contexts[tool_index - 1]
-                                self._tool_identity = tool_identities[tool_index - 1]
+                                event_index += 1
+                                action = change['action']
+                                if action != 'arrival':
+                                    if action == 'both':
+                                        monitor.select_scene(change['scene'])
+                                    elif action == 'geometry':
+                                        monitor.collision.select_scene(change['scene'])
+                                    else:
+                                        monitor.gravity.select_scene(change['scene'])
+                                    transfer_pending = now
+                                    transfer_settled = False
+                                    if action != 'geometry':
+                                        support_index = change['number']
+                                        if plan.get('dock_protocol'):
+                                            self._support_target = (tool_scenes[change['scene']], tool_identities[support_index-1])
+                                    if action != 'support':
+                                        tool_index = change['number']
+                                        self.tool_scene = change['tool_scene']
+                                        self._tool_context = tool_contexts[tool_index - 1]
+                                        self._tool_identity = tool_identities[tool_index - 1]
                     monitor.check(self.geometry_pose(measured))
                     if transfer_pending is not None:
                         if monitor.latest is not None:
@@ -2408,10 +2453,20 @@ class Hardware:
                             raise InterruptedError('Controller input lost during Return Home')
                     if self.support_enabled and transfer_pending is None:
                         self._gravity_update(monitor, measured, period)
-                    if not transfer_settled and elapsed_tool >= tool_changes[tool_index - 1]['end']:
+                    if not transfer_settled and elapsed_tool >= events[event_index - 1]['end']:
+                        completed = events[event_index - 1]
                         if (transfer_pending is not None or (self.support_enabled and
                                 np.max(np.abs(self._modeled_gravity(monitor, measured) - self.gravity_effort)) > .01)):
                             raise SupportPause('Tool load did not settle before departure; powered hold requested')
+                        if 'coupling' in completed:
+                            record = self.trace.metadata['dock_waits'][-1]
+                            actual = monitor.coupling(measured, trajectory_began + completed['start'])
+                            after = record['after'] = {}
+                            if (not hold_check['settled'] or actual is None or
+                                    np.any(np.abs(measured - completed['q']) > HOLD_TARGET_TOLERANCE) or
+                                    not docking.aligned(completed['coupling'], actual, after,
+                                                        DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD)):
+                                raise SupportPause('Coupling moved during transfer; powered hold requested')
                         transfer_settled = True
                     stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
                     with self.transition_lock:
@@ -2471,6 +2526,11 @@ class Hardware:
                     # Only the initial run aligns the target. Holding gains stay at
                     # the commissioned values throughout startup and continuations.
                     elapsed = max(0.0, now - trajectory_began)
+                    # Plan time is pinned at arrival, then advances through
+                    # the stationary handoff. Track the same coupling target
+                    # with the incoming line until both checks have passed.
+                    dock_event = (change if dock_wait is not None else
+                                  events[event_index - 1] if not transfer_settled else None)
                     gain = 1.
                     stiffness = damping = None
                     if accuracy is not None and now >= trajectory_began:
@@ -2484,6 +2544,9 @@ class Hardware:
                         target, velocity = last_target.copy(), np.zeros(7)
                     elif now < trajectory_began:
                         target, velocity = sample_plan_state(alignment, now - began)
+                    elif dock_event is not None:
+                        target, velocity = dock_event['q'], np.zeros(7)
+                        gate_at = now
                     elif self.teaching_session:
                         if elapsed >= plan['duration']:
                             raise SupportPause('Teaching time ended; powered hold requested')
@@ -2549,7 +2612,7 @@ class Hardware:
                         # the next command mistakes a tick of travel for resistance.
                         try:
                             correction, rate = forces.gate(elapsed, now - gate_at if gate_at is not None else 0.,
-                                                           measured, last_target)
+                                                           measured, last_target, dock_target=dock_target)
                         except ForceMoveStalled as exc:
                             raise SupportPause(str(exc)) from exc
                         gate_at = now
@@ -2629,7 +2692,22 @@ class Hardware:
                         # Use the full signed feedforward already going to the
                         # drives (gravity, friction and ripple), in model axes.
                         feedforward = [c[4] * self.config['model_sign'][i] for i, c in enumerate(commands[:6])]
-                        force_nm = forces.effort(elapsed, measured, last_target, feedforward, dt=period)
+                        drive = {}
+                        if plan.get('dock_protocol'):
+                            # PD is generated inside each drive on the NEW command.
+                            # The measured lag for the coupling spring uses the last sent one.
+                            dv = np.asarray(velocity[:6]) - self.actual_velocity[:6]
+                            dq = np.asarray(target[:6]) - measured[:6]
+                            pd = np.array([c[2]*dq[i] + c[3]*dv[i] for i, c in enumerate(commands[:6])])
+                            drive = dict(pd=pd, gravity=self.gravity_effort, dock_target=dock_target,
+                                         velocity_error=dock_velocity - self.actual_velocity[:6],
+                                         age=max(self.feedback_ages[:6]))
+                        try:
+                            force_nm = forces.effort(elapsed, measured, last_target, feedforward,
+                                                     dt=period, dock_event=dock_event,
+                                                     arrived=not transfer_settled, **drive)
+                        except ForceMoveStalled as exc:
+                            raise SupportPause(str(exc)) from exc
                     if force_nm is not None:
                         # J1-J6 only; a gripper's J7 never receives arm force.
                         commands = [(*c[:4], c[4] + (float(force_nm[i] * self.config['model_sign'][i]) if i < 6 else 0.))
@@ -2693,9 +2771,15 @@ class Hardware:
                                    live_progress=live.progress,
                                    guard_baseline_nm=([*live.baseline.tolist(), *[0.] * (self.motor_count - 6)]
                                                       if live.guard.active else None))
+                    if sent_history is not None:
+                        row['support_index'] = support_index
+                        if force_nm is not None:
+                            row.update(forces.dock_sample)
                     last_command_at = command_at
                     last_target = target
                     last_velocity = velocity
+                    if sent_history is not None:
+                        sent_history.append((tuple(last_sends), target, velocity))
                     # Cache the exact transmitted position/feedforward with
                     # zero velocity and commissioned hold gains. Recovery must
                     # not depend on a command builder or geometry succeeding.
@@ -2710,7 +2794,7 @@ class Hardware:
                         elif guide is not None:
                             self.hold_target = None
                             self.hold_position_check = {"settled": False, "reason": "guide transition"}
-                        elif (jog_stream is not None and not self.returning_home and now >= trajectory_began and jog_stopped) or ((jog_stream is None or self.returning_home) and elapsed >= plan["duration"]) or self.deadline_expired:
+                        elif (jog_stream is not None and not self.returning_home and now >= trajectory_began and jog_stopped) or ((jog_stream is None or self.returning_home) and elapsed >= plan["duration"] and dock_wait is None) or self.deadline_expired:
                             self.phase = "holding"
                             self.hold_target = target.tolist()
                             if np.any(np.abs(measured - target) > TRACKING_TOLERANCE):
@@ -3050,6 +3134,7 @@ class Hardware:
             self.pending_plan = None
             self.pending_teaching_resume = None
             self.support_enabled = False
+            self._support_target = None
             self.teaching_session = False
             self.jog_session = False
             self.live_session = False

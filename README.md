@@ -4,7 +4,12 @@ A local workspace for the Seeed Rebot B601-RS with the TripleA Wingman tool
 changer or the original gripper. **Program** uses one sequence for planning
 and Live work. Record a measured pose into both the library and the sequence,
 calculate a relative XYZ move between poses, or enter a push in newtons or
-peak joint assist in N·m. Choose the starting tool once. An explicit **Tool
+peak joint assist in N·m. For a Wingman coupling stroke choose
+[Dock line](docs/operator-guide.md#dock-line). It pauses travel to correct
+misalignment, keeps feasible forward pressure through encoder noise and
+can use the remaining rated torque to center the coupling. Validate force protection and
+release travel on an instrumented fixture before contact.
+Choose the starting tool once. An explicit **Tool
 change** updates the carried assembly for subsequent steps.
 
 | Task | Start here |
@@ -100,7 +105,7 @@ offline only: physics.py + scripts/calculate_physics.py (.runtime/physics-venv)
 | `web/src/Scene.jsx`, `poseInteraction.js`, `coordinates.js` | 3D view, direct pose editing and frame transforms for pose differences |
 | `web/src/document.js`, `sequence.js`, `history.js`, `toolScene.js` | Project validation, preview sampling, undo/redo, tool state |
 | `rebot_planner/model.py` | Profile, kinematics, seed-local IK, CAD self-collision queries |
-| `planning.py`, `motion.py`, `cartesian_motion.py` | Routes (direct, RRT detours, straight Cartesian, force moves, blending), timing |
+| `planning.py`, `motion.py`, `cartesian_motion.py`, `docking.py` | Routes (direct, RRT detours, straight Cartesian, force moves, blending), timing |
 | `hardware.py`, `command_limits.py` | CAN connection, motor mapping, gain validation, command bounds, supervised execution, friction and ripple feedforward |
 | `gravity.py`, `tool_loads.py` | Gravity profile (bias, physical corrections), tool loads, dock transfers |
 | `collision_monitor.py`, `planning_worker.py`, `jog_stream.py`, `jog.py` | Independent self-collision and gravity workers, Live moves, nudges and back-off |

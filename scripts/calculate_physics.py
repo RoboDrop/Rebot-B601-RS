@@ -42,9 +42,15 @@ def trajectory_summary(arm, plan, interval):
         raise ValueError("Sample interval must be between 0.005 and 1 second")
     if not plan.get("pieces"):
         raise ValueError("Export a new trajectory with polynomial motion pieces")
+    from rebot_planner.docking import capacity, CHANGE_MAX_N
+    dock = [(i, move) for i, move in enumerate(plan.get('force_moves', [])) if move.get('dock')]
+    availability = {}
     times = np.unique(np.r_[np.linspace(0, duration, int(np.ceil(duration / interval)) + 1),
                             [p["end"] for p in plan["pieces"]],
-                            [max(0., np.nextafter(c['start'], -np.inf)) for c in plan.get('tool_changes', [])]])
+                            [max(0., np.nextafter(c['start'], -np.inf)) for c in plan.get('tool_changes', [])],
+                            [max(0., np.nextafter(c['load_transfer']['start'], -np.inf))
+                             for c in plan.get('tool_changes', []) if 'load_transfer' in c],
+                            [t for _, m in dock for t in m['times']]])
     peaks = np.zeros((4, 7))
     envelope = (arm.tool_scene or {}).get('effort_envelope')
     static_peak = np.zeros(6)
@@ -57,18 +63,42 @@ def trajectory_summary(arm, plan, interval):
     for t in times:
         q, v, a, jerk = sample_plan_derivatives(plan, t)
         vector(q)
-        arm = models[identity(plan_tool_scene(plan, t))]
-        envelope = (arm.tool_scene or {}).get('effort_envelope')
-        effort = arm.inverse(q, v, a)
-        if arm.tool == 'wingman':
-            gravity = arm.inverse(q, np.zeros(7), np.zeros(7))[:6]
-            static_peak = np.maximum(static_peak, abs(gravity))
-            if envelope and np.any(abs(gravity) > envelope['limit_nm']):
-                raise ValueError('Static gravity exceeds the declared effort envelope; slowing cannot make this route feasible')
-            if envelope and np.any(abs(effort[:6]) > envelope['limit_nm']):
-                raise ValueError('Dynamic effort exceeds the declared envelope; reduce motion speed/ramps and replan')
-        peaks = np.maximum(peaks, np.abs([v, a, jerk, effort]))
-    return {"duration_s": duration, "samples": len(times), "max_interval_s": interval,
+        carried = plan_tool_scene(plan, t)
+        supported = plan_tool_scene(plan, t, support=True)
+        # Bound the overlap with both gravity extremes. The dynamic term for
+        # availability excludes static gravity, which the planner already modeled.
+        for scene in (carried, supported) if carried is not supported else (carried,):
+            arm = models[identity(scene)]
+            envelope = (carried or {}).get('effort_envelope')
+            effort = arm.inverse(q, v, a)
+            if arm.tool == 'wingman':
+                gravity = arm.inverse(q, np.zeros(7), np.zeros(7))[:6]
+                static_peak = np.maximum(static_peak, abs(gravity))
+                if envelope and np.any(abs(gravity) > envelope['limit_nm']):
+                    raise ValueError('Static gravity exceeds the declared effort envelope; slowing cannot make this route feasible')
+                if envelope and np.any(abs(effort[:6]) > envelope['limit_nm']):
+                    raise ValueError('Dynamic effort exceeds the declared envelope; reduce motion speed/ramps and replan')
+            peaks = np.maximum(peaks, np.abs([v, a, jerk, effort]))
+            if scene is not supported:
+                continue
+            for i, m in dock:
+                if not m['start'] <= t <= m['end']:
+                    continue
+                k = min(len(m['times'])-2, max(0, int(np.searchsorted(m['times'], t))-1))
+                w = (t - m['times'][k]) / (m['times'][k+1] - m['times'][k])
+                def interpolate(key):
+                    return (1-w)*np.asarray(m[key][k]) + w*np.asarray(m[key][k+1])
+                base = interpolate('support_nm') + (effort[:6] - gravity)
+                limits = np.asarray(m['limits_nm'])
+                if np.any(np.abs(base) > limits):
+                    raise ValueError('Dock line motion exceeds the joint effort envelope')
+                force, joint = capacity(limits, base, interpolate('unit'))
+                limiter = f'J{joint+1}'
+                if m['flange_map'] and force > CHANGE_MAX_N:
+                    force, limiter = CHANGE_MAX_N, 'flange'
+                if str(i) not in availability or force < availability[str(i)]['available_n']:
+                    availability[str(i)] = dict(available_n=force, limiter=limiter, position_m=float(interpolate('progress_m')))
+    return {"duration_s": duration, "dock_availability": availability, "samples": len(times), "max_interval_s": interval,
             'effort_envelope': envelope, 'sampled_peak_gravity_nm': static_peak.tolist() if arm.tool == 'wingman' else None,
             "sampled_peak_velocity": peaks[0].tolist(),
             "sampled_peak_acceleration": peaks[1].tolist(),

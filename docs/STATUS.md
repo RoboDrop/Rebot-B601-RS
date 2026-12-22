@@ -29,6 +29,20 @@ The installed gravity profile and push calculations use rated motor torque.
 Live trip settings remain independent of assist. See [planned push](operator-guide.md#planned-push)
 for the automatic transfer constraints and trace fields.
 
+[Dock line](operator-guide.md#dock-line) adds planned coupling-frame
+correction with signed torque allocation. A marked change transfers
+attachment at W2 and gravity support at W3. The overlap model assumes
+holder support. On December 18 the adapter pickup and show succeeded.
+The first return timed out at W3 with 2.25 mm error after assistance faded.
+The next run reached W3 and completed the support switch. The W2 check
+timed out with 1.45 mm position error despite only 0.17 mm axial error.
+The latest revision adds transverse integral correction, holds travel
+outside alignment tolerance and retains axial pressure through sub-bin
+crossings. [W2 replay and fixture tests](wingman-docking-plan.md#final-insertion-at-w2)
+are offline only. The measured slot direction, real load sharing, physical
+flange protection, release and closed-loop stability on hardware remain
+unverified. See [evidence and commissioning](wingman-docking-plan.md).
+
 The offline Wingman calculator applies the installed link3 and link4 first
 moments to potential energy and gravity effort. Its mass matrix still comes
 from the rigid-body inertias. Command offsets and drive friction compensation
