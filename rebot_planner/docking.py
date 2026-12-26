@@ -541,6 +541,8 @@ def events(plan, scene_indices):
         # Only the line ending at this event owns its arrival and handoff.
         # Never activate the following stroke just because it shares this time.
         event['dock_move'] = index
+        if move['dock'].get('seat_force_n'):
+            event['seat_direction'] = np.asarray(move['direction'])
     for event in result:
         if event.get('axis_unit') is not None:
             event['axis_unit'] = np.asarray(event['axis_unit'])
@@ -548,9 +550,15 @@ def events(plan, scene_indices):
     return sorted(result, key=lambda event: event['start'])
 
 
-def aligned(expected, actual, record, position_tol, angle_tol):
-    """Exact measured worker FK at a stopped waypoint, in base coordinates."""
+def aligned(expected, actual, record, position_tol, angle_tol, inward=None):
+    """Exact measured worker FK at a stopped waypoint, in base coordinates. After a seat
+    push, travel past W2 along the slot (`inward`) is seated, not an error: on Dec 19 the
+    tool broke loose at about 40 N and stopped 3.4 mm past the taught W2."""
     dp = np.asarray(actual['xyz']) - expected['xyz']
+    if inward is not None:
+        past = max(0., float(dp @ inward))
+        record['past_w2_m'] = past
+        dp = dp - past * inward
     dr = np.asarray(actual['rotation']) @ np.asarray(expected['rotation']).T
     if not np.isfinite(dp).all() or not np.isfinite(dr).all():
         raise ValueError('Invalid coupling feedback')

@@ -215,7 +215,8 @@ temperature checks still apply. Use it for the final insertion, not routinely.
 force you set, up to 100 N, wherever the tool is. It takes 1 s to build, holds
 for 3 s and releases in 0.5 s at up to the motors' peak torque. The arrival
 check starts after that. The slide before it never pauses. If the run stops, the
-message gives the set and held force. It replaces Overtravel and Effort.
+message gives the set and held force. Travel past W2 along the slot counts as
+seated. It replaces Overtravel and Effort.
 
 **Overtravel · mm** (return W3–W2 line only) makes the force law push as if
 the target continued that far past W2 along the slot, ramped in over the

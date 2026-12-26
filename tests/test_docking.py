@@ -217,7 +217,7 @@ class DockTests(TestCase):
             with self.assertRaisesRegex(ValueError, '[Oo]vertravel'):
                 plan_sequence(bad)
 
-    def push_run(self, newtons, seats):
+    def push_run(self, newtons, seats, past=0.):
         """Real control loop, fake drives. The tool jams on the slide as on Dec 19
         (1.9 mm short, 1.3 mm sideways, tilted) and then stays there or seats under the push."""
         p = deepcopy(self.payload)
@@ -228,6 +228,7 @@ class DockTests(TestCase):
         w2 = np.array(sequence['tool_changes'][1]['q'])
         offset = np.r_[-.0019*d + .0013*np.cross(d, n), .012*d]
         jammed = w2 + np.r_[np.linalg.solve(np.array(move['jacobian'][-1]), offset), 0.]
+        seated = w2 + np.r_[np.linalg.solve(np.array(move['jacobian'][-1]), np.r_[past*d, 0., 0., 0.]), 0.]
         hw = fixtures.ToolTeachingTests.make(self)
         hw.connect()
         for motor, value in zip(hw.motors, hw.to_motor(sequence['start'])):
@@ -251,6 +252,10 @@ class DockTests(TestCase):
             if (hw.phase == 'running' and jam_from <= hw.elapsed <= move['end'] + 1e-6
                     and not (seats and pushed)):
                 for motor, value in zip(hw.motors, hw.to_motor(jammed)):
+                    motor.pos = value
+            if (past and seats and pushed and hw.phase == 'running'
+                    and jam_from <= hw.elapsed < sequence['tool_changes'][1]['end']):
+                for motor, value in zip(hw.motors, hw.to_motor(seated)):
                     motor.pos = value
             if hw.phase in ('support_hold', 'holding') or clock.now > 130. + sequence['duration']:
                 hw.release()
@@ -292,10 +297,13 @@ class DockTests(TestCase):
                 self.assertIn(f'seat push set {newtons:.0f} N, held {newtons:.0f} N', log['support_pause']['reason'])
 
     def test_seat_push_that_seats_continues_to_the_lift(self):
-        log, _ = self.push_run(65., seats=True)
-        self.assertEqual([w['status'] for w in log['dock_waits']], ['settled'] * len(log['dock_waits']))
-        self.assertNotIn('support_pause', log)
-        self.assertEqual(log['force_moves']['strokes'][5]['result'], 'completed')
+        for past in (0., .0034):  # At W2, or past it as on Dec 19.
+            with self.subTest(past=past):
+                log, _ = self.push_run(65., seats=True, past=past)
+                self.assertEqual([w['status'] for w in log['dock_waits']], ['settled'] * len(log['dock_waits']))
+                self.assertAlmostEqual(log['dock_waits'][4]['past_w2_m'], past, delta=1e-4)
+                self.assertNotIn('support_pause', log)
+                self.assertEqual(log['force_moves']['strokes'][5]['result'], 'completed')
 
     def test_seat_push_fields(self):
         for i, value in ((5, 0), (5, 101.), (5, True), (4, 50.), (2, 50.)):

@@ -2466,7 +2466,7 @@ class Hardware:
                                 actual = monitor.coupling(measured, trajectory_began + change['start'] - settling)
                                 arrived = actual is not None and docking.aligned(
                                     change['coupling'], actual, dock_wait,
-                                    DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD)
+                                    DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD, change.get('seat_direction'))
                             if change.get('axis_unit') is not None:
                                 # After a force move, also require the TCP at the
                                 # dock along that stroke's axis (joint tolerance
@@ -2474,6 +2474,8 @@ class Hardware:
                                 unit, axis_tolerance = change['axis_unit'], change['axis_tolerance_m']
                                 axis_error = float(unit @ (measured[:6] - np.asarray(change['q'][:6])))
                                 dock_wait['axis_error_m'] = axis_error
+                                if 'seat_direction' in change:
+                                    axis_error = min(0., axis_error)  # Past W2 is seated.
                                 arrived = arrived and abs(axis_error) <= axis_tolerance
                             if settling > DOCK_SETTLE_TIMEOUT_S:
                                 dock_wait['status'] = 'timed_out'
@@ -2532,7 +2534,8 @@ class Hardware:
                             if (not hold_check['settled'] or actual is None or
                                     np.any(np.abs(measured - completed['q']) > HOLD_TARGET_TOLERANCE) or
                                     not docking.aligned(completed['coupling'], actual, after,
-                                                        DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD)):
+                                                        DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD,
+                                                        completed.get('seat_direction'))):
                                 raise SupportPause('Coupling moved during transfer; powered hold requested')
                         transfer_settled = True
                     stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
