@@ -302,6 +302,7 @@ Moving friction is implemented in `rebot_planner/hardware.py`.
 | [README](../README.md) | What it is, setup, launchers, architecture, safety rules |
 | [STATUS](STATUS.md) | This page |
 | [Operator guide](operator-guide.md) | Using every part of the Studio |
+| [AGENTS](../AGENTS.md) | Rules for anyone (human or agent) changing the code |
 | [Gravity support](hardware/gravity-support.md) | Source and adaptations of the gravity-teaching controller |
 | `docs/hardware/*.json` | Measurement evidence: references, fits, surveys, recordings |
 | `docs/cad/*/README.md` | Mechanical design packages (adapter, harness, pipette) |

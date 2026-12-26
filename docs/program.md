@@ -1,6 +1,6 @@
 # Extending Motion Studio
 
-See the [operator guide](operator-guide.md) for controls and units.
+Read [project rules](../AGENTS.md) before changing code. See the [operator guide](operator-guide.md) for controls and units.
 
 ## Where a change goes
 
@@ -110,4 +110,5 @@ Keep numeric drafts in `NumberInput.jsx`. Use hover or focus help for guidance.
 Test the behavior at its boundary using existing suites. Cover the round trip,
 reordering, replay from a different start and unsupported combinations.
 Use fake motors for control transitions and the simulation-only server for
-browser checks.
+browser checks. Follow the validation and reload procedure in
+[AGENTS.md](../AGENTS.md).
