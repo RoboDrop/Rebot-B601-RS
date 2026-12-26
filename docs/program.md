@@ -73,7 +73,8 @@ selects `force_guard.PEAK_NM` for that line's allocation. `seat_overtravel_m`
 law; it never changes the path. `seat_force_n` (return W3–W2 only, up to 100)
 replaces both: `DockControl._seat_push` ramps to that total axial force at W2,
 holds it for `SEAT_HOLD_S`, releases it, and only then does the arrival check
-start. Only drive peak torque and `CHANGE_MAX_N` may reduce it. Do not add another
+start. `docking.SeatShift` keeps the seated pose through the Tool change and lift.
+Only drive peak torque and `CHANGE_MAX_N` may reduce it. Do not add another
 limit, pause or halt to this push without asking Neil (decision 2026-12-26). The planner request uses `kind: "dock_line"`
 with the marker so that older servers reject it. Capability and retained plan
 both have `dock_protocol: 1`. Resolve roles after repeat expansion. A marked

@@ -222,13 +222,14 @@ class DockTests(TestCase):
         (1.9 mm short, 1.3 mm sideways, tilted) and then stays there or seats under the push."""
         p = deepcopy(self.payload)
         p['steps'][5] = {**line(.012), 'seat_force_n': newtons}
+        p['steps'].append(dict(kind='move', q=self.payload['start']))
         sequence = plan_sequence(p)
         move = sequence['force_moves'][4]
         d, n = np.array(move['direction']), np.array(move['normal'])
         w2 = np.array(sequence['tool_changes'][1]['q'])
         offset = np.r_[-.0019*d + .0013*np.cross(d, n), .012*d]
         jammed = w2 + np.r_[np.linalg.solve(np.array(move['jacobian'][-1]), offset), 0.]
-        seated = w2 + np.r_[np.linalg.solve(np.array(move['jacobian'][-1]), np.r_[past*d, 0., 0., 0.]), 0.]
+        seated = w2 + np.r_[np.linalg.solve(np.array(move['jacobian'][-1]), np.r_[past*d, .015*d if past else np.zeros(3)]), 0.]
         hw = fixtures.ToolTeachingTests.make(self)
         hw.connect()
         for motor, value in zip(hw.motors, hw.to_motor(sequence['start'])):
@@ -267,13 +268,14 @@ class DockTests(TestCase):
             hw.execute(plan)
             hw.worker.join(30.)
             self.assertFalse(hw.worker.is_alive())
-        return hw.trace.snapshot(), move
+        return dict(hw.trace.snapshot(), plan_used=sequence, w2=w2,
+                    tool_changes_start=sequence['tool_changes'][1]['start']), move, seated
 
     def test_seat_push_reaches_and_holds_the_set_force_on_a_jammed_tool(self):
         """If any other limit, pause or halt cuts the push short, this fails."""
         for newtons in (50., 65., 80.):
             with self.subTest(newtons=newtons):
-                log, move = self.push_run(newtons, seats=False)
+                log, move, _ = self.push_run(newtons, seats=False)
                 stats = log['force_moves']['strokes'][4]
                 rows = [r for r in log['samples'] if r.get('dock_push_n') is not None]
                 self.assertTrue(all(r['phase'] == 'motion' for r in rows))
@@ -297,13 +299,25 @@ class DockTests(TestCase):
                 self.assertIn(f'seat push set {newtons:.0f} N, held {newtons:.0f} N', log['support_pause']['reason'])
 
     def test_seat_push_that_seats_continues_to_the_lift(self):
-        for past in (0., .0034):  # At W2, or past it as on Dec 19.
+        for past in (0., .0034, .0054):  # At W2, or past it and tilted as on the arm.
             with self.subTest(past=past):
-                log, _ = self.push_run(65., seats=True, past=past)
+                log, _, seated = self.push_run(65., seats=True, past=past)
                 self.assertEqual([w['status'] for w in log['dock_waits']], ['settled'] * len(log['dock_waits']))
                 self.assertAlmostEqual(log['dock_waits'][4]['past_w2_m'], past, delta=1e-4)
                 self.assertNotIn('support_pause', log)
                 self.assertEqual(log['force_moves']['strokes'][5]['result'], 'completed')
+                # The arm stays where the tool seated, lifts straight up from there,
+                # then blends back onto the plan without a jump.
+                lift = log['force_moves']['planned'][5]
+                rows = [r for r in log['samples'] if r['trajectory_time'] >= log['tool_changes_start'] - 1e-6]
+                target = lambda r: np.array(r['desired_position'])
+                for t in np.linspace(lift['start'], lift['end'], 6):
+                    r = min(rows, key=lambda r: abs(r['trajectory_time'] - t))
+                    plan = sample_plan_state(log['plan_used'], r['trajectory_time'])[0]
+                    np.testing.assert_allclose(target(r) - plan, seated - log['w2'], atol=2e-4)
+                np.testing.assert_allclose(target(rows[-1]), self.payload['start'], atol=1e-6)
+                steps = np.abs(np.diff([target(r) for r in rows], axis=0)).max()
+                self.assertLess(steps, .003)
 
     def test_seat_push_fields(self):
         for i, value in ((5, 0), (5, 101.), (5, True), (4, 50.), (2, 50.)):

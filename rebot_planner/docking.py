@@ -550,21 +550,41 @@ def events(plan, scene_indices):
     return sorted(result, key=lambda event: event['start'])
 
 
+class SeatShift:
+    """Keep the arm where the seat push left the tool: through the Tool change and the whole
+    lift, then blend back onto the plan in the next move. Without it the drives pull the
+    coupling back to the taught W2 as the push ends (4.5 mm in 0.25 s on 2026-12-26)."""
+
+    BLEND_S = 1.5
+
+    def __init__(self, offset, lift_end, plan_end):
+        self.offset, self.lift_end = offset, lift_end
+        self.span = min(self.BLEND_S, plan_end - lift_end)
+        self.level = 0.  # Rises to 1 while the push is released.
+
+    def at(self, seconds):
+        if seconds <= self.lift_end or self.span <= 0.:
+            return self.offset * self.level, np.zeros(7)
+        u = min(1., (seconds - self.lift_end) / self.span)
+        return (self.offset * (1. - u*u*(3. - 2.*u)), -self.offset * 6.*u*(1. - u) / self.span)
+
+
 def aligned(expected, actual, record, position_tol, angle_tol, inward=None):
     """Exact measured worker FK at a stopped waypoint, in base coordinates. After a seat
-    push, travel past W2 along the slot (`inward`) is seated, not an error: on Dec 19 the
-    tool broke loose at about 40 N and stopped 3.4 mm past the taught W2."""
+    push (`inward`) only a tool still short of W2 fails. The working return on 2026-12-26
+    ended 5.4 mm past the taught W2 and tilted 0.9 degrees."""
     dp = np.asarray(actual['xyz']) - expected['xyz']
     if inward is not None:
         past = max(0., float(dp @ inward))
         record['past_w2_m'] = past
-        dp = dp - past * inward
     dr = np.asarray(actual['rotation']) @ np.asarray(expected['rotation']).T
     if not np.isfinite(dp).all() or not np.isfinite(dr).all():
         raise ValueError('Invalid coupling feedback')
     distance = float(np.linalg.norm(dp))
     angle = math.acos(max(-1., min(1., float(np.trace(dr) - 1.) / 2)))
     record.update(coupling_error_m=distance, rotation_error_rad=angle)
+    if inward is not None:
+        return float(dp @ inward) >= -position_tol
     return distance <= position_tol and angle <= angle_tol
 
 

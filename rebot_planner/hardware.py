@@ -2269,6 +2269,7 @@ class Hardware:
         event_index = support_index = 0
         forces = self._force_moves(plan)
         gate_at = None
+        seat = None  # docking.SeatShift after a seat push
         try:
             if self.support_enabled and not self.teaching_session and not self.jog_session:
                 accuracy = EndpointAccuracy(plan, self.gravity_profile)
@@ -2460,9 +2461,16 @@ class Hardware:
                             if pushing:
                                 dock_wait['push_seconds'] = dock_wait['wait_seconds']
                             settling = dock_wait['wait_seconds'] - dock_wait.get('push_seconds', 0.)
-                            arrived = (not pushing and np.all(np.abs(measured - change['q']) <= HOLD_TARGET_TOLERANCE)
+                            if 'seat_direction' in change:
+                                if seat is None:
+                                    seat = forces.seat_shift(change, measured, plan['duration'])
+                                if seat is not None:
+                                    seat.level = forces.release_level(change)
+                            expected_q = change['q'] if seat is None else change['q'] + seat.at(change['start'])[0]
+                            arrived = (not pushing and np.all(np.abs(measured - expected_q) <= HOLD_TARGET_TOLERANCE)
                                        and hold_check['settled'])
-                            if 'coupling' in change and arrived:
+                            # A shifted lift ends beside W1 by the same offset; joints cover it.
+                            if 'coupling' in change and arrived and (seat is None or 'seat_direction' in change):
                                 actual = monitor.coupling(measured, trajectory_began + change['start'] - settling)
                                 arrived = actual is not None and docking.aligned(
                                     change['coupling'], actual, dock_wait,
@@ -2532,7 +2540,8 @@ class Hardware:
                             actual = monitor.coupling(measured, trajectory_began + completed['start'])
                             after = record['after'] = {}
                             if (not hold_check['settled'] or actual is None or
-                                    np.any(np.abs(measured - completed['q']) > HOLD_TARGET_TOLERANCE) or
+                                    np.any(np.abs(measured - completed['q'] - (0. if seat is None else seat.at(completed['start'])[0]))
+                                           > HOLD_TARGET_TOLERANCE) or
                                     not docking.aligned(completed['coupling'], actual, after,
                                                         DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD,
                                                         completed.get('seat_direction'))):
@@ -2563,6 +2572,7 @@ class Hardware:
                                 plan = candidate
                                 forces = self._force_moves(plan)
                                 gate_at = None
+                                seat = None
                                 self.returning_home = bool(candidate.get('return_home'))
                                 if self.returning_home and self.support_enabled:
                                     accuracy = EndpointAccuracy(plan, self.gravity_profile)
@@ -2616,6 +2626,8 @@ class Hardware:
                         target, velocity = sample_plan_state(alignment, now - began)
                     elif dock_event is not None:
                         target, velocity = dock_event['q'], np.zeros(7)
+                        if seat is not None:
+                            target = target + seat.at(dock_event['start'])[0]
                         gate_at = now
                     elif self.teaching_session:
                         if elapsed >= plan['duration']:
@@ -2690,6 +2702,9 @@ class Hardware:
                             trajectory_began += correction
                             elapsed = max(0.0, now - trajectory_began)
                             target, velocity = sample_plan_state(plan, min(elapsed, plan["duration"]))
+                        if seat is not None:
+                            shift, shift_rate = seat.at(elapsed)
+                            target, velocity = target + shift, velocity + shift_rate
                         if rate != 1.:
                             velocity = np.asarray(velocity) * rate
                     live_context = None
