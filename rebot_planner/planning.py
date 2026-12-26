@@ -358,6 +358,9 @@ class ForceMoveSchedule:
         lag = self._lag(move, seconds, measured, target)
         stats["max_lag_m"] = max(stats["max_lag_m"], lag)
         stats["max_lead_m"] = max(stats["max_lead_m"], -lag)
+        if move['dock'] and move['dock'].seat_force:
+            # The stroke keeps its planned timing. The seat push at W2 closes any lag.
+            return 0., 1.
         k, w = self._knot(move, seconds)
         planned = float(move["progress"][k] + (move["progress"][k + 1] - move["progress"][k]) * w)
         tool = planned - lag
@@ -386,6 +389,19 @@ class ForceMoveSchedule:
         stats["held_s"] += held
         return held, rate
 
+    def pushing(self, event):
+        """The operator-set seat push of the line ending at this event is still running."""
+        index = event.get('dock_move')
+        dock = self.moves[index]['dock'] if index is not None else None
+        return bool(dock and dock.pushing)
+
+    def push_report(self):
+        for s in self.stats:
+            if 'push_set_n' in s:
+                return (f"; seat push set {s['push_set_n']:.0f} N, held {s.get('push_held_n', 0.):.0f} N"
+                        + (f", limited by {', '.join(s['limited_s'])}" if s.get('limited_s') else ''))
+        return ''
+
     def effort(self, seconds, measured, target, feedforward=None, dt=0.02, *,
                pd=None, gravity=None, velocity_error=None, age=0., dock_target=None,
                dock_event=None, arrived=False):
@@ -407,7 +423,7 @@ class ForceMoveSchedule:
             try:
                 tau = dock.correction(*self._knot(move, seconds), np.asarray(target[:6]) - measured[:6],
                                       np.asarray(feedforward[:6]), pd, gravity, velocity_error, dt,
-                                      self.stats[index], age, arrived)
+                                      self.stats[index], age, arrived, at_end=dock_event is not None)
             except ValueError as exc:
                 raise ForceMoveStalled(str(exc) + '; powered hold requested') from exc
             self.dock_sample = dock.sample
@@ -1009,7 +1025,8 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                                 GravityModel(support, gravity_profile), scene, role, guard, FORCE_MOVE_KNOTS,
                                 FORCE_MOVE_GUARD_STALL_S if guard else FORCE_MOVE_STALL_S,
                                 peak=step.get('peak_effort') is True,
-                                overtravel_m=docking.overtravel(step) if role and role[:2] == ('inner', -1) else 0.)
+                                overtravel_m=docking.overtravel(step) if role and role[:2] == ('inner', -1) else 0.,
+                                seat_force_n=docking.seat_force(step) if role and role[:2] == ('inner', -1) else 0.)
                         else:
                             push = force_move_schedule(model, piece, offset, end_xyz - start_xyz,
                                                        step.get("force_n", FORCE_MOVE_DEFAULT_FORCE_N),

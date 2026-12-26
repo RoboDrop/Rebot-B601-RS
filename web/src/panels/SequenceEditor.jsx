@@ -168,7 +168,7 @@ export default function SequenceEditor({ doc, q, edit, locked, plan, currentStep
   function change(id, patch) {
     edit(d => ({ ...d, steps: updateSequenceStep(d.steps, id, s => {
       const next = { ...s, ...patch };
-      if (s.live?.baseline && (patch.delta_xyz || patch.q || patch.frame || next.slot_tilt_rad !== s.slot_tilt_rad || next.seat_push_m !== s.seat_push_m || next.peak_effort !== s.peak_effort || next.seat_overtravel_m !== s.seat_overtravel_m || next.kind !== s.kind || next.dock_line !== s.dock_line || next.live?.speed !== s.live.speed ||
+      if (s.live?.baseline && (patch.delta_xyz || patch.q || patch.frame || next.slot_tilt_rad !== s.slot_tilt_rad || next.seat_push_m !== s.seat_push_m || next.peak_effort !== s.peak_effort || next.seat_overtravel_m !== s.seat_overtravel_m || next.seat_force_n !== s.seat_force_n || next.kind !== s.kind || next.dock_line !== s.dock_line || next.live?.speed !== s.live.speed ||
           next.live?.mode !== s.live.mode)) next.live = { ...next.live, baseline: null };
       return next;
     }) }));

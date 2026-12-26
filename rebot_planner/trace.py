@@ -6,6 +6,7 @@ import math
 from time import monotonic, thread_time
 import numpy as np
 from .model import PROFILE
+from .docking import SEAT_PUSH_S
 from .tool_loads import DOCK_SETTLE_TIMEOUT_S
 
 
@@ -20,7 +21,7 @@ _SCALAR_FIELDS = ("wall_time", "trajectory_time", "sample_time", "command_time",
     "guard_force_n", "guard_ratio", "live_progress")
 _DOCK_FIELDS = ("dock_cross_m", "dock_tilt_rad", "dock_available_n", "dock_integral_n",
     "dock_transverse_n", "dock_transverse_integral_n", "dock_advance",
-    "dock_spin_rad", "dock_requested_n", "dock_delivered_n", "dock_alignment", "dock_limiter")
+    "dock_spin_rad", "dock_requested_n", "dock_delivered_n", "dock_push_n", "dock_alignment", "dock_limiter")
 _STAGES = ("loop_start", "feedback_done", "collision_done", "state_done", "sample_done",
            "commands_ready", "sends_done", "cycle_done", "trace_done")
 _PHASES = ("ramp", "alignment", "motion", "settling", "teaching", "support_hold", "teaching_transition")
@@ -40,8 +41,9 @@ class MotionTrace:
         # Five-minute plan + <=15 s worst permitted startup alignment + settling.
         # Retain extra diagnostics during powered pauses; never extends motion.
         self.support_trace_seconds = 60 if plan.get('gravity_compensation') else 0
-        self.dock_wait_seconds = (len(plan.get('tool_changes', [])) +
+        self.dock_wait_seconds = ((len(plan.get('tool_changes', [])) +
                                   sum('dock' in m for m in plan.get('force_moves', []))) * DOCK_SETTLE_TIMEOUT_S
+                                  + SEAT_PUSH_S * sum(bool((m.get('dock') or {}).get('seat_force_n')) for m in plan.get('force_moves', [])))
         self.capacity = capacity or math.ceil((min(plan["duration"], 300) + 20 + self.support_trace_seconds + self.dock_wait_seconds) * control_hz) + 1
         self.motor_count = 6 if plan.get("tool", "gripper") == "wingman" else 7
         model_fields = {"desired_position", "desired_velocity", "actual_position", "actual_velocity", "tracking_error"}

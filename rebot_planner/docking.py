@@ -11,6 +11,10 @@ from .model import coupling_transform
 # these dimensions, speed and flange constraint. See docs/wingman-docking-plan.md.
 NORMAL_M, PRELOCK_M, CLEAR_M = .025, .012, .070
 CHANGE_MAX_N = 100.
+# Seat push at W2: ramp to the operator's force, hold it, release. The arrival check
+# starts afterwards. Nothing but motor peak torque and CHANGE_MAX_N reduces it.
+SEAT_RISE_S, SEAT_HOLD_S, SEAT_FALL_S = 1., 3., .5
+SEAT_PUSH_S = SEAT_RISE_S + SEAT_HOLD_S + SEAT_FALL_S
 DATUM_ATOL = 1e-7  # same numerical equality as at_tool_dock, not a tracking limit
 
 
@@ -35,6 +39,15 @@ def overtravel(step):
     return float(value)
 
 
+def seat_force(step):
+    """Operator-set push (N) that finishes the return insertion at W2, or 0."""
+    value = step.get('seat_force_n', 0.)
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= CHANGE_MAX_N
+            or ('seat_force_n' in step and value == 0)):
+        raise ValueError(f'Push force must be above 0 and at most {CHANGE_MAX_N:g} N, the Wingman lever rating')
+    return float(value)
+
+
 def dock_roles(steps, tool):
     """Bind explicit transfer occurrences *after* repeat expansion. Never create a transfer."""
     roles = {}
@@ -48,6 +61,7 @@ def dock_roles(steps, tool):
             raise ValueError(f'Step {i+1}: Dock line requires Wingman and automatic effort')
         seat_offset(step)
         overtravel(step)
+        seat_force(step)
         if step.get('peak_effort', False) is not True and step.get('peak_effort', False) is not False:
             raise ValueError(f'Step {i+1}: peak effort is on or off')
         marked.add(i)
@@ -74,6 +88,8 @@ def dock_roles(steps, tool):
                 raise ValueError(f'Step {j+1}: slot tilt and seat push belong on the W2–W3 Dock line')
             if overtravel(steps[j]) and (name != 'inner' or sign > 0):
                 raise ValueError(f'Step {j+1}: overtravel belongs on the W3–W2 return insertion')
+            if seat_force(steps[j]) and (name != 'inner' or sign > 0):
+                raise ValueError(f'Step {j+1}: push force belongs on the W3–W2 return insertion')
             roles[j] = (name, sign, i, seat)
         roles[i] = ('transfer', sign, i, seat)
     return roles
@@ -188,7 +204,8 @@ def waypoint(q):
     return {'xyz': pose[:3, 3].tolist(), 'rotation': pose[:3, :3].tolist()}
 
 
-def dock_schedule(piece, direction, gravity, scene, role, guarded, knots, stall_s, peak=False, overtravel_m=0.):
+def dock_schedule(piece, direction, gravity, scene, role, guarded, knots, stall_s, peak=False,
+                  overtravel_m=0., seat_force_n=0.):
     """Precompute J at the coupling, regardless of the active working TCP."""
     from .gravity import gravity_bias
     from .cartesian_motion import sample_cartesian_piece
@@ -200,6 +217,7 @@ def dock_schedule(piece, direction, gravity, scene, role, guarded, knots, stall_
                     times=np.linspace(piece['start'], piece['end'], knots+1).tolist(),
                     progress_m=((np.asarray(poses) - poses[0]) @ direction).tolist(),
                     endpoint=dict(q=piece['q1'], coupling=waypoint(qs[-1])))
+    peak = peak or seat_force_n > 0
     reference = PEAK_NM if peak and not guarded else RATED_NM
     limits = np.minimum(reference, (scene or {}).get('effort_envelope', {}).get('limit_nm', reference))
     matrices, support, maps = [], [], []
@@ -230,11 +248,16 @@ def dock_schedule(piece, direction, gravity, scene, role, guarded, knots, stall_
         description += ' Weight transfers at W3.'
     if reference is PEAK_NM:
         description += ' Peak (transient) motor torque, bounded by the stall and arrival timeouts.'
+    if seat_force_n:
+        overtravel_m = 0.
+        description += (f' At W2 pushes with {seat_force_n:g} N for {SEAT_HOLD_S:g} s, then checks arrival.')
+        if available < seat_force_n:
+            description += f' Estimated motor capacity on this line is only {available:.0f} N.'
     if overtravel_m:
         description += f' Pushes as if {overtravel_m*1000:.1f} mm past W2 along the slot; the path ends at W2.'
     result = dict(available_n=available, limiter=limiter, position_m=position, support=load_name,
                   leg=leg, guard=guarded, description=description, peak=reference is PEAK_NM,
-                  overtravel_m=float(overtravel_m))
+                  overtravel_m=float(overtravel_m), seat_force_n=float(seat_force_n))
     schedule.update(dock=result, jacobian=np.asarray(matrices).tolist(), limits_nm=limits.tolist(),
                     support_nm=np.asarray(support).tolist(), flange_map=np.asarray(maps).tolist(),
                     unit=(np.asarray(matrices)[:, :3].transpose(0, 2, 1) @ direction).tolist(),
@@ -267,10 +290,15 @@ class DockControl:
         # distance before W2. The commanded path and arrival check stay at W2.
         self.overtravel = float(plan['dock'].get('overtravel_m', 0.))
         self.length = float(plan['progress_m'][-1])
+        # Operator-set seat push. push_s runs only while plan time is pinned at W2.
+        self.seat_force = float(plan['dock'].get('seat_force_n', 0.))
+        self.push_s = self.push_from = self.held_sum = 0.
+        self.held_ticks = 0
         # Basis with d first. Choose the least parallel Cartesian axis to build its complement.
         side = np.cross(self.d, np.eye(3)[np.argmin(abs(self.d))])
         side /= np.linalg.norm(side)
         self.basis = np.array([self.d, side, np.cross(self.d, side)])
+        self.kp = kp
         self.j[:, :3] = self.basis @ self.j[:, :3]
         # One command bin plus one report bin projected onto each line axis.
         self.resolution = np.abs(self.j[:, :3]).sum(axis=2) * (2 * POSITION_BIN_RAD)
@@ -290,6 +318,45 @@ class DockControl:
         weighted = self.j / np.sqrt(kd)
         rates = weighted.transpose(0, 2, 1) @ (self.stiffness[:, :, None] * weighted)
         self.rate = np.linalg.eigvalsh(rates)[:, -1]
+
+    @property
+    def pushing(self):
+        return self.seat_force > 0. and self.push_s < SEAT_PUSH_S
+
+    def _seat_push(self, k, w, j, e, ff, total, flange, held, dt, stats):
+        """Total axial push follows the set force, wherever the tool is. Position, tilt and
+        side error never reduce it. The drives' position spring counts toward the force and
+        its pull-back is cancelled, while their damping is kept. Alignment gets what is left."""
+        t = self.push_s
+        self.push_s += dt
+        goal = self.push_from + (self.seat_force - self.push_from) * min(1., t / SEAT_RISE_S)
+        fade = min(1., max(0., (SEAT_PUSH_S - t) / SEAT_FALL_S))
+        request = max(0., goal - held) * fade
+        available, bound = headroom(self.limit, ff, total, j[0], flange, self.d)
+        force = min(request, available)
+        tau = force * j[0]
+        flange = flange + force * self.d
+        self.push_total = float(flange @ self.d)
+        spring = self.at(self.stiffness, k, w)[1:] * e[1:]
+        side = self.basis[1:].T @ spring[:2]
+        align = j[1:].T @ spring
+        fraction, _ = allocate(self.limit, ff + tau, total + tau, align, 1., flange, side)
+        if request > available:
+            durations = stats.setdefault('limited_s', {})
+            durations[bound] = durations.get(bound, 0.) + dt
+        if SEAT_RISE_S <= t < SEAT_RISE_S + SEAT_HOLD_S:
+            self.held_sum += self.push_total
+            self.held_ticks += 1
+            stats['push_held_n'] = self.held_sum / self.held_ticks
+        stats['push_set_n'] = self.seat_force
+        stats['push_peak_n'] = max(stats.get('push_peak_n', 0.), self.push_total)
+        self.integral_n = 0.
+        self.transverse_n.fill(0.)
+        self.sample = dict(dock_cross_m=math.hypot(e[1], e[2]), dock_requested_n=request,
+                           dock_delivered_n=force, dock_available_n=available, dock_push_n=self.push_total,
+                           dock_alignment=fraction, dock_advance=1.,
+                           dock_limiter=0 if request <= available else -1 if bound == 'flange' else int(bound[1:]))
+        return tau + fraction * align
 
     @staticmethod
     def at(knots, k, w):
@@ -326,7 +393,8 @@ class DockControl:
                 break
         return force, available, bound, scale, lateral_limit
 
-    def correction(self, k, w, error, ff, pd, gravity, velocity_error, dt, stats, age, arrived):
+    def correction(self, k, w, error, ff, pd, gravity, velocity_error, dt, stats, age, arrived,
+                   at_end=False):
         j = self.at(self.j, k, w)
         e = j @ error
         cross = math.hypot(e[1], e[2])
@@ -346,6 +414,11 @@ class DockControl:
         stats['max_spin_rad'] = max(stats.get('max_spin_rad', 0.), abs(spin))
         if self.guard:
             return None
+        if self.seat_force:
+            # Axial force the drives' position springs already apply.
+            held = float(self.at(self.maps, k, w) @ (self.kp * error) @ self.d)
+            if at_end and not arrived and self.pushing:
+                return self._seat_push(k, w, j, e, ff, total, flange, held, dt, stats)
         spring = self.at(self.stiffness, k, w)
         # A delayed spring can inject energy. Keep the fast response scaled
         # by measured delay plus half a sample (zero-order hold).
@@ -409,6 +482,9 @@ class DockControl:
             beyond = (self.at(self.axial_gain, k, w) * parallel *
                       self.overtravel * min(1., max(0., (along - (self.length - ramp)) / ramp)))
         request = elastic + integral + beyond
+        if self.seat_force:
+            self.advance = 1.  # The plan always reaches W2, where the push starts.
+            request = min(request, max(0., self.seat_force - held))
         # Off line, only protect stored pressure. Once centered, also
         # protect the axial spring so correction cannot push us back out.
         pressure = self.integral_n if off_line else self.integral_n + elastic + beyond
@@ -430,6 +506,8 @@ class DockControl:
         if limiter:
             durations = stats.setdefault('limited_s', {})
             durations[limiter] = durations.get(limiter, 0.) + dt
+        if self.seat_force:
+            self.push_from = min(self.seat_force, max(0., held + force))
         stats['peak_requested_n'] = max(stats.get('peak_requested_n', 0.), request)
         stats['peak_delivered_n'] = max(stats.get('peak_delivered_n', 0.), force)
         self.sample = dict(dock_cross_m=cross, dock_tilt_rad=tilt, dock_spin_rad=spin,

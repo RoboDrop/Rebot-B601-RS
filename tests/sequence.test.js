@@ -147,7 +147,8 @@ test('Dock line round trips as a Wingman-only planned push with no manual effort
   assert.equal(planSteps(tilted.steps)[0].slot_tilt_rad,.005);
   assert.equal(validateDocument({...doc,steps:[{...line,seat_push_m:.0003}]}).steps[0].seat_push_m,.0003);
   assert.equal(validateDocument({...doc,steps:[{...line,peak_effort:true}]}).steps[0].peak_effort,true);
-  for (const patch of [{slot_tilt_rad:'x'}, {slot_tilt_rad:.005,dock_line:undefined,force_n:5}, {seat_push_m:-.001}, {peak_effort:false}, {seat_overtravel_m:-.001}, {peak_effort:true,dock_line:undefined,force_n:5}])
+  assert.equal(planSteps(validateDocument({...doc,steps:[{...line,seat_force_n:65}]}).steps)[0].seat_force_n,65);
+  for (const patch of [{slot_tilt_rad:'x'}, {slot_tilt_rad:.005,dock_line:undefined,force_n:5}, {seat_push_m:-.001}, {peak_effort:false}, {seat_overtravel_m:-.001}, {seat_force_n:0}, {seat_force_n:101}, {peak_effort:true,dock_line:undefined,force_n:5}])
     assert.throws(() => validateDocument({...doc,steps:[{...line,...patch}]}),/sequence steps/);
 });
 

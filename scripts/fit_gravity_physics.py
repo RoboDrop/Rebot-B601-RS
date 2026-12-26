@@ -184,7 +184,7 @@ def main():
         **fragment,
         'note': 'Not applied. Adopting it means replacing measured_bias_nm/measured_bias_points in '
                 'config/gravity.wingman.json with these values, adding gravity_fit_source, restarting, '
-                'and verifying with new two-sided holds (operator decision; AGENTS.md).'}
+                'and verifying with new two-sided holds (operator decision).'}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'report.json').write_text(json.dumps(report, indent=1))
     print(f"{report['holds_fitted']} holds in {report['pose_groups']} pose groups; "

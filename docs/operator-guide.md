@@ -211,6 +211,12 @@ values are explicit, never automatic, and W3 and W4 stay on the holder geometry.
 line only. The 100 N changer limit, stall timeout, 5 s arrival check and
 temperature checks still apply. Use it for the final insertion, not routinely.
 
+**Push force · N** (return W3–W2 line only) finishes the insertion at W2 with the
+force you set, up to 100 N, wherever the tool is. It takes 1 s to build, holds
+for 3 s and releases in 0.5 s at up to the motors' peak torque. The arrival
+check starts after that. The slide before it never pauses. If the run stops, the
+message gives the set and held force. It replaces Overtravel and Effort.
+
 **Overtravel · mm** (return W3–W2 line only) makes the force law push as if
 the target continued that far past W2 along the slot, ramped in over the
 same distance before W2. The path, arrival check and Tool change stay at

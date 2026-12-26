@@ -83,7 +83,8 @@ function Stroke({ doc, q, step, change, result, number }) {
           slot_tilt_rad: mode === "dock" ? step.slot_tilt_rad : undefined,
           seat_push_m: mode === "dock" ? step.seat_push_m : undefined,
           peak_effort: mode === "dock" ? step.peak_effort : undefined,
-          seat_overtravel_m: mode === "dock" ? step.seat_overtravel_m : undefined });
+          seat_overtravel_m: mode === "dock" ? step.seat_overtravel_m : undefined,
+          seat_force_n: mode === "dock" ? step.seat_force_n : undefined });
       }}>
         <option value="off">Move only</option>
         <option value="force_n">Push · N</option>
@@ -108,6 +109,11 @@ function Stroke({ doc, q, step, change, result, number }) {
         Seat push · mm
         <Numeric optional min={0} aria-label={`Step ${number} seat push millimeters`} value={step.seat_push_m == null ? null : step.seat_push_m * 1000}
           placeholder="0" set={n => change({ seat_push_m: n == null || n === 0 ? undefined : n / 1000 })} />
+      </label>
+      <label title="Return W3–W2 line only. At W2, push along the slot with this force for 3 seconds at up to peak motor torque, wherever the tool is, then check arrival. Replaces Overtravel and Effort. At most 100 N, the changer's lever rating.">
+        Push force · N
+        <Numeric optional min={1} max={100} aria-label={`Step ${number} push force newtons`} value={step.seat_force_n ?? null}
+          placeholder="off" set={n => change({ seat_force_n: n || undefined, ...(n ? { seat_overtravel_m: undefined, peak_effort: undefined } : {}) })} />
       </label>
       <label title="Return W3–W2 line only. Push as if the target continued this far past W2 along the slot, ramped in over the same distance. The path and arrival check stay at W2.">
         Overtravel · mm

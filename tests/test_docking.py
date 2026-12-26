@@ -217,6 +217,93 @@ class DockTests(TestCase):
             with self.assertRaisesRegex(ValueError, '[Oo]vertravel'):
                 plan_sequence(bad)
 
+    def push_run(self, newtons, seats):
+        """Real control loop, fake drives. The tool jams on the slide as on Dec 19
+        (1.9 mm short, 1.3 mm sideways, tilted) and then stays there or seats under the push."""
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'seat_force_n': newtons}
+        sequence = plan_sequence(p)
+        move = sequence['force_moves'][4]
+        d, n = np.array(move['direction']), np.array(move['normal'])
+        w2 = np.array(sequence['tool_changes'][1]['q'])
+        offset = np.r_[-.0019*d + .0013*np.cross(d, n), .012*d]
+        jammed = w2 + np.r_[np.linalg.solve(np.array(move['jacobian'][-1]), offset), 0.]
+        hw = fixtures.ToolTeachingTests.make(self)
+        hw.connect()
+        for motor, value in zip(hw.motors, hw.to_motor(sequence['start'])):
+            motor.pos = value
+        hw.read()
+        clock = SimpleNamespace(now=100.)
+        clock.monotonic = lambda: clock.now
+        class Monitor(ClearMonitor):
+            def __init__(self, *args, **kw):
+                self.latest = {}
+                self.collision = self.gravity = SimpleNamespace(select_scene=lambda n: None)
+            def coupling(self, q, since):
+                return docking.waypoint(q)
+            def gravity_effort(self, q):
+                return np.asarray(move['support_nm'][-1])
+        jam_from = move['end'] - .3
+        def wait(abort, deadline, **kw):
+            clock.now = max(clock.now, deadline)
+            hw.last_heartbeat = clock.now
+            pushed = hw.trace.metadata['force_moves']['strokes'][4].get('push_held_n', 0.) if hw.trace else 0.
+            if (hw.phase == 'running' and jam_from <= hw.elapsed <= move['end'] + 1e-6
+                    and not (seats and pushed)):
+                for motor, value in zip(hw.motors, hw.to_motor(jammed)):
+                    motor.pos = value
+            if hw.phase in ('support_hold', 'holding') or clock.now > 130. + sequence['duration']:
+                hw.release()
+        plan = hw.bind_tool_plan(sequence)
+        plan['simulation_only'] = False  # Synthetic drives only.
+        with patch('rebot_planner.hardware.CollisionMonitor', Monitor), \
+             patch('rebot_planner.hardware.time', clock), \
+             patch('rebot_planner.hardware.wait_control_deadline', wait):
+            hw.execute(plan)
+            hw.worker.join(30.)
+            self.assertFalse(hw.worker.is_alive())
+        return hw.trace.snapshot(), move
+
+    def test_seat_push_reaches_and_holds_the_set_force_on_a_jammed_tool(self):
+        """If any other limit, pause or halt cuts the push short, this fails."""
+        for newtons in (50., 65., 80.):
+            with self.subTest(newtons=newtons):
+                log, move = self.push_run(newtons, seats=False)
+                stats = log['force_moves']['strokes'][4]
+                rows = [r for r in log['samples'] if r.get('dock_push_n') is not None]
+                self.assertTrue(all(r['phase'] == 'motion' for r in rows))
+                held = [r for r in rows if r['dock_push_n'] >= newtons*.99]
+                self.assertGreaterEqual(held[-1]['wall_time'] - held[0]['wall_time'], docking.SEAT_HOLD_S - .1)
+                self.assertAlmostEqual(stats['push_held_n'], newtons, delta=.5)
+                self.assertAlmostEqual(stats['push_peak_n'], newtons, delta=.5)
+                self.assertNotIn('limited_s', stats)
+                # Independent of the controller's own report: actual drive commands,
+                # through the coupling Jacobian, equal the set force plus gravity.
+                r = held[len(held)//2]
+                c = np.array(r['motor_commands'])
+                torque = c[:, 2]*(c[:, 0]-np.array(r['raw_position'])) + c[:, 4]
+                wrench = np.linalg.solve(np.array(move['jacobian'][-1]).T, torque - r['gravity_nm'])
+                self.assertAlmostEqual(wrench[:3] @ move['direction'], newtons, delta=1.)
+                self.assertTrue(np.all(abs(torque) <= docking.PEAK_NM))
+                # Only after the push does the arrival check start and report the miss.
+                wait = log['dock_waits'][4]
+                self.assertGreater(wait['push_seconds'], docking.SEAT_PUSH_S - .1)
+                self.assertGreater(wait['wait_seconds'] - wait['push_seconds'], 5.)
+                self.assertIn(f'seat push set {newtons:.0f} N, held {newtons:.0f} N', log['support_pause']['reason'])
+
+    def test_seat_push_that_seats_continues_to_the_lift(self):
+        log, _ = self.push_run(65., seats=True)
+        self.assertEqual([w['status'] for w in log['dock_waits']], ['settled'] * len(log['dock_waits']))
+        self.assertNotIn('support_pause', log)
+        self.assertEqual(log['force_moves']['strokes'][5]['result'], 'completed')
+
+    def test_seat_push_fields(self):
+        for i, value in ((5, 0), (5, 101.), (5, True), (4, 50.), (2, 50.)):
+            bad = deepcopy(self.payload)
+            bad['steps'][i]['seat_force_n'] = value
+            with self.assertRaisesRegex(ValueError, '[Pp]ush force'):
+                plan_sequence(bad)
+
     def test_asynchronous_feedback_matches_only_already_sent_commands(self):
         history = [(np.arange(6)*.0001+t,np.full(6,t),np.full(6,-t)) for t in (1.,2.,3.)]
         pos, speed = docking.sent_reference(history,[1.5,2.,2.5,2.9,3.,3.5])

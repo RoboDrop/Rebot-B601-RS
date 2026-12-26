@@ -182,6 +182,7 @@ export function validateDocument(d) {
       return false;
     if (s.slot_tilt_rad !== undefined && (s.dock_line !== true || !Number.isFinite(s.slot_tilt_rad))) return false;
     if (s.seat_overtravel_m !== undefined && (s.dock_line !== true || !Number.isFinite(s.seat_overtravel_m) || s.seat_overtravel_m < 0)) return false;
+    if (s.seat_force_n !== undefined && (s.dock_line !== true || !Number.isFinite(s.seat_force_n) || s.seat_force_n <= 0 || s.seat_force_n > 100)) return false;
     if (s.peak_effort !== undefined && (s.dock_line !== true || s.peak_effort !== true)) return false;
     if (s.seat_push_m !== undefined && (s.dock_line !== true || !Number.isFinite(s.seat_push_m) || s.seat_push_m < 0)) return false;
     // Legacy programs may gain explicit transfer rows during migration.

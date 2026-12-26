@@ -2456,11 +2456,14 @@ class Hardware:
                             # The full model/load interval starts AFTER arrival.
                             trajectory_began += elapsed_tool - change['start']
                             elapsed_tool = change['start']
-                            arrived = (np.all(np.abs(measured - change['q']) <= HOLD_TARGET_TOLERANCE)
+                            pushing = forces.pushing(change)
+                            if pushing:
+                                dock_wait['push_seconds'] = dock_wait['wait_seconds']
+                            settling = dock_wait['wait_seconds'] - dock_wait.get('push_seconds', 0.)
+                            arrived = (not pushing and np.all(np.abs(measured - change['q']) <= HOLD_TARGET_TOLERANCE)
                                        and hold_check['settled'])
                             if 'coupling' in change and arrived:
-                                actual = monitor.coupling(measured, trajectory_began + change['start'] -
-                                                          dock_wait['wait_seconds'])
+                                actual = monitor.coupling(measured, trajectory_began + change['start'] - settling)
                                 arrived = actual is not None and docking.aligned(
                                     change['coupling'], actual, dock_wait,
                                     DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD)
@@ -2472,13 +2475,14 @@ class Hardware:
                                 axis_error = float(unit @ (measured[:6] - np.asarray(change['q'][:6])))
                                 dock_wait['axis_error_m'] = axis_error
                                 arrived = arrived and abs(axis_error) <= axis_tolerance
-                            if dock_wait['wait_seconds'] > DOCK_SETTLE_TIMEOUT_S:
+                            if settling > DOCK_SETTLE_TIMEOUT_S:
                                 dock_wait['status'] = 'timed_out'
                                 if 'axis_error_m' in dock_wait and abs(dock_wait['axis_error_m']) > change['axis_tolerance_m']:
                                     raise SupportPause(
                                         f"Tool is {dock_wait['axis_error_m'] * 1000:.1f} mm from the dock along the "
-                                        "slot after 5 seconds, so the transfer was not made; powered hold requested")
-                                raise SupportPause('Dock latching did not settle within 5 seconds; powered hold requested')
+                                        "slot after 5 seconds, so the transfer was not made; powered hold requested" + forces.push_report())
+                                raise SupportPause('Dock latching did not settle within 5 seconds; powered hold requested'
+                                                   + forces.push_report())
                             if arrived:
                                 dock_wait['status'] = 'settled'
                                 dock_wait = None
@@ -2677,7 +2681,7 @@ class Hardware:
                             correction, rate = forces.gate(elapsed, now - gate_at if gate_at is not None else 0.,
                                                            measured, last_target, dock_target=dock_target)
                         except ForceMoveStalled as exc:
-                            raise SupportPause(str(exc)) from exc
+                            raise SupportPause(str(exc) + forces.push_report()) from exc
                         gate_at = now
                         if correction:
                             trajectory_began += correction

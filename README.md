@@ -18,7 +18,7 @@ change** updates the carried assembly for subsequent steps.
 | Plan a push or a dock transfer | [Push settings](docs/operator-guide.md#planned-push) and [Wingman tools](docs/operator-guide.md#removable-wingman-tools-and-taught-poses) |
 | Record, hand-guide, nudge or run individual steps | [Live controls](docs/operator-guide.md#live-sequencing) |
 | Check hardware status or known problems | [Project status](docs/STATUS.md) |
-| Change the code | [Project rules](AGENTS.md) and [extending Program](docs/program.md) |
+| Change the code | [Extending Program](docs/program.md) |
 
 **Clearance is the operator's responsibility.** Planned paths check modeled
 self-contact, including the carried tool. Boxes, the fixed holder and a tool

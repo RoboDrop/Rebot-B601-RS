@@ -1,7 +1,6 @@
 # Extending Motion Studio
 
-Read [project rules](../AGENTS.md) before running a build, test, analysis or
-server. See the [operator guide](operator-guide.md) for controls and units.
+See the [operator guide](operator-guide.md) for controls and units.
 
 ## Where a change goes
 
@@ -71,7 +70,11 @@ manual effort field in Program v2. Optional `slot_tilt_rad` and
 orientation, and transfer legs translate in the W2 holder frame. `peak_effort: true`
 selects `force_guard.PEAK_NM` for that line's allocation. `seat_overtravel_m`
 (return W3–W2 only) adds virtual axial travel past W2 to `DockControl`'s force
-law; it never changes the path. The planner request uses `kind: "dock_line"`
+law; it never changes the path. `seat_force_n` (return W3–W2 only, up to 100)
+replaces both: `DockControl._seat_push` ramps to that total axial force at W2,
+holds it for `SEAT_HOLD_S`, releases it, and only then does the arrival check
+start. Only drive peak torque and `CHANGE_MAX_N` may reduce it. Do not add another
+limit, pause or halt to this push without asking Neil (decision 2026-12-26). The planner request uses `kind: "dock_line"`
 with the marker so that older servers reject it. Capability and retained plan
 both have `dock_protocol: 1`. Resolve roles after repeat expansion. A marked
 transfer has three explicit legs. A standalone line has no transfer. Only
@@ -107,5 +110,4 @@ Keep numeric drafts in `NumberInput.jsx`. Use hover or focus help for guidance.
 Test the behavior at its boundary using existing suites. Cover the round trip,
 reordering, replay from a different start and unsupported combinations.
 Use fake motors for control transitions and the simulation-only server for
-browser checks. Follow the validation and reload procedure in
-[AGENTS.md](../AGENTS.md).
+browser checks.

@@ -158,7 +158,8 @@ print(json.dumps({'gravity': GravityModel(model, profile).evaluate(DOCK)[0], 'tc
         projector = np.eye(3) - np.outer(d,d)
         move = dict(kind='dock', dock={'guard':False}, times=[0.,1.], start=0., end=1.,
                     direction=d, normal=coupling_transform(q)[:3,2], unit=[u,u], jacobian=[j,j],
-                    flange_map=[np.linalg.inv(j.T)[:3]]*2, support_nm=[g,g], limits_nm=RATED_NM)
+                    flange_map=[np.linalg.inv(j.T)[:3]]*2, support_nm=[g,g], limits_nm=RATED_NM,
+                    progress_m=[0.,.012])
         A = np.zeros((18,18))
         A[:6,6:12] = np.eye(6)
         A[6:12,:6] = -inv @ (np.diag(KP) + 20000*j[:3].T@projector@j[:3])
