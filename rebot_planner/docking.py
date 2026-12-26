@@ -543,6 +543,9 @@ def events(plan, scene_indices):
         event['dock_move'] = index
         if move['dock'].get('seat_force_n'):
             event['seat_direction'] = np.asarray(move['direction'])
+            # The pose the arm entered the holder with, before it undocked this tool.
+            entry = [c['q'] for c in plan.get('tool_changes', ()) if c['start'] < move['start']]
+            event['entry_q'] = np.asarray(entry[-1] if entry else event['q'], dtype=float)
     for event in result:
         if event.get('axis_unit') is not None:
             event['axis_unit'] = np.asarray(event['axis_unit'])
@@ -551,22 +554,31 @@ def events(plan, scene_indices):
 
 
 class SeatShift:
-    """Keep the arm where the seat push left the tool: through the Tool change and the whole
-    lift, then blend back onto the plan in the next move. Without it the drives pull the
-    coupling back to the taught W2 as the push ends (4.5 mm in 0.25 s on 2026-12-26)."""
+    """After the seat push, bring the arm back to where it entered the holder at pickup
+    (the W2 it was at before undocking; the return's own W2 when the program has no pickup),
+    then lift along that entry path and blend back onto the plan in the next move.
+    Lifting from the pushed pose jams: on 2026-12-26 a 50 N push left the tool 12 mm past
+    W2, tilted 2 degrees against the holder's side, and the lift could not move."""
 
+    RETURN_S = 1.
     BLEND_S = 1.5
 
-    def __init__(self, offset, lift_end, plan_end):
-        self.offset, self.lift_end = offset, lift_end
+    def __init__(self, seated, entry, lift_end, plan_end):
+        self.seated, self.entry, self.lift_end = seated, entry, lift_end
         self.span = min(self.BLEND_S, plan_end - lift_end)
         self.level = 0.  # Rises to 1 while the push is released.
+        self.back = 0.   # Then rises to 1 as the arm returns to the entry pose.
+
+    @property
+    def returned(self):
+        return self.back >= 1.
 
     def at(self, seconds):
         if seconds <= self.lift_end or self.span <= 0.:
-            return self.offset * self.level, np.zeros(7)
+            s = self.back*self.back*(3. - 2.*self.back)
+            return self.seated * self.level * (1. - s) + self.entry * s, np.zeros(7)
         u = min(1., (seconds - self.lift_end) / self.span)
-        return (self.offset * (1. - u*u*(3. - 2.*u)), -self.offset * 6.*u*(1. - u) / self.span)
+        return (self.entry * (1. - u*u*(3. - 2.*u)), -self.entry * 6.*u*(1. - u) / self.span)
 
 
 def aligned(expected, actual, record, position_tol, angle_tol, inward=None):

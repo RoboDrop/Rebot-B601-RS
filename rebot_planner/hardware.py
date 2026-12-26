@@ -2466,9 +2466,14 @@ class Hardware:
                                     seat = forces.seat_shift(change, measured, plan['duration'])
                                 if seat is not None:
                                     seat.level = forces.release_level(change)
+                                    if not pushing:
+                                        seat.back = min(1., settling / docking.SeatShift.RETURN_S)
                             expected_q = change['q'] if seat is None else change['q'] + seat.at(change['start'])[0]
-                            arrived = (not pushing and np.all(np.abs(measured - expected_q) <= HOLD_TARGET_TOLERANCE)
-                                       and hold_check['settled'])
+                            # After a seat push the arm only has to be back and at rest, no
+                            # further out than W2: friction may leave it off the entry pose.
+                            near = (seat.returned if seat is not None and 'seat_direction' in change else
+                                    np.all(np.abs(measured - expected_q) <= HOLD_TARGET_TOLERANCE))
+                            arrived = not pushing and near and hold_check['settled']
                             # A shifted lift ends beside W1 by the same offset; joints cover it.
                             if 'coupling' in change and arrived and (seat is None or 'seat_direction' in change):
                                 actual = monitor.coupling(measured, trajectory_began + change['start'] - settling)
@@ -2540,8 +2545,8 @@ class Hardware:
                             actual = monitor.coupling(measured, trajectory_began + completed['start'])
                             after = record['after'] = {}
                             if (not hold_check['settled'] or actual is None or
-                                    np.any(np.abs(measured - completed['q'] - (0. if seat is None else seat.at(completed['start'])[0]))
-                                           > HOLD_TARGET_TOLERANCE) or
+                                    (seat is None and
+                                     np.any(np.abs(measured - completed['q']) > HOLD_TARGET_TOLERANCE)) or
                                     not docking.aligned(completed['coupling'], actual, after,
                                                         DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD,
                                                         completed.get('seat_direction'))):

@@ -396,7 +396,7 @@ class ForceMoveSchedule:
         return bool(dock and dock.pushing)
 
     def seat_shift(self, event, measured, plan_end):
-        """Offset from W2 to where the push seated the tool, once the push is being released.
+        """Offsets from W2 to the pushed pose and to the entry pose, once the push is being released.
         None while pushing, or when the tool is still short of W2."""
         index = event.get('dock_move')
         dock = self.moves[index]['dock'] if index is not None else None
@@ -407,7 +407,9 @@ class ForceMoveSchedule:
         if dock.j[-1, 0] @ offset[:6] < -dock.position_tol:
             return None
         lift = self.moves[index + 1]['end'] if index + 1 < len(self.moves) else event['end']
-        return docking.SeatShift(offset, lift, plan_end)
+        entry = event['entry_q'] - event['q']
+        entry[6] = 0.
+        return docking.SeatShift(offset, entry, lift, plan_end)
 
     def release_level(self, event):
         dock = self.moves[event['dock_move']]['dock']
