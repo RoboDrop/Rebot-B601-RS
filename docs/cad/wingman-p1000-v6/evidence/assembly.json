@@ -9,13 +9,13 @@
     "Lower both frames onto deck": {
       "axis": "Z",
       "start_mm": 48.0,
-      "pairs": 459,
+      "pairs": 476,
       "issues_mm3": {}
     },
     "Lower wired cover": {
       "axis": "Z",
       "start_mm": 85.0,
-      "pairs": 792,
+      "pairs": 810,
       "issues_mm3": {}
     },
     "mount_M4nut_-18": {
@@ -96,8 +96,8 @@
     }
   },
   "rear_guide_gap_capped_at_8_mm": {
-    "P_28LN24L01_233": 2.2906,
-    "P_511100660_exit": 2.3187,
+    "P_NC35_120": 3.6052,
+    "P_leads_exit": 5.2055,
     "Pico2": 8.0,
     "buck": 2.3
   },

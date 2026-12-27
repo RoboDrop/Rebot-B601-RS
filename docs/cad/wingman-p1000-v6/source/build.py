@@ -1,4 +1,4 @@
-"""V6 R4. Offline CAD only. Station s = X + 90. Deck surface Z = L.
+"""V6 R5. Offline CAD only. Station s = X + 90. Deck surface Z = L.
 Mount and mesh conversion derived from adjacent V5.3, retaining upstream hashes.
 """
 from pathlib import Path
@@ -181,38 +181,40 @@ def flange(f,y,z,theta,pitch,ear,rad,thick,hole):
         w=cq.Workplane('YZ',origin=(f,0,0)).polyline(pts).close().extrude(thick).val()
         q=q.fuse(X(f,f+thick,ear,k*d,0),w).cut(X(f-1,f+thick+1,hole,k*d,0))
     return q.rotate((0,0,0),(1,0,0),theta).translate((0,y,z))
-def motor_bolts(q,axis,f,y,z,pitch,theta):
-    # Hex circumscribed envelopes, button cap head on motor side.
-    p=axis=='P'
-    th,r,hole,head,head_h,ln,nr,nh=(4,2,2.3,3.8,2.2,16,4.05,3.2) if p else (.8,1.5,1.75,2.9,1.7,12,3.2,2.4)
-    shift=(26,0,4) if p else (45,0,14)
+def motor_bolts(q,axis,f,y,z,pitch,theta,th):
+    # Hex circumscribed envelopes, button cap head on motor side. M3 on both
+    # axes: an M4 head cannot sit between the 35 mm can and its 42 mm ear pitch.
+    r,hole,head,head_h,ln,nr,nh=1.5,1.75,2.9,1.7,12,3.2,2.4
+    shift=(26,0,4) if axis=='P' else (45,0,14)
     for k in [-1,1]:
         a=y+k*pitch/2*math.cos(math.radians(theta));c=z+k*pitch/2*math.sin(math.radians(theta))
         q=q.cut(X(f-7,f+1,hole,a,c))
-        j=axis+('_M4x16_' if p else '_M3x12_')+str(k)
+        j=axis+'_M3x12_'+str(k)
         add(j,X(f+th-ln,f+th,r,a,c).fuse(X(f+th,f+th+head_h,head,a,c)),'steel',shift=shift)
         add(j+'nut',X(f-6-nh,f-6,nr,a,c).cut(X(f-11,f-5,r+.05,a,c)),'metal',shift=(-12,0,10))
     return q
 def plunger():
     f=F; y=py; z=H
     def tilt(q):return q.rotate((0,0,0),(1,0,0),ang).translate((0,y,z))
-    q=flange(f,y,z,ang,46,5.6,14.9,4,2.2)
-    q=q.fuse(X(f,f+10,14.9,y,z),X(f+9,f+30.8,14,y,z),X(f+30.8,f+37.6,6.8,y,z),
-        X(f-1.6,f,7.1,y,z),cq.Solid.makeCone(3.6,5.6,12.5,(f-14.1,y,z),(1,0,0)),
-        tilt(B(f+15.5,f+24.3,-7.5,7.5,12,21.4)))
-    q=q.cut(X(f-15,f+39,1.88,y,z))
-    add('P_28LN24L01_233',q,'motor',shift=(25,-15,0))
-    add('P_511100660_exit',tilt(B(f+16,f+23.8,-6.5,6.5,21.4,33.4)),'pcb',shift=(23,-38,18))
-    q=B(f-6,f,-30,30,L,L+38).cut(X(f-7,f+1,8,y,z))
+    # 35BYZ-80 drawing. Can 35 x 21 behind a 1.2 plate, 16.5 bosses and 9 noses
+    # at both ends. The wire block has no dimensions. Its size is scaled off the drawing.
+    q=flange(f,y,z,ang,42,4,17.5,1.2,2.05)
+    q=q.fuse(X(f+1,f+22.2,17.5,y,z),X(f-4.5,f+1,8.25,y,z),X(f-11,f-4,4.5,y,z),
+        X(f+22,f+26.7,8.25,y,z),X(f+26,f+33.2,4.5,y,z),
+        tilt(B(f+4.5,f+16,-6.65,6.65,16,22.3)))
+    q=q.cut(X(f-12,f+35,1.88,y,z))
+    add('P_NC35_120',q,'motor',shift=(25,-15,0))
+    add('P_leads_exit',tilt(B(f+6,f+14.5,-5,5,22.3,32.3)),'pcb',shift=(23,-38,18))
+    # Shallow relief behind the plastic tabs around the boss. The plate bears outside it.
+    q=B(f-6,f,-30,30,L,L+40).cut(X(f-7,f+1,8.5,y,z),X(f-.6,f+1,11.8,y,z))
     for xx,yy in feet[:2]:
         q=q.fuse(B(f+8,xx+6,yy-5,yy+5,L,L+9),B(f-1,xx-5,yy-1.7,yy+1.7,L,L+18))
         q=q.cut(Z(L-1,L+7.3,1.75,xx,yy))
         q=nutseat(q,'foot_M3nut_%s_%s'%(xx,yy),xx,yy,L+3,1 if yy>0 else -1)
-    q=motor_bolts(q,'P',f,y,z,46,ang)
+    q=motor_bolts(q,'P',f,y,z,42,ang,1.2)
     # Closed slide prints along X. Front-load E before threading on the actuator.
-    # Two 4 mm lands, relieved bore. Keep the rear underside away from the plug.
+    # Two 4 mm lands, relieved bore.
     q=q.fuse(B(116.5,141.5,ey-7,ey+7,EH-7,EH+7),B(116.5,121,ey-7,ey+7,L+36,EH-5))
-    q=q.cut(cq.Workplane("YZ",origin=(134.5,ey-7,EH-7)).polyline([(-1,-1),(2.9,-1),(-1,2.9)]).close().extrude(9).val())
     for a,c,r in [(115,143,4.5+clr),(120.5,137.5,5.25)]:
         q=q.cut(B(a,c,ey-r,ey+r,EH-r,EH+r))
     x=b+4
@@ -220,28 +222,36 @@ def plunger():
     add('03_P_frame',q,'aqua','x',(7,-10,44))
 def ejector():
     f=E;y=ey;z=EH
-    q=flange(f,y,z,0,34.9,3.96,12.65,.8,1.65)
-    q=q.fuse(X(f,f+14.3,12.65,y,z),X(f-4,f,6.05,y,z),X(f-11,f-3,4,y,z),
-             X(f+14.3,f+16.3,6,y,z),X(f+16,f+25.1,4,y,z),B(f+3,f+12,y-5,y+5,z+11,z+14))
-    add('E_25LN48L01_334',q.cut(X(f-12,f+1,1.9,y,z)),'motor',shift=(45,0,4))
-    q=B(f-6,f,-26,26,L,z+7).cut(X(f-7,f+1,8.5,y,z),X(f-7,f+1,6,py,H),B(f-7,f+1,py-5,py+5,L-1,H))
+    ea=G['e_angle']
+    def tilt(q):return q.rotate((0,0,0),(1,0,0),ea).translate((0,y,z))
+    # Haydon 25000 captive, 13 mm stroke, -905 connector body. Maximum lengths.
+    q=flange(f,y,z,ea,35,3.495,12.7,1,1.85)
+    q=q.fuse(X(f,f+16,12.7,y,z),X(f-6.01,f,8.5,y,z),X(f+16,f+23.2,8.5,y,z),
+             cq.Solid.makeCone(4.6,8.5,6.23,(f-12.24,y,z),(1,0,0)),
+             cq.Solid.makeCone(8.5,4.6,5.45,(f+23.2,y,z),(1,0,0)),
+             tilt(B(f+5.1,f+16,-4.5,4.5,-19,-12)))
+    add('E_25443_12_905',q.cut(X(f-13,f+1,3.15,y,z)),'motor',shift=(45,0,4))
+    add('E_ZHR4_exit',tilt(B(f+6,f+15,-4,4,-27,-19)),'pcb',shift=(45,-12,-14))
+    q=B(f-6,f,-26,26,L,z+13.5).cut(X(f-7,f+1,8.75,y,z),X(f-7,f+1,6,py,H),B(f-7,f+1,py-5,py+5,L-1,H))
     for xx,yy in feet[2:]:
         q=q.fuse(B(xx-6,f-5,yy-5,yy+5,L,L+9),B(xx+5,f-5,yy-4,yy+4,L+8,L+31))
         q=q.cut(Z(L-1,L+7.3,1.75,xx,yy))
         q=nutseat(q,'foot_M3nut_%s_%s'%(xx,yy),xx,yy,L+3,1 if yy>0 else -1)
-    q=motor_bolts(q,'E',f,y,z,34.9,0)
+    q=motor_bolts(q,'E',f,y,z,35,ea,1)
     add('06_E_frame',q,'aqua','-x',(30,0,40))
     u=f-G['e_park']
     sh=(5,0,35)
-    # Side-load 5 AF x 2 thick nut. Shoulder and shank remain outside the stem.
+    # e_park is the thread tip. The shaft shoulder is 5 mm behind it and bears on
+    # the stem. Haydon shoulder reach is 20.63 to 33.38 inside all tolerances.
+    # Side-load 5.5 AF x 2.4 thick nut. Shoulder and shaft remain outside the stem.
     q=X(b,b+6,3.8,y,ez).fuse(B(b+1,b+6.5,y-4.5,y+4.5,ez-3.8,z+4.5),
          B(b+1,u+5,y-4.5,y+4.5,z-4.5,z+4.5))
-    q=q.cut(X(u-.8,u+6,1.42,y,z),B(u+1.35,u+3.55,y-5,y+3.05,z-2.65,z+2.65),
+    q=q.cut(X(u-.8,u+6,1.7,y,z),B(u+.95,u+3.55,y-5,y+3.4,z-2.9,z+2.9),
             Y(y+2.3,y+6,1.64,b+4,z))
     add('07_E_slider',q,'amber','y',sh,'E')
-    nut=cq.Workplane('YZ',origin=(u+1.45,y,z)).polygon(6,10/math.sqrt(3)).extrude(2).val()
-    add('E_M25_nut',nut.cut(X(u,u+4,1.3,y,z)),'steel',shift=(15,-25,30),axis='E')
-    add('E_output',X(u,u+5,1.25,y,z).fuse(X(u+5,f-2,1.75,y,z)),'metal',shift=(24,0,8),axis='E')
+    nut=cq.Workplane('YZ',origin=(u+1.05,y,z)).polygon(6,11/math.sqrt(3)).extrude(2.4).val()
+    add('E_M3nut',nut.cut(X(u,u+4,1.55,y,z)),'steel',shift=(15,-25,30),axis='E')
+    add('E_output',X(u,u+5,1.5,y,z).fuse(X(u+5,f-2,3,y,z)),'metal',shift=(24,0,8),axis='E')
     magnet('E',b+4,y+4.5,z,'E',(7,20,42))
 def donor():
     # Dry keep-outs. The tube overlaps the open bore, not a model of internal stops.

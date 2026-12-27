@@ -489,7 +489,7 @@
   "axis": "",
   "printPart": false
  },
- "P_28LN24L01_233": {
+ "P_NC35_120": {
   "color": [
    0.2,
    0.235,
@@ -503,7 +503,7 @@
   "axis": "",
   "printPart": false
  },
- "P_511100660_exit": {
+ "P_leads_exit": {
   "color": [
    0.025,
    0.425,
@@ -545,7 +545,7 @@
   "axis": "",
   "printPart": false
  },
- "P_M4x16_-1": {
+ "P_M3x12_-1": {
   "color": [
    0.37,
    0.46,
@@ -559,7 +559,7 @@
   "axis": "",
   "printPart": false
  },
- "P_M4x16_-1nut": {
+ "P_M3x12_-1nut": {
   "color": [
    0.64,
    0.71,
@@ -573,7 +573,7 @@
   "axis": "",
   "printPart": false
  },
- "P_M4x16_1": {
+ "P_M3x12_1": {
   "color": [
    0.37,
    0.46,
@@ -587,7 +587,7 @@
   "axis": "",
   "printPart": false
  },
- "P_M4x16_1nut": {
+ "P_M3x12_1nut": {
   "color": [
    0.64,
    0.71,
@@ -615,7 +615,7 @@
   "axis": "",
   "printPart": true
  },
- "E_25LN48L01_334": {
+ "E_25443_12_905": {
   "color": [
    0.2,
    0.235,
@@ -625,6 +625,20 @@
    45,
    0,
    4
+  ],
+  "axis": "",
+  "printPart": false
+ },
+ "E_ZHR4_exit": {
+  "color": [
+   0.025,
+   0.425,
+   0.342
+  ],
+  "explode": [
+   45,
+   -12,
+   -14
   ],
   "axis": "",
   "printPart": false
@@ -741,7 +755,7 @@
   "axis": "E",
   "printPart": true
  },
- "E_M25_nut": {
+ "E_M3nut": {
   "color": [
    0.37,
    0.46,

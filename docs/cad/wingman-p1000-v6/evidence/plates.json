@@ -37,10 +37,10 @@
     },
     {
       "part": "06_E_frame",
-      "triangles": 4116,
+      "triangles": 4220,
       "max_coordinate_delta_before_placement_mm": 0.0,
       "position_mm": [
-        109.64999961853027,
+        106.4000015258789,
         126.0,
         -0.0
       ],
@@ -61,7 +61,7 @@
   "03_frames": [
     {
       "part": "03_P_frame",
-      "triangles": 3984,
+      "triangles": 4508,
       "max_coordinate_delta_before_placement_mm": 0.0,
       "position_mm": [
         35.64999961853027,
@@ -75,7 +75,7 @@
       "triangles": 2172,
       "max_coordinate_delta_before_placement_mm": 0.0,
       "position_mm": [
-        119.10449981689453,
+        117.60449981689453,
         72.77525043487549,
         -0.0
       ],
@@ -91,6 +91,65 @@
         15.5,
         66.0,
         8.563380276963625e-16
+      ],
+      "closed": true
+    }
+  ],
+  "split/R5_reprint_only": [
+    {
+      "part": "03_P_frame",
+      "triangles": 4508,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        35.64999961853027,
+        52.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "06_E_frame",
+      "triangles": 4220,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        32.400001525878906,
+        129.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "07_E_slider",
+      "triangles": 2172,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        117.60449981689453,
+        72.77525043487549,
+        -0.0
+      ],
+      "closed": true
+    }
+  ],
+  "split/02B_clamp_and_ejector_frame": [
+    {
+      "part": "06_E_frame",
+      "triangles": 4220,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        106.4000015258789,
+        126.0,
+        -0.0
+      ],
+      "closed": true
+    },
+    {
+      "part": "05_P_clamp",
+      "triangles": 2424,
+      "max_coordinate_delta_before_placement_mm": 0.0,
+      "position_mm": [
+        192.44999980926514,
+        139.0,
+        -1.0000000116860974e-07
       ],
       "closed": true
     }

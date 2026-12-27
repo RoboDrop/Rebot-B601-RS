@@ -7,7 +7,7 @@ try{
  await p.goto('file://'+process.cwd()+'/Explorer.html');
  await p.waitForSelector('body[data-ready=yes]',{timeout:12000});
  console.log(await p.locator('#status').textContent());
- assert.equal(await p.locator('option').count(),80);
+ assert.equal(await p.locator('option').count(),81);
  for(const id of ['assembly','explode','drive']){
    await p.locator('#'+id).click();
    assert.equal(await p.locator('#split').inputValue(),id==='explode'?'100':'0');

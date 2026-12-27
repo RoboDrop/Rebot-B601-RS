@@ -51,6 +51,9 @@ if __name__=='__main__':
       '01_existing':[('body',125,105)],
       '02_structure':[('02_deck',125,55),('01_mount',54,152),('06_E_frame',139,152),('05_P_clamp',204,146)],
       '03_frames':[('03_P_frame',65,85),('07_E_slider',141,85)],
-      '04_cover':[('04_cover',125,105)]}
+      '04_cover':[('04_cover',125,105)],
+      # R4 owners need only these three. The second line replaces the R4 split plate.
+      'split/R5_reprint_only':[('03_P_frame',65,85),('07_E_slider',141,85),('06_E_frame',65,155)],
+      'split/02B_clamp_and_ejector_frame':[('06_E_frame',139,152),('05_P_clamp',204,146)]}
     out={k:plate(k,v) for k,v in plans.items()}
     (ROOT/'evidence/plates.json').write_text(json.dumps(out,indent=2))

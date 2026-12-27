@@ -1,6 +1,7 @@
 """Build a self-contained, read-only purchasing reference with editable local estimates."""
 import csv
 import json
+import re
 from pathlib import Path
 from html import escape as h
 
@@ -9,12 +10,18 @@ def read(name):
     with (root/name).open(newline='') as f:
         return list(csv.DictReader(f))
 rows=read('Quote.csv')
-orders=['StepperOnline','DigiKey','Bolt Depot']
-destinations=['StepperOnline','DigiKey','Pololu','Bolt Depot','Home Depot']
+orders=['DigiKey','Bolt Depot']
+destinations=['DigiKey','Pololu','Bolt Depot','Home Depot']
 delivery=read('Delivered.csv')
 freight={r['Supplier']:r for r in delivery if r['Scenario']=='All listed supplies missing'}
 petg=freight['DigiKey']['Freight allowance USD']
 freight.update({r['Supplier']:r for r in delivery if r['Scenario']=='Core'})
+def total(scenario):
+    return next(r['Estimated delivered USD'] for r in delivery if r['Scenario']==scenario and r['Supplier']=='Estimated remaining')
+with (root/'BOM.csv').open(newline='') as f:
+    PAID=sum(float(r['Extended']) for r in csv.DictReader(f) if r['Group']=='Paid')
+core=[r for r in rows if r['Class']=='Proposed']
+import_lines=[r for r in core if r['Checkout']=='DigiKey']
 def money(n):
     return '$'+format(float(n),'.2f')
 def sum_lines(items):
@@ -37,7 +44,7 @@ def items_table(items,extra=False):
     return ''.join(out)+'</div>'
 doc="""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wingman R4 · Three orders</title>
+<title>Wingman R5 · Two orders</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:light;scroll-padding:12px}body{margin:0;background:#f1f4f5;color:#182e3b;font:15px/1.48 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1130px;margin:auto;padding:30px 26px 70px}a{color:#00695f;text-decoration-color:#8ab5b1;text-underline-offset:3px}a:hover{color:#ac490f;text-decoration-color:currentColor}header{background:#123348;color:white;padding:25px 30px;border-radius:17px}header p{color:#cedee8;margin:0}header a{color:white}h1{margin:4px 0 13px;letter-spacing:-1.4px;font-size:clamp(27px,4vw,39px);line-height:1.17}h2{margin:0;letter-spacing:-.45px;font-size:23px}p{margin:.5em 0}.eyebrow{font-size:12px;font-weight:700;color:#91e5cc;letter-spacing:1.8px;text-transform:uppercase}
@@ -51,19 +58,19 @@ table{width:100%;border-collapse:collapse;margin:8px 0 0}th,td{text-align:right;
 @media(max-width:720px){main{padding:12px 10px 45px}section,header{padding:16px}.metrics{gap:10px 23px}.metrics b{font-size:21px}.metrics span{font-size:12px}.row{grid-template-columns:46px minmax(0,1fr) 64px;gap:3px 7px}.purpose{grid-column:2/-1}.row>strong{grid-column:3;grid-row:1}.row .each,.legend{display:none}.part{font-size:14px}.extra .qty{font-size:13px}table{min-width:610px;font-size:14px}h2{font-size:21px}small{font-size:12px}aside{padding:10px;font-size:13px}}
 @media print{body{font-size:10pt;background:white}main{padding:0}header{background:white;padding:0}header,header p,.metrics b,.metrics span,.metrics span:first-child b,.eyebrow{color:#123348}nav,button,.download{display:none}section{padding:10px 0;border:0;margin-top:10px}input[type=number]{border:0;background:white}h2,.bar,.legend{break-after:avoid}.row{break-inside:avoid;gap:6px;padding:6px 0}.purpose,small{font-size:9pt}.scroll{overflow:visible}a{text-decoration:none}.row{grid-template-columns:36px 1fr 1.4fr 49px 55px}table{min-width:0}}
 </style></head>
-<body><main><header><div class=eyebrow>Wingman · V6 R4 &nbsp; / &nbsp; One prototype</div>
+<body><main><header><div class=eyebrow>Wingman · V6 R5 &nbsp; / &nbsp; One prototype</div>
 <h1>Electric pipette holder</h1>
-<p>31 line items across three checkouts. Pololu ships separately through DigiKey.</p>
-<div class=metrics aria-live=polite><span>Estimated remaining<b id=remaining></b></span><span>With paid DigiKey order<b id=total></b></span><span>Merchandise<b id=goods></b></span><span>Already paid<b>$42.53</b></span></div>
+<p>Both motors are bought. __LINES__ line items remain across two checkouts. Pololu ships separately through DigiKey.</p>
+<div class=metrics aria-live=polite><span>Estimated remaining<b id=remaining></b></span><span>With paid orders<b id=total></b></span><span>Merchandise<b id=goods></b></span><span>Already paid<b>__PAID__</b></span></div>
 </header>
-<nav><a href=#motors>1 &nbsp;StepperOnline</a><a href=#electronics>2 &nbsp;DigiKey</a><a href=#hardware>3 &nbsp;Bolt Depot</a><a href=#stock>Workshop supplies</a><a href="DigiKey-R4.csv" download>DigiKey CSV ↓</a><a href="Quote.csv" download>Full list ↓</a></nav>
-<aside><b>M8 fit depends on the modules.</b> This list fits a female robot socket (WM1-A-01-01-01) and a male tool socket (WM1-A-01-02-01). For a <b>female WM1-A-01-02-02a</b> only, replace the CDM818 line with one <a href="https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM817-08A-01MRA-1M-67/16682039">CDM817 male, 1 m ($14.98)</a> instead. That variant totals $201.51 remaining. The import and worksheet use the standard pair. Both leads are M8 A-coded, 8-pin, right-angle. The 1.5 m wrist route, 51 mm moving bend radius and elbow orientation remain unverified. <a href="https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure.pdf#page=21">Module drawings</a></aside>
+<nav><a href=#electronics>1 &nbsp;DigiKey</a><a href=#hardware>2 &nbsp;Bolt Depot</a><a href=#stock>Workshop supplies</a><a href="DigiKey-R5.csv" download>DigiKey CSV ↓</a><a href="Quote.csv" download>Full list ↓</a></nav>
+<aside><b>M8 fit depends on the modules.</b> This list fits a female robot socket (WM1-A-01-01-01) and a male tool socket (WM1-A-01-02-01). For a <b>female WM1-A-01-02-02a</b> only, replace the CDM818 line with one <a href="https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM817-08A-01MRA-1M-67/16682039">CDM817 male, 1 m ($14.98)</a> instead. That variant totals __VARIANT__ remaining. The import and worksheet use the standard pair. Both leads are M8 A-coded, 8-pin, right-angle. The 1.5 m wrist route, 51 mm moving bend radius and elbow orientation remain unverified. <a href="https://triplea-robotics.com/wp-content/uploads/TripleA-robotics_WINGMAN_Brochure.pdf#page=21">Module drawings</a></aside>
 <section id=costs><div class=bar><h2>Delivered cost estimate</h2><button class=lite id=reset>Reset estimates</button></div>
 <p class=note>USD per shipment. Edit allowances or the tax rate locally. Changes last until reload. No supplier connection.</p>
 <div class=scroll><table><thead><tr><th>Checkout / shipper</th><th>Goods</th><th>Shipping</th><th>Duty</th><th>Tax</th><th>Delivered</th></tr></thead><tbody>"""
 for i,name in enumerate(destinations):
     r=freight[name]
-    label=['1 · StepperOnline','2 · DigiKey','2 · Pololu via DigiKey','3 · Bolt Depot','4 · Home Depot pickup'][i]
+    label=['1 · DigiKey','1 · Pololu via DigiKey','2 · Bolt Depot','3 · Home Depot pickup'][i]
     doc+=f'<tr id="r{i}"><td>{label}</td><td id=g{i}></td>'
     for code,key,title in [('f','Freight allowance USD','Shipping'),('d','Duty reserve USD','Duty')]:
         doc+=f'<td><input aria-label="{title} for {name}" type=number step=.01 min=0 id={code}{i} value="{r[key]}"></td>'
@@ -73,15 +80,14 @@ doc+="""</tbody><tfoot><tr><td>Remaining</td><td id=sg></td><td id=sf></td><td i
 <p class=note>Tax applies to goods and duty in this estimate. If freight includes import charges, enter zero duty for that shipment. Workshop stock is assumed below. Actual charges are unknown until checkout.</p></section>"""
 for i,name in enumerate(orders):
     items=[r for r in rows if r['Checkout']==name and r['Class']=='Proposed']
-    anchor=['motors','electronics','hardware'][i]
-    note=['One of each motor, from the same warehouse. Choose economy shipping. The plunger harness is in order 2.',
-          'One import includes 12 direct lines and three fulfilled by Pololu. Add optional supplies separately. No items from the paid order are repeated.',
+    anchor=['electronics','hardware'][i]
+    note=['One import includes __DIRECT__ direct lines and three fulfilled by Pololu. Add optional supplies separately. No items from the paid orders are repeated.',
           'Order individual pieces. Use the last two set screws as loose side pins, socket out, without torque. The cover traps them. Their wear in plastic is untested.'][i]
     doc+=f'<section id={anchor}><div class=tag>ORDER {i+1} &nbsp; / &nbsp; {len(items)} LINES</div><div class=bar><h2>{name}</h2><b>{sum_lines(items)} goods</b></div><p>{note}</p>'
-    if i==1:
-        doc+='''<div class=cta><a class=download download href="DigiKey-R4.csv">DigiKey import · 15 lines ↓</a><a class="download lite" href="Wiring.svg">Wiring diagram</a></div>
+    if i==0:
+        doc+='''<div class=cta><a class=download download href="DigiKey-R5.csv">DigiKey import · __IMPORT__ lines ↓</a><a class="download lite" href="Wiring.svg">Wiring diagram</a></div>
 <p class=note>Use the flex-rated Phoenix male on the wrist and the Same Sky female on the tool. Together they cost $41.08. Two 3 × 1 mm discs fill each magnet pocket. Cut PAD2 to 100 × 60 mm.</p>'''
-    if i==2:
+    if i==1:
         doc+='<a href="ASSEMBLY.md#parts-used-in-the-model">Pin fit and assembly</a>'
     doc+=items_table(items)+'</section>'
 stock=[r for r in rows if r['Class']=='Stock check']
@@ -89,8 +95,8 @@ doc+='''<section id=stock><div class=bar><h2>Supplies only if missing</h2><b id=
 <p>Tick missing items to include them above. Epoxy and solder use a local pickup. Selecting PETG raises estimated DigiKey freight to $8.49. Hand tools, taps, soldering tools and a multimeter are assumed available.</p>
 <div class=cta><button class=lite id=all>Add all seven</button><button class=lite id=none>Clear supplies</button><a class=download href=#costs>Review updated total ↑</a></div>'''
 doc+=items_table(stock,True)
-doc+='''<p class=note>All seven add $61.30 before shipping and tax. Default estimate if all seven are missing is $274.35 remaining and $316.88 including the paid order.</p></section>
-<footer class=note>The donor, fitted Jubilee receiver, Wingman set, two interface modules and printer are on hand. The original 11 DigiKey lines were paid once. Prototype fit, force and loaded docking are unverified.
+doc+='''<p class=note>All seven add __STOCK__ before shipping and tax. Default estimate if all seven are missing is __ALL__ remaining and __ALLPAID__ including the paid orders.</p></section>
+<footer class=note>The donor, fitted Jubilee receiver, Wingman set, two interface modules and printer are on hand. The original 11 DigiKey lines were paid once. The paid total uses the eBay listing prices for the two motors, not receipts. Prototype fit, force and loaded docking are unverified.
 <nav><a href="BOM.csv">Full ledger</a><a href="Delivered.csv">Delivery estimates</a><a href="Quote.md">Text list</a><a href="Explorer.html">3D assembly</a><a href="ELECTRICAL.md">Pinouts</a></nav></footer>
 </main><script>'''
 doc+='const suppliers='+json.dumps(destinations)+',base='+json.dumps([round(float(freight[n]['Goods USD'])*100) if n!='Home Depot' else 0 for n in destinations])+',heavy='+json.dumps(petg)+';'
@@ -107,10 +113,10 @@ function recompute(){
   [g,f,d,t,v].forEach((c,j)=>{totals[j]+=c;if(j!==1&&j!==2)el('g f d t v'.split(' ')[j]+i).textContent=fmt(c)});
  });
  totals.forEach((v,i)=>el('s'+'gfdtv'[i]).textContent=fmt(v));
- for(const [id,n] of Object.entries({remaining:totals[4],total:totals[4]+4253,goods:totals[0]}))el(id).textContent=fmt(n);
+ for(const [id,n] of Object.entries({remaining:totals[4],total:totals[4]+__PAIDCENTS__,goods:totals[0]}))el(id).textContent=fmt(n);
  el('extra').textContent=fmt(added)+' selected';
 }
-function changeFreight(){let f=el('f1');if([Number(heavy),Number(f.defaultValue)].includes(Number(f.value)))f.value=el('petg').checked?heavy:f.defaultValue}
+function changeFreight(){let f=el('f0');if([Number(heavy),Number(f.defaultValue)].includes(Number(f.value)))f.value=el('petg').checked?heavy:f.defaultValue}
 document.addEventListener('input',e=>{if(e.target.id==='petg')changeFreight();recompute()});
 for(const k of ['all','none','reset'])el(k).onclick=()=>{
  if(k==='reset')document.querySelectorAll('input[type=number]').forEach(f=>f.value=f.defaultValue);
@@ -118,4 +124,10 @@ for(const k of ['all','none','reset'])el(k).onclick=()=>{
 };
 recompute();
 </script></body></html>"""
+for key,value in {'LINES':len(core),'IMPORT':len(import_lines),'DIRECT':sum(r['Seller']=='DigiKey' for r in import_lines),
+    'PAID':money(PAID),'PAIDCENTS':round(PAID*100),'VARIANT':money(total('Core with a male tool lead')),
+    'STOCK':sum_lines(r for r in rows if r['Class']=='Stock check'),'ALL':money(total('All listed supplies missing')),
+    'ALLPAID':money(float(total('All listed supplies missing'))+PAID)}.items():
+    doc=doc.replace(f'__{key}__',str(value))
+assert not re.search(r'__[A-Z]+__',doc)
 (root/'Quote.html').write_text(doc)

@@ -1,8 +1,5 @@
 Class,Checkout,Seller,Reference,Purchase quantity,Pack or piece,Purpose,USD merchandise,Supplier URL,Notes,Unit USD,DigiKey order code
-Proposed,StepperOnline,StepperOnline,28LN24L01-233,1,1,Plunger motor with 120 mm screw,9.94,https://www.omc-stepperonline.com/27x30-8mm-pm-non-captive-linear-stepper-motor-0-46a-lead-1mm-0-039-length-120mm-28ln24l01-233,Harness parts in DigiKey order,9.94,
-Proposed,StepperOnline,StepperOnline,25LN48L01-334,1,1,Ejector motor with 230 mm leads,14.20,https://www.omc-stepperonline.com/25-2x15mm-pm-captive-linear-stepper-motor-0-5a-lead-1-22mm-0-048-travel-13-5mm-25ln48l01-334,,14.2,
-Proposed,DigiKey,DigiKey,0511100660,1,1,Molex 2x3 receptacle,0.38,https://www.digikey.com/en/products/detail/molex/0511100660/1144838,,0.38,WM18577-ND
-Proposed,DigiKey,DigiKey,0797581096,2,1,Molex 24 AWG 300 mm socket/socket,2.80,https://www.digikey.com/en/products/detail/molex/0797581096/10483008,Four half-leads after route and cavity checks,1.4,900-0797581096-ND
+Proposed,DigiKey,DigiKey,A04ZR04ZR28H305B,1,1,"JST 4-pin 1.5 mm cable, 305 mm, for the E motor connector",1.96,https://www.digikey.com/en/products/detail/jst-sales-america-inc/A04ZR04ZR28H305B/6009418,Cut one end off. Price taken from the sister part A04ZR04ZR28H305A. Check price and stock. Skip if the eBay lot includes leads.,1.96,455-3042-ND
 Proposed,DigiKey,DigiKey,EEU-FC1H470,1,1,47 uF 50 V buck input,0.49,https://www.digikey.com/en/products/detail/panasonic-industry/EEU-FC1H470/266330,,0.49,P10321-ND
 Proposed,DigiKey,DigiKey,1404182,1,1,"Phoenix Contact male, M8 A, 8-pin right angle, 1.5 m PUR",24.51,https://www.digikey.com/en/products/detail/phoenix-contact/1404182/4080333,Moving wrist. Standard female robot module.,24.51,277-17002-ND
 Proposed,DigiKey,DigiKey,CDM818-08A-01FRA-1M-67,1,1,"Same Sky female, M8 A, 8-pin right angle, 1 m PVC",16.57,https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM818-08A-01FRA-1M-67/16682042,Fixed on removable tool. Requires male tool module.,16.57,2223-CDM818-08A-01FRA-1M-67-ND
@@ -19,12 +16,10 @@ Proposed,DigiKey,Pololu,965,1,1,Pico header 1x40 split into 2x20,0.95,https://ww
 Proposed,Bolt Depot,Bolt Depot,22520,4,1,"M6x16 cap, tool side",1.76,https://boltdepot.com/Product-Details?product=22520,Order individual pieces,0.44,
 Proposed,Bolt Depot,Bolt Depot,22484,2,1,"M4x12 cap, mount to deck",0.34,https://boltdepot.com/Product-Details?product=22484,Order individual pieces,0.17,
 Proposed,Bolt Depot,Bolt Depot,22624,2,1,"M3x12 90-degree flat head, body ears",0.36,https://boltdepot.com/Product-Details?product=22624,Order individual pieces,0.18,
-Proposed,Bolt Depot,Bolt Depot,22779,2,1,"M4x16 button, P flange",0.42,https://boltdepot.com/Product-Details?product=22779,Order individual pieces,0.21,
-Proposed,Bolt Depot,Bolt Depot,22982,4,1,"M4 hex nut, two P flange and two adapter",0.24,https://boltdepot.com/Product-Details?product=22982,Order individual pieces,0.06,
-Proposed,Bolt Depot,Bolt Depot,22820,2,1,"M3x12 button, E flange",0.30,https://boltdepot.com/Product-Details?product=22820,Order individual pieces,0.15,
-Proposed,Bolt Depot,Bolt Depot,22981,12,1,"M3 hex nut, two E flange, four cover, four feet, two ears",0.60,https://boltdepot.com/Product-Details?product=22981,Order individual pieces,0.05,
+Proposed,Bolt Depot,Bolt Depot,22982,2,1,"M4 hex nut, adapter",0.12,https://boltdepot.com/Product-Details?product=22982,Order individual pieces,0.06,
+Proposed,Bolt Depot,Bolt Depot,22820,4,1,"M3x12 button, two P flange and two E flange",0.60,https://boltdepot.com/Product-Details?product=22820,Order individual pieces,0.15,
+Proposed,Bolt Depot,Bolt Depot,22981,15,1,"M3 hex nut, two P flange, two E flange, four cover, four feet, two ears, one E output",0.75,https://boltdepot.com/Product-Details?product=22981,Order individual pieces,0.05,
 Proposed,Bolt Depot,Bolt Depot,22993,1,1,"M3 DIN 985, P cross clamp only",0.10,https://boltdepot.com/Product-Details?product=22993,Order individual pieces,0.1,
-Proposed,Bolt Depot,Bolt Depot,22991,1,1,"M2.5 hex nut, E output",0.05,https://boltdepot.com/Product-Details?product=22991,Order individual pieces,0.05,
 Proposed,Bolt Depot,Bolt Depot,4527,4,1,"M6 zinc washer 6.4 ID, 12 OD, 1.4 to 1.8 thick",0.20,https://boltdepot.com/Product-Details?product=4527,Order individual pieces,0.05,
 Proposed,Bolt Depot,Bolt Depot,18940,8,1,"M3x14 button, 4 feet and 4 cover",1.20,https://boltdepot.com/Product-Details?product=18940,Order individual pieces,0.15,
 Proposed,Bolt Depot,Bolt Depot,6383,1,1,"M3x20 cap, P split clamp",0.07,https://boltdepot.com/Product-Details?product=6383,Order individual pieces,0.07,

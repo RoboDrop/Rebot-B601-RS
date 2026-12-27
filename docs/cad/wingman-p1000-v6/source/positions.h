@@ -1,11 +1,13 @@
-#ifndef WINGMAN_R4_POSITIONS_H
-#define WINGMAN_R4_POSITIONS_H
+#ifndef WINGMAN_R5_POSITIONS_H
+#define WINGMAN_R5_POSITIONS_H
 
 /* Independent absolute counts. No device access or pulse generation.
  * Positive = toward nozzle. Zero is a repeatable retracting Hall transition
  * on each axis. Signed park offsets can differ from the Hall transitions.
  * Replace the five fields with observed counts after calibration.
  * Keep measured values and CAD travel studies separate.
+ * Nominal 1/16 scale with the R5 motors: P 16/0.0254 = 629.92 counts/mm,
+ * E 16/0.0127 = 1259.84 counts/mm. Counts from the R4 motors do not transfer.
  */
 #include <stdint.h>
 #include <stdbool.h>

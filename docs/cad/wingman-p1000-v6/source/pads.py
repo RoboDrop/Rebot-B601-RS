@@ -1,4 +1,4 @@
-"""R4 top-side pad and wiring schedule for isolated two-sided 2.54 mm perfboard."""
+"""R5 top-side pad and wiring schedule for isolated two-sided 2.54 mm perfboard."""
 from pathlib import Path
 import collections,csv,math,json
 root=Path(__file__).resolve().parents[1]
@@ -42,7 +42,7 @@ add(29,0,'RT',1,'A');add(25,0,'RT',2,'B')
 for j,n in enumerate(['12V','0V','A','B']):add(38,3+j,'M8',[1,3,4,5][j],n)
 for j,a in [(4,'P'),(8,'E')]:
     for k,n in enumerate(['5V','0V',a+'HALL']):add(1,j+k,a+'Hall',k+1,n)
-for a,leads in [('P',['1','3','4','6']),('E',['red','black','blue','yellow'])]:
+for a,leads in [('P',['red','yellow','grey','blue']),('E',['pin 2','pin 1','pin 3','pin 4'])]:
     # Motor terminations share the corresponding solder tails, no second hole.
     for name,lead in zip(['1B','1A','2A','2B'],leads):nets[a+name].append('motor '+a+' '+lead)
 for a in ['P','E']:
@@ -57,9 +57,9 @@ with (root/'Nets.csv').open('w',newline='') as f:
     for n,term in sorted(nets.items()):w.writerow([n,' / '.join(term)])
 print(len(pads),'assigned pads',len(nets),'net groups')
 page="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>V6 R4 controller pad map</title>
+<title>V6 R5 controller pad map</title>
 <style>body{max-width:1340px;margin:2vw auto;padding:0 2vw;color:#103549;background:#f5f7fa;font:15px system-ui}h1{letter-spacing:-1px;margin:5px 0}b{color:#03786d}svg{width:100%;max-height:67vh;display:block;margin:15px 0}select,button{font:inherit;background:white;border:1px solid #659592;border-radius:6px;padding:5px 9px;color:#00373a}text{font-family:monospace;pointer-events:none;text-anchor:middle}section{background:white;border-radius:10px;padding:10px 16px}#detail{font-size:17px;line-height:1.7}circle{cursor:pointer}#info{line-height:1.5;overflow-wrap:anywhere}a{color:#026c62}</style>
-<b>V6 R4　 /　 POINT-TO-POINT WIRING　 /　 UNPOWERED REVIEW</b>
+<b>V6 R5　 /　 POINT-TO-POINT WIRING　 /　 UNPOWERED REVIEW</b>
 <h1>Controller perfboard</h1>
 <p>Click a pad or choose a net. The solder view mirrors left to right. Bracketed positions always use the component side. Verify orientation against the marks on each carrier.</p>
 <select id="sel" aria-label="Select net"></select>　<label><input id="flip" type="checkbox"> Solder side</label>　<button id="reset">Show all</button>　<a href="Pads.csv">All holes</a>　<a href="Nets.csv">Wires</a>

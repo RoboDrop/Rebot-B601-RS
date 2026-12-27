@@ -9,16 +9,18 @@
   "02_structure": {
     "layers": 268,
     "includes_support": true,
-    "minutes": 905.8,
-    "m": 52.15,
-    "PLA_g": 155.5
+    "minutes": 914.3,
+    "m": 52.68,
+    "PLA_g": 157.1,
+    "basis": "R4 slice scaled by the new/old ratio from one CuraEngine setup"
   },
   "03_frames": {
     "layers": 255,
     "includes_support": true,
-    "minutes": 201.2,
-    "m": 8.95,
-    "PLA_g": 26.7
+    "minutes": 201.6,
+    "m": 9.05,
+    "PLA_g": 27.0,
+    "basis": "R4 slice scaled by the new/old ratio from one CuraEngine setup"
   },
   "04_cover": {
     "layers": 375,

@@ -20,8 +20,8 @@ def entry(label,group,fixed,axis,delta):
     tests[label]={'axis':'XYZ'[axis],'start_mm':delta,'pairs':pairs,'issues_mm3':issues}
     print(label,pairs,issues,flush=True)
 p=[n for n in m if n.startswith(('03_','05_','P_','foot_M3nut_141','E_Hall')) and n not in ('P_Hall','P_A4988')]
-slide=['07_E_slider','E_M25_nut','E_Nd_3x2']
-rear=[n for n in m if n.startswith(('06_','E_M3x','foot_M3nut_161','E_25','E_output'))]
+slide=['07_E_slider','E_M3nut','E_Nd_3x2']
+rear=[n for n in m if n.startswith(('06_','E_M3x','foot_M3nut_161','E_25','E_ZHR4','E_output'))]
 base=[n for n in m if n.startswith(('01_','02_','M4x12_','mount_M4','ear_M3nut','P_Hall','washer_','M6x16'))]
 entry('Front feed through closed guide',slide,p,0,-43.)
 entry('Lower both frames onto deck',p+slide+rear,base,2,48.)
@@ -42,7 +42,7 @@ tests['Rotate E body behind rear frame']=dict(pairs=len(p+slide),issues_mm3=intr
 # Distances on the added closed bearing, separated from the motor's contact plane.
 w=parts['03_P_frame'].intersect(B(A+134.5,A+142,ey-8,ey+8,EH-8,EH+8))
 w=solid(w,'tail')
-gaps={n:round(w.min_gap(m[n],8),4) for n in ('P_28LN24L01_233','P_511100660_exit','Pico2','buck')}
+gaps={n:round(w.min_gap(m[n],8),4) for n in ('P_NC35_120','P_leads_exit','Pico2','buck')}
 print('rear guide',gaps,'rotation',intrusion)
 data=dict(results=tests,rear_guide_gap_capped_at_8_mm=gaps,exclusions='Isolated part entries. No wires, tools, donor or thread engagement. Spin envelope excludes captive shaft and leading pilot.')
 (ROOT/'evidence/assembly.json').write_text(json.dumps(data,indent=2)+'\n')

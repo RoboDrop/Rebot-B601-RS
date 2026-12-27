@@ -1,34 +1,25 @@
-# R4 · Three checkouts for one prototype
+# R5 · Two checkouts for one prototype
 
-[Interactive checklist](Quote.html) · [DigiKey import, 15 lines](DigiKey-R4.csv) · [Cost assumptions](COST.md) · [Full ledger](BOM.csv)
+[Interactive checklist](Quote.html) · [DigiKey import, 14 lines](DigiKey-R5.csv) · [Cost assumptions](COST.md) · [Full ledger](BOM.csv)
 
-Estimated $203.27 remaining and $245.80 including the one order already placed. Excludes items listed separately under supplies. Assumes a female robot module and a male tool module, US outlet, 10.25% sales tax and the existing Jubilee print. Only the original receiver has been fitted. Check the [module variants and cable lengths](ELECTRICAL.md#fixed-end-and-removable-plug) before ordering. Both DigiKey rows go in one checkout. Pololu fulfills its own parcel. Freight, duty and tax are estimates.
+Estimated $152.44 remaining and $258.16 including the DigiKey order and both eBay motors already bought. The eBay amounts are listing prices. Excludes items listed separately under supplies. Assumes a female robot module and a male tool module, US outlet, 10.25% sales tax and the existing Jubilee print. Only the original receiver has been fitted. Check the [module variants and cable lengths](ELECTRICAL.md#fixed-end-and-removable-plug) before ordering. Both DigiKey rows go in one checkout. Pololu fulfills its own parcel. Freight, duty and tax are estimates.
 
-The DigiKey import covers $109.98 in merchandise. Use one copy of the import. Do not repeat the three Pololu lines. The heat shrink, tape, solder, epoxy, PETG and USB items below are separate.
+The DigiKey import covers $108.76 in merchandise. Use one copy of the import. Do not repeat the three Pololu lines. The heat shrink, tape, solder, epoxy, PETG and USB items below are separate.
 
-If the tool is the **female WM1-A-01-02-02a**, replace the one female CDM818 line with **1 × [CDM817-08A-01MRA-1M-67](https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM817-08A-01MRA-1M-67/16682039)**, DigiKey 2223-CDM817-08A-01MRA-1M-67-ND, $14.98. Keep the wrist lead. That variant is $201.51 estimated remaining under the same assumptions.
+If the tool is the **female WM1-A-01-02-02a**, replace the one female CDM818 line with **1 × [CDM817-08A-01MRA-1M-67](https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM817-08A-01MRA-1M-67/16682039)**, DigiKey 2223-CDM817-08A-01MRA-1M-67-ND, $14.98. Keep the wrist lead. That variant is $150.69 estimated remaining under the same assumptions.
 
 |Shipment|Merchandise|Shipping|Duty reserve|Tax|Estimated delivered|
 |---|---:|---:|---:|---:|---:|
-|1 · StepperOnline|$24.14|$15.00|$7.00|$3.19|$49.33|
-|2 · DigiKey|$81.70|$4.99|$4.50|$8.84|$100.03|
-|2 · DigiKey Marketplace (Pololu)|$28.28|$6.50|$0.00|$2.90|$37.68|
-|3 · Bolt Depot|$6.56|$9.00|$0.00|$0.67|$16.23|
-|**Remaining**|$140.68|$35.49|$11.50|$15.60|$203.27|
+|1 · DigiKey|$80.48|$4.99|$4.50|$8.71|$98.68|
+|1 · DigiKey Marketplace (Pololu)|$28.28|$6.50|$0.00|$2.90|$37.68|
+|2 · Bolt Depot|$6.42|$9.00|$0.00|$0.66|$16.08|
+|**Remaining**|$115.18|$20.49|$4.50|$12.27|$152.44|
 
-## 1 · StepperOnline · $24.14
-
-|Qty|Direct part link|Description|Each|Line|Notes|
-|---:|---|---|---:|---:|---|
-|1|[28LN24L01-233](https://www.omc-stepperonline.com/27x30-8mm-pm-non-captive-linear-stepper-motor-0-46a-lead-1mm-0-039-length-120mm-28ln24l01-233)|Plunger motor with 120 mm screw|$9.94|$9.94|Harness parts in DigiKey order|
-|1|[25LN48L01-334](https://www.omc-stepperonline.com/25-2x15mm-pm-captive-linear-stepper-motor-0-5a-lead-1-22mm-0-048-travel-13-5mm-25ln48l01-334)|Ejector motor with 230 mm leads|$14.20|$14.20||
-
-## 2 · DigiKey · $81.70
+## 1 · DigiKey · $80.48
 
 |Qty|Direct part link|Description|Each|Line|Notes|
 |---:|---|---|---:|---:|---|
-|1|[0511100660](https://www.digikey.com/en/products/detail/molex/0511100660/1144838)|Molex 2x3 receptacle|$0.38|$0.38||
-|2|[0797581096](https://www.digikey.com/en/products/detail/molex/0797581096/10483008)|Molex 24 AWG 300 mm socket/socket|$1.40|$2.80|Four half-leads after route and cavity checks|
+|1|[A04ZR04ZR28H305B](https://www.digikey.com/en/products/detail/jst-sales-america-inc/A04ZR04ZR28H305B/6009418)|JST 4-pin 1.5 mm cable, 305 mm, for the E motor connector|$1.96|$1.96|Cut one end off. Price taken from the sister part A04ZR04ZR28H305A. Check price and stock. Skip if the eBay lot includes leads.|
 |1|[EEU-FC1H470](https://www.digikey.com/en/products/detail/panasonic-industry/EEU-FC1H470/266330)|47 uF 50 V buck input|$0.49|$0.49||
 |1|[1404182](https://www.digikey.com/en/products/detail/phoenix-contact/1404182/4080333)|Phoenix Contact male, M8 A, 8-pin right angle, 1.5 m PUR|$24.51|$24.51|Moving wrist. Standard female robot module.|
 |1|[CDM818-08A-01FRA-1M-67](https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CDM818-08A-01FRA-1M-67/16682042)|Same Sky female, M8 A, 8-pin right angle, 1 m PVC|$16.57|$16.57|Fixed on removable tool. Requires male tool module.|
@@ -40,7 +31,7 @@ If the tool is the **female WM1-A-01-02-02a**, replace the one female CDM818 lin
 |1|[PAD2](https://www.digikey.com/en/products/detail/busboard-prototype-systems/PAD2/19200351)|BusBoard PadBoard-2, 100 × 80 mm plated, 39 × 31|$14.02|$14.02|Trim to 100 × 60, retaining central 23 rows.|
 |1|[FIT0737](https://www.digikey.com/en/products/detail/dfrobot/FIT0737/13688358)|DFRobot USB-A to RS485, CH340|$8.50|$8.50|Use A+, B− and GND. Leave 5 V disconnected.|
 
-## 2 · DigiKey Marketplace (Pololu) · $28.28
+## 1 · DigiKey Marketplace (Pololu) · $28.28
 
 |Qty|Direct part link|Description|Each|Line|Notes|
 |---:|---|---|---:|---:|---|
@@ -48,19 +39,17 @@ If the tool is the **female WM1-A-01-02-02a**, replace the one female CDM818 lin
 |1|[2843](https://www.digikey.com/en/products/detail/pololu/2843/10451170)|D24V5F5 5 V regulator with header|$8.95|$8.95||
 |1|[965](https://www.digikey.com/en/products/detail/pololu/965/26906582)|Pico header 1x40 split into 2x20|$0.95|$0.95||
 
-## 3 · Bolt Depot · $6.56
+## 2 · Bolt Depot · $6.42
 
 |Qty|Direct part link|Description|Each|Line|Notes|
 |---:|---|---|---:|---:|---|
 |4|[22520](https://boltdepot.com/Product-Details?product=22520)|M6x16 cap, tool side|$0.44|$1.76|Order individual pieces|
 |2|[22484](https://boltdepot.com/Product-Details?product=22484)|M4x12 cap, mount to deck|$0.17|$0.34|Order individual pieces|
 |2|[22624](https://boltdepot.com/Product-Details?product=22624)|M3x12 90-degree flat head, body ears|$0.18|$0.36|Order individual pieces|
-|2|[22779](https://boltdepot.com/Product-Details?product=22779)|M4x16 button, P flange|$0.21|$0.42|Order individual pieces|
-|4|[22982](https://boltdepot.com/Product-Details?product=22982)|M4 hex nut, two P flange and two adapter|$0.06|$0.24|Order individual pieces|
-|2|[22820](https://boltdepot.com/Product-Details?product=22820)|M3x12 button, E flange|$0.15|$0.30|Order individual pieces|
-|12|[22981](https://boltdepot.com/Product-Details?product=22981)|M3 hex nut, two E flange, four cover, four feet, two ears|$0.05|$0.60|Order individual pieces|
+|2|[22982](https://boltdepot.com/Product-Details?product=22982)|M4 hex nut, adapter|$0.06|$0.12|Order individual pieces|
+|4|[22820](https://boltdepot.com/Product-Details?product=22820)|M3x12 button, two P flange and two E flange|$0.15|$0.60|Order individual pieces|
+|15|[22981](https://boltdepot.com/Product-Details?product=22981)|M3 hex nut, two P flange, two E flange, four cover, four feet, two ears, one E output|$0.05|$0.75|Order individual pieces|
 |1|[22993](https://boltdepot.com/Product-Details?product=22993)|M3 DIN 985, P cross clamp only|$0.10|$0.10|Order individual pieces|
-|1|[22991](https://boltdepot.com/Product-Details?product=22991)|M2.5 hex nut, E output|$0.05|$0.05|Order individual pieces|
 |4|[4527](https://boltdepot.com/Product-Details?product=4527)|M6 zinc washer 6.4 ID, 12 OD, 1.4 to 1.8 thick|$0.05|$0.20|Order individual pieces|
 |8|[18940](https://boltdepot.com/Product-Details?product=18940)|M3x14 button, 4 feet and 4 cover|$0.15|$1.20|Order individual pieces|
 |1|[6383](https://boltdepot.com/Product-Details?product=6383)|M3x20 cap, P split clamp|$0.07|$0.07|Order individual pieces|
@@ -79,4 +68,4 @@ If the tool is the **female WM1-A-01-02-02a**, replace the one female CDM818 lin
 |1|[Home Depot 1943587](https://www.homedepot.com/p/205761597)|Loctite Quick Set epoxy, 0.85 oz syringe|$8.98|$8.98|Bond magnet stacks and sensors. Check polymer compatibility.|
 |1|[Home Depot 327788](https://www.homedepot.com/p/100494065)|Bernzomatic electronics rosin-core solder, 0.5 oz|$9.88|$9.88|Use electronics solder and a soldering iron. No plumbing flux.|
 
-If all listed supplies are missing, estimate $274.35 remaining and $316.88 including the paid order. Includes a fourth checkout for Home Depot pickup and heavier DigiKey shipment. See [per-order estimates](Delivered.csv).
+If all listed supplies are missing, estimate $223.52 remaining and $329.24 including the paid orders. Includes a third checkout for Home Depot pickup and heavier DigiKey shipment. See [per-order estimates](Delivered.csv).

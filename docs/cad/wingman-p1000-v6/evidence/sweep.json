@@ -1,6 +1,6 @@
 {
   "method": "Relative translations, 0.001 mm Y/Z dilation. Separate STEP and static pair check in matching fit file.",
-  "differing_motion_pairs": 853,
+  "differing_motion_pairs": 865,
   "overlap_above_0p001mm3": {},
   "columns": [
     "lo",
@@ -105,12 +105,6 @@
       0,
       1.399
     ],
-    "05_P_clamp / P_28LN24L01_233": [
-      0,
-      23.5,
-      0,
-      4.191
-    ],
     "05_P_clamp / SPACE_button": [
       -3.5,
       23.5,
@@ -135,17 +129,17 @@
       0.0,
       5.0
     ],
-    "E_M25_nut / 03_P_frame": [
+    "E_M3nut / 03_P_frame": [
       0,
       4.5,
       0.0,
-      2.3602
+      4.345
     ],
     "E_output / 03_P_frame": [
       0,
       4.5,
       0.0,
-      3.499
+      4.4222
     ],
     "E_Nd_3x2 / 03_P_frame": [
       0,
@@ -171,6 +165,12 @@
       0.0,
       4.2474
     ],
+    "E_M3nut / 06_E_frame": [
+      0,
+      4.5,
+      0,
+      5.0
+    ],
     "E_output / 06_E_frame": [
       0,
       4.5,
@@ -183,17 +183,11 @@
       0.0,
       5.0
     ],
-    "07_E_slider / P_28LN24L01_233": [
+    "07_E_slider / P_NC35_120": [
       0,
       4.5,
       0.0,
-      4.8545
-    ],
-    "07_E_slider / P_511100660_exit": [
-      0,
-      4.5,
-      0,
-      4.7254
+      4.0245
     ],
     "07_E_slider / E_Hall": [
       0,
@@ -249,7 +243,7 @@
       0.0,
       5.0
     ],
-    "E_M25_nut / 04_cover": [
+    "E_M3nut / 04_cover": [
       0,
       4.5,
       0.0,
@@ -297,7 +291,7 @@
       0,
       2.249
     ],
-    "P_Tr35 / P_28LN24L01_233": [
+    "P_Tr35 / P_NC35_120": [
       0,
       23.5,
       0.0,
@@ -327,25 +321,13 @@
       0,
       4.2809
     ],
-    "SPACE_button / P_28LN24L01_233": [
+    "SPACE_button / P_NC35_120": [
       0,
       3.5,
       0,
-      3.8613
+      4.7724
     ],
-    "E_M25_nut / P_511100660_exit": [
-      0,
-      4.5,
-      0,
-      5.0
-    ],
-    "E_output / P_511100660_exit": [
-      0,
-      4.5,
-      0,
-      5.0
-    ],
-    "E_output / E_25LN48L01_334": [
+    "E_output / E_25443_12_905": [
       0,
       4.5,
       0.0,
