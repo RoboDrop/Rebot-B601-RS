@@ -258,7 +258,7 @@ class DockTests(TestCase):
                     motor.pos = value
             if (past and seats and pushed and hw.phase == 'running'
                     and jam_from <= hw.elapsed <= move['end'] + 1e-6
-                    and hw.trace.metadata['dock_waits'][-1].get('wait_seconds', 0.) <= 4.5):
+                    and hw.trace.metadata['dock_waits'][-1].get('wait_seconds', 0.) <= docking.SEAT_PUSH_S + .03):
                 for motor, value in zip(hw.motors, hw.to_motor(seated)):
                     motor.pos = value
             if hw.phase in ('support_hold', 'holding') or clock.now > 130. + sequence['duration']:
@@ -318,7 +318,17 @@ class DockTests(TestCase):
         np.testing.assert_allclose(target(rows[-1]), self.payload['start'], atol=1e-6)
         steps = np.abs(np.diff([target(r) for r in rows], axis=0)).max()
         self.assertLess(steps, .003)
-        if past:  # It held the pushed pose first, so the return is a slow move.
+        # Nothing shoves the tool back in once the push has faded.
+        after = [r['dock_delivered_n'] or 0. for r in rows if r.get('dock_push_n') is None
+                 and r['trajectory_time'] <= log['tool_changes_start'] + 1e-6]
+        self.assertGreater(len(after), 50)
+        self.assertLess(max(after), 5.)
+        # The push hands over to the return with no jump in drive torque.
+        end = next(i for i, r in enumerate(rows) if r.get('dock_push_n') is None and i > 50)
+        self.assertLess(np.abs(np.diff([r['motor_commands'] and [
+            c[2]*(c[0]-x) + c[4] for c, x in zip(r['motor_commands'], r['raw_position'])]
+            for r in rows[end-3:end+3]], axis=0)).max(), 1.)
+        if past:  # The return starts where the arm rests, so it is a slow move.
             self.assertLess(min(np.abs(target(r) - seated).max() for r in rows), .002)
 
     ENTRY = np.array([0., 0., 0., .003, -.003, .002, 0.])

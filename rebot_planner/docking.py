@@ -326,12 +326,13 @@ class DockControl:
     def _seat_push(self, k, w, j, e, ff, total, flange, held, dt, stats):
         """Total axial push follows the set force, wherever the tool is. Position, tilt and
         side error never reduce it. The drives' position spring counts toward the force and
-        its pull-back is cancelled, while their damping is kept. Alignment gets what is left."""
+        its pull-back is cancelled, while their damping is kept. The push fades to no axial
+        force, not to that pull-back. Alignment gets what is left."""
         t = self.push_s
         self.push_s += dt
         goal = self.push_from + (self.seat_force - self.push_from) * min(1., t / SEAT_RISE_S)
         fade = min(1., max(0., (SEAT_PUSH_S - t) / SEAT_FALL_S))
-        request = max(0., goal - held) * fade
+        request = max(0., goal * fade - held)
         available, bound = headroom(self.limit, ff, total, j[0], flange, self.d)
         force = min(request, available)
         tau = force * j[0]
@@ -558,7 +559,9 @@ class SeatShift:
     (the W2 it was at before undocking; the return's own W2 when the program has no pickup),
     then lift along that entry path and blend back onto the plan in the next move.
     Lifting from the pushed pose jams: on 2026-12-26 a 50 N push left the tool 12 mm past
-    W2, tilted 2 degrees against the holder's side, and the lift could not move."""
+    W2, tilted 2 degrees against the holder's side, and the lift could not move.
+    The target follows the arm as the push fades, so the return starts from rest with no
+    force. Holding the fully pushed pose instead shoved the tool back in with 38 N (2026-12-26 16:12)."""
 
     RETURN_S = 1.
     BLEND_S = 1.5

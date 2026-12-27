@@ -2462,12 +2462,11 @@ class Hardware:
                                 dock_wait['push_seconds'] = dock_wait['wait_seconds']
                             settling = dock_wait['wait_seconds'] - dock_wait.get('push_seconds', 0.)
                             if 'seat_direction' in change:
-                                if seat is None:
-                                    seat = forces.seat_shift(change, measured, plan['duration'])
+                                if seat is None or not seat.back:  # Follow the arm until it starts back.
+                                    seat = forces.seat_shift(change, measured, plan['duration']) or seat
                                 if seat is not None:
                                     seat.level = forces.release_level(change)
-                                    if not pushing:
-                                        seat.back = min(1., settling / docking.SeatShift.RETURN_S)
+                                    seat.back = min(1., settling / docking.SeatShift.RETURN_S)
                             expected_q = change['q'] if seat is None else change['q'] + seat.at(change['start'])[0]
                             # After a seat push the arm only has to be back and at rest, no
                             # further out than W2: friction may leave it off the entry pose.

@@ -396,7 +396,7 @@ class ForceMoveSchedule:
         return bool(dock and dock.pushing)
 
     def seat_shift(self, event, measured, plan_end):
-        """Offsets from W2 to the pushed pose and to the entry pose, once the push is being released.
+        """Offsets from W2 to the arm and to the entry pose, once the push is being released.
         None while pushing, or when the tool is still short of W2."""
         index = event.get('dock_move')
         dock = self.moves[index]['dock'] if index is not None else None
