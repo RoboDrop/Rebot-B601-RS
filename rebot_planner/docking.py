@@ -19,6 +19,10 @@ SEAT_PUSH_S = SEAT_RISE_S + SEAT_HOLD_S + SEAT_FALL_S
 # back past zero at the second. All four seated runs of 2026-12-26 show 1.1-1.2 then about
 # -0.5 N.m; the unseated run of 2026-12-19 stays within 0.08-0.3. Seen, it only ends the push.
 SEAT_TWIST_NM, SEAT_UNTWIST_NM, SEAT_TICKS, SEAT_PAST_M = .5, .2, 3, .001
+# Stationary hold for each load or geometry switch on a Dock line change. The arm leaves
+# after HANDOFF_S if the departure checks pass, and otherwise keeps holding until they do,
+# up to the HANDOFF_READY_S they always had. Recorded weight changes finish in 0.05 s.
+HANDOFF_S, HANDOFF_READY_S = .25, 1.
 DATUM_ATOL = 1e-7  # same numerical equality as at_tool_dock, not a tracking limit
 
 

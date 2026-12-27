@@ -18,6 +18,20 @@ class ClearModel:
 
 
 class MotionTests(unittest.TestCase):
+    def test_cruise_law_is_smooth_and_bounded(self):
+        from rebot_planner.motion import CRUISE_PEAKS, cruise
+        for a in (.05, .2, .5):
+            u = np.linspace(0, 1, 4001)
+            s, v, acc, j = np.array([cruise(x, a) for x in u]).T
+            np.testing.assert_allclose([s[0], s[-1], v[0], v[-1], acc[0], acc[-1], j[0], j[-1]],
+                                       [0, 1, 0, 0, 0, 0, 0, 0], atol=1e-9)
+            for value, slope in ((s, v), (v, acc), (acc, j)):
+                np.testing.assert_allclose(np.gradient(value, u)[2:-2], slope[2:-2],
+                                           atol=.02 * max(1, abs(slope).max()))
+            self.assertAlmostEqual(v.max(), 1 / (1 - a))
+            self.assertLessEqual(abs(acc).max(), CRUISE_PEAKS[0] / (a * (1 - a)) + 1e-9)
+            self.assertLessEqual(abs(j).max(), CRUISE_PEAKS[1] / (a**2 * (1 - a)) + 1e-9)
+
     def test_start_alignment_stays_on_line_with_rest_endpoints_and_bounded_derivatives(self):
         start = np.array(HOME)
         plan = plan_start_alignment(start, {"start": start})

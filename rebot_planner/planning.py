@@ -14,7 +14,7 @@ from . import docking
 from .force_guard import RATED_NM as FORCE_MOVE_JOINT_LIMIT_NM
 from .motion import (MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale,
                      blended_septic, blend_junction_velocity)
-from .cartesian_motion import build_cartesian_motion, sample_cartesian_path, sample_cartesian_piece
+from .cartesian_motion import build_cartesian_motion, path_progress, sample_cartesian_path, sample_cartesian_piece
 
 UNCHECKED = object()  # Sample not collision-checked (deadline reached).
 RESOLUTION = np.array([0.025] * 6 + [0.0005])
@@ -36,8 +36,12 @@ CARTESIAN_TIMEOUT_S = SEQUENCE_TIMEOUT_S
 WINGMAN_CHANGE_MAX_FORCE_N = docking.CHANGE_MAX_N
 FORCE_MOVE_DEFAULT_FORCE_N = 35.
 # Stroke speed cap: TripleA's default W1-W4 tool-change speed is 20 mm/s
-# (WINGMAN user guide v1.14, 8.5.6). Applies to the peak of the septic profile.
+# (WINGMAN user guide v1.14, 8.5.6). Applies to the peak speed of every stroke.
 WINGMAN_CHANGE_SPEED_M_S = 0.020
+# The W1-W2 and W3-W4 lines hold that speed between ramps of this length (Neil,
+# 2026-12-26: the septic profile averaged 9 mm/s and these lines took half the cycle).
+# The 12 mm W2-W3 lines, where the tool latches and releases, keep the septic profile.
+DOCK_CRUISE_RAMP_S = 0.3
 # Progress gate (2026-12-03). At the dock the servo-only stiffness along the
 # slot is ~1.9 N/mm and each newton tilts the tool ~0.15 deg (kp 150/150/150/
 # 100 on J1/J3/J4), so 30-40 N of latch resistance meant 15-20 mm of lag and
@@ -825,7 +829,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             if hit:
                 raise ValueError(f'Tool transfer at step {index + 1} collides: {hit}')
         began = clock
-        clock += 1.0
+        clock += docking.HANDOFF_S if index in roles else docking.HANDOFF_READY_S
         change = {'start': began, 'end': clock, 'q': current.tolist(),
                   'tool_scene': next_scene, 'source_path': expanded[index][1]['source_path']}
         if index in roles:
@@ -995,6 +999,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     method += " + gripper"
             timed_pieces = []
             minimum_duration = 0.25 / motion_time_scale(step_speed)
+            cruise_law = None
             if is_cartesian:
                 if kind == "force_xyz":
                     arriving = arrives_for_transfer(index, goal)
@@ -1003,7 +1008,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     if arriving or departing or role:
                         stroke = float(np.linalg.norm(step["delta_xyz"]))
                         minimum_duration = max(minimum_duration, stroke * PEAKS[0] / WINGMAN_CHANGE_SPEED_M_S)
-                piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration)
+                    if role and role[0] in ('normal', 'outer'):
+                        cruise_law = stroke / WINGMAN_CHANGE_SPEED_M_S, DOCK_CRUISE_RAMP_S
+                piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration, cruise_law)
                 start_xyz, start_rotation = desired(0)
                 end_xyz, end_rotation = desired(1)
                 # Pose-tolerance frames: >=50 Hz and <=0.25 mm of requested
@@ -1081,7 +1088,7 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 samples = []
                 for n in range(1, count + 1):
                     u = n / count
-                    progress = float(septic(u))
+                    progress = path_progress(piece, u)[0]
                     samples.append((u, progress, sample_cartesian_piece(piece, u)[0] if is_cartesian
                                     else a + (b - a) * progress))
                 checks = [q for _, _, q in samples]
@@ -1149,13 +1156,13 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             if role and role[:2] in (('inner', 1), ('outer', -1)):
                 # W3 follows the outward inner leg or the inward outer leg. The
                 # support worker changes scenes during a fixed, zero-velocity hold.
-                event = dict(start=clock, end=clock+1., **push['endpoint'])
+                event = dict(start=clock, end=clock+docking.HANDOFF_S, **push['endpoint'])
                 if role[1] == 1:
                     tool_changes[-1]['load_transfer'] = event
                 else:
                     handoffs[role[2]] = event
-                pieces.append(dict(start=clock, end=clock+1., q0=current.tolist(), q1=current.tolist()))
-                clock += 1.
+                pieces.append(dict(start=clock, end=clock+docking.HANDOFF_S, q0=current.tolist(), q1=current.tolist()))
+                clock += docking.HANDOFF_S
                 frames.append(dict(t=clock, q=current.tolist(), tcp=frame_tcp(current), step=index))
             if is_cartesian:
                 # Joint/gripper planning between constrained moves must not

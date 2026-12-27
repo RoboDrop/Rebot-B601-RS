@@ -272,6 +272,13 @@ export function loadDocument() {
     return { ...defaultDocument(), recovery: true };
   }
 }
+// Constant speed between smooth ramps (rebot_planner/motion.py cruise).
+function cruise(u, a) {
+  const x = Math.min(u, 1 - u) / a;
+  if (x >= 1) return .5 + (u - .5) / (1 - a);
+  const s = a / (1 - a) * x ** 4 * (2.5 + x * (-3 + x));
+  return u <= .5 ? s : 1 - s;
+}
 export function sample(plan, t) {
   if (["quintic", "septic", "septic-spline"].includes(plan.interpolation) && plan.pieces?.length) {
     const pieces = plan.pieces;
@@ -285,7 +292,7 @@ export function sample(plan, t) {
     const u = Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start)));
     const x = Math.min(u, 1 - u);
     const s = x ** 4 * (35 + x * (-84 + x * (70 - 20 * x)));
-    const blend = plan.interpolation !== "quintic" ? (u <= 0.5 ? s : 1 - s)
+    const blend = p.cruise_ramp ? cruise(u, p.cruise_ramp) : plan.interpolation !== "quintic" ? (u <= 0.5 ? s : 1 - s)
       : u * u * u * (10 + u * (-15 + 6 * u));
     if (p.cartesian_spline) {
       if (u <= 0) return [...p.q0];

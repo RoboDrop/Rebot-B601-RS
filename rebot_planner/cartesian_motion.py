@@ -10,10 +10,50 @@ import numpy as np
 from scipy.interpolate import PPoly, make_interp_spline
 
 from .model import LOWER, UPPER
-from .motion import PEAKS, derivatives, septic
+from .motion import CRUISE_PEAKS, PEAKS, cruise, derivatives, septic
 
 
-def build_cartesian_motion(path, limits, minimum_duration):
+def cruise_timing(bounds, limits, cruise_s, ramp_s):
+    """Shortest (duration, ramp fraction, peaks) of a stroke that spends ``cruise_s`` at its
+    capped speed (stroke length / speed) and ramps over at least ``ramp_s``, or None when
+    the joint limits need longer ramps than the stroke has."""
+    def timing(ramp):
+        duration = cruise_s + ramp
+        a = ramp / duration
+        v, acc, j = 1 / (1 - a), CRUISE_PEAKS[0] / (a * (1 - a)), CRUISE_PEAKS[1] / (a**2 * (1 - a))
+        d1, d2, d3 = bounds
+        peaks = [d1 * v / duration, (d2 * v**2 + d1 * acc) / duration**2,
+                 (d3 * v**3 + 3 * d2 * v * acc + d1 * j) / duration**3]
+        return all(np.all(p <= limit) for p, limit in zip(peaks, limits)), (duration, a, peaks)
+    if ramp_s > cruise_s:
+        return None
+    fits, result = timing(ramp_s)
+    if fits:
+        return result
+    low, high = ramp_s, cruise_s
+    fits, result = timing(high)
+    if not fits:
+        return None
+    for _ in range(40):
+        middle = (low + high) / 2
+        fits, candidate = timing(middle)
+        if fits:
+            high, result = middle, candidate
+        else:
+            low = middle
+    return result
+
+
+def path_progress(piece, u):
+    """Path progress and its three derivatives in normalized time, by the piece's time law."""
+    if "cruise_ramp" in piece:
+        return cruise(u, piece["cruise_ramp"])
+    return (float(septic(u)), *derivatives(u))
+
+
+def build_cartesian_motion(path, limits, minimum_duration, cruise_law=None):
+    """``cruise_law`` is (seconds at the capped speed, ramp seconds). It replaces the
+    septic time law when it is quicker and stays inside the joint limits."""
     values = np.asarray(path, dtype=float)
     progress = np.linspace(0, 1, len(values))
     degree = min(5, len(values) - 1)
@@ -43,6 +83,13 @@ def build_cartesian_motion(path, limits, minimum_duration):
     ]]
     duration = max(constraints) * (1 + 1e-12)
     peaks = [peak / duration**order for order, peak in enumerate(normalized_peaks, 1)]
+    limiting = ("minimum duration", "velocity", "acceleration", "jerk")[int(np.argmax(constraints))]
+    steady = cruise_timing(bounds, limits, *cruise_law) if cruise_law else None
+    if steady is not None and steady[0] < duration:
+        duration, cruise_ramp, peaks = steady
+        limiting = "minimum duration"
+    else:
+        steady = None
     polynomials = [PPoly.from_spline((spline.t, spline.c[:, joint], degree)) for joint in range(7)]
     sections = []
     for i, (start, end) in enumerate(zip(spline.t, spline.t[1:])):
@@ -68,7 +115,8 @@ def build_cartesian_motion(path, limits, minimum_duration):
     return {
         "q0": values[0].tolist(), "q1": values[-1].tolist(),
         "cartesian_spline": sections,
-        "limiting": ("minimum duration", "velocity", "acceleration", "jerk")[int(np.argmax(constraints))],
+        "limiting": limiting,
+        **({"cruise_ramp": cruise_ramp} if steady is not None else {}),
         "peaks": dict(zip(("velocity", "acceleration", "jerk"), [p.tolist() for p in peaks])),
     }, duration, d1
 
@@ -90,8 +138,8 @@ def sample_cartesian_path(sections, progress):
 
 def sample_cartesian_piece(piece, u):
     duration = piece["end"] - piece["start"]
-    q, q1, q2, q3 = sample_cartesian_path(piece["cartesian_spline"], float(septic(u)))
-    v, a, j = derivatives(u)
+    progress, v, a, j = path_progress(piece, u)
+    q, q1, q2, q3 = sample_cartesian_path(piece["cartesian_spline"], progress)
     if u <= 0 or u >= 1:
         return np.array(piece["q0" if u <= 0 else "q1"]), np.zeros(7), np.zeros(7), np.zeros(7)
     return (q, q1 * v / duration, (q2 * v**2 + q1 * a) / duration**2,

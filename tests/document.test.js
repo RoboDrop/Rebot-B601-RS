@@ -173,6 +173,12 @@ test('playback matches controller pass-through curves, quintic holds and legacy 
   ] };
   near(sample(blended, .9), [.2452131, .42869525]);
   near(sample(blended, 2.25), [.88406982421875, .216937255859375]);
+  // Constant speed between ramps, from rebot_planner.motion.cruise.
+  const cruise = { interpolation: 'septic-spline', pieces: [{ start: 0, end: 2, q0: [0], q1: [1], cruise_ramp: .2,
+    cartesian_spline: [{ start: 0, end: 1, coefficients: [[1], [0]] }] }] };
+  near(sample(cruise, .2), [.01953125]);
+  near(sample(cruise, .5), [.1875]);
+  near(sample(cruise, 1.8), [.98046875]);
   const quintic = { interpolation: 'quintic', pieces: [
     { start: 0, end: 2, q0: [0, .02], q1: [.4, .02] },
     { start: 2, end: 3, q0: [.4, .02], q1: [.4, .02] },

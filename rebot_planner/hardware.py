@@ -2255,6 +2255,7 @@ class Hardware:
         tool_index = 0
         transfer_pending = None
         transfer_settled = True
+        transfer_began = 0.
         dock_wait = None
         # Prevalidated immutable contexts; no hashing or serialization in CAN.
         tool_contexts = [tool_context(self.tool, c['tool_scene']) for c in tool_changes]
@@ -2510,7 +2511,7 @@ class Hardware:
                                         monitor.collision.select_scene(change['scene'])
                                     else:
                                         monitor.gravity.select_scene(change['scene'])
-                                    transfer_pending = now
+                                    transfer_pending = transfer_began = now
                                     transfer_settled = False
                                     if action != 'geometry':
                                         support_index = change['number']
@@ -2537,10 +2538,11 @@ class Hardware:
                         self._gravity_update(monitor, measured, period)
                     if not transfer_settled and elapsed_tool >= events[event_index - 1]['end']:
                         completed = events[event_index - 1]
+                        unready = None
                         if (transfer_pending is not None or (self.support_enabled and
                                 np.max(np.abs(self._modeled_gravity(monitor, measured) - self.gravity_effort)) > .01)):
-                            raise SupportPause('Tool load did not settle before departure; powered hold requested')
-                        if 'coupling' in completed:
+                            unready = 'Tool load did not settle before departure; powered hold requested'
+                        elif 'coupling' in completed:
                             record = self.trace.metadata['dock_waits'][-1]
                             actual = monitor.coupling(measured, trajectory_began + completed['start'])
                             after = record['after'] = {}
@@ -2550,8 +2552,16 @@ class Hardware:
                                     not docking.aligned(completed['coupling'], actual, after,
                                                         DOCK_AXIS_TOLERANCE_M, CARTESIAN_ANGULAR_TOLERANCE_RAD,
                                                         completed.get('seat_direction'))):
-                                raise SupportPause('Coupling moved during transfer; powered hold requested')
-                        transfer_settled = True
+                                unready = 'Coupling moved during transfer; powered hold requested'
+                        if unready is None:
+                            transfer_settled = True
+                        elif now - transfer_began < docking.HANDOFF_READY_S:
+                            # Not ready yet: keep holding just short of the end, so the
+                            # next stroke cannot start, and check again on the next tick.
+                            trajectory_began += elapsed_tool - (completed['end'] - 1e-6)
+                            elapsed_tool = completed['end'] - 1e-6
+                        else:
+                            raise SupportPause(unready)
                     stages.append(("collision_done", time.monotonic() - trace_began, thread_time()))
                     with self.transition_lock:
                         pending, self.pending_plan = self.pending_plan, None

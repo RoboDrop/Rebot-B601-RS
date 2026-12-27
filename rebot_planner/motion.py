@@ -47,6 +47,25 @@ def derivatives(u):
             840 * u * (1 - u) * (1 - 5 * u + 5 * u**2))
 
 
+# Exact maxima of the ramp's acceleration and jerk, 30x^2(1-x)^2 and 60x(1-x)(1-2x).
+CRUISE_PEAKS = 15 / 8, 10 / np.sqrt(3)
+
+
+def cruise(u, a):
+    """Rest-to-rest progress with a constant-speed middle: speed ramps up over the
+    first fraction ``a`` of the time and down over the last (0 < a <= 0.5), with
+    continuous jerk. Returns progress and its three derivatives at time ``u``."""
+    x = min(u, 1 - u) / a
+    speed = 1 / (1 - a)
+    if x >= 1:
+        return .5 + (u - .5) * speed, speed, 0., 0.
+    value = speed * a * x**4 * (2.5 + x * (-3 + x))
+    velocity = speed * x**3 * (10 + x * (-15 + 6 * x))
+    acceleration = speed / a * 30 * x**2 * (1 - x)**2
+    jerk = speed / a**2 * 60 * x * (1 - x) * (1 - 2 * x)
+    return (value, velocity, acceleration, jerk) if u <= .5 else (1 - value, velocity, -acceleration, jerk)
+
+
 def edge_timing(delta, limits, minimum_duration=0.25):
     distance = np.abs(delta)
     constraints = [minimum_duration, *[
