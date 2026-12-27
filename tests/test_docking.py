@@ -376,9 +376,10 @@ class DockTests(TestCase):
         if past:  # The return starts where the arm rests, so it is a slow move.
             self.assertLess(min(np.abs(target(r) - seated).max() for r in rows), .002)
 
-    def pushed_twist(self, plan, event, move, follow, resistance=4500.):
+    def pushed_twist(self, plan, event, move, follow, resistance=4500., rail=None):
         """Rest pose of the drives' springs plus the push against a holder that only
-        resists along the slot. Returns mm past W2 and degrees off W2's orientation."""
+        resists along the slot, or that also guides the tool along a `rail` beside W2 (m across
+        the slot). Returns mm past W2, degrees off W2's orientation and the holder's side force."""
         s = ForceMoveSchedule(plan, kp=KP, kd=KD)
         dock, w2, g = s.moves[4]['dock'], np.array(event['q'], dtype=float), np.array(move['support_nm'][-1])
         jac, dt, q = np.array(move['jacobian'][-1]), .005, np.array(event['q'], dtype=float)
@@ -391,9 +392,13 @@ class DockTests(TestCase):
                            age=.005, dock_event=event)
             depth = float(dock.j[-1, 0] @ (q - w2)[:6])
             back = jac[:3].T @ np.array(move['direction']) * resistance * max(0., depth)
+            side = np.zeros(2)
+            if rail is not None:
+                side = 9000. * (dock.j[-1, 1:3] @ (q - w2)[:6] - rail)
+                back = back + dock.j[-1, 1:3].T @ side
             q[:6] += dt * (pd + tau - back) / KD[:6]
         self.assertAlmostEqual(dock.push_total, 50., delta=.5)
-        return depth * 1e3, float(np.degrees(np.linalg.norm(jac[3:] @ (q - w2)[:6])))
+        return depth * 1e3, float(np.degrees(np.linalg.norm(jac[3:] @ (q - w2)[:6]))), float(np.hypot(*side))
 
     def test_seat_push_goes_straight_along_the_slot(self):
         p = deepcopy(self.payload)
@@ -401,12 +406,37 @@ class DockTests(TestCase):
         plan = plan_sequence(p)
         event, move = docking.events(plan, [1, 2])[4], plan['force_moves'][4]
         self.assertEqual(event['action'], 'geometry')
-        depth, twist = self.pushed_twist(plan, event, move, follow=True)
-        fixed_depth, fixed = self.pushed_twist(plan, event, move, follow=False)
+        depth, twist, _ = self.pushed_twist(plan, event, move, follow=True)
+        fixed_depth, fixed, _ = self.pushed_twist(plan, event, move, follow=False)
         self.assertAlmostEqual(depth, fixed_depth, delta=.5)  # Same force, same depth.
         self.assertGreater(depth, 10.)
         self.assertGreater(fixed, 1.)
         self.assertLess(twist, .1)
+
+    def test_seat_push_lets_the_holder_guide_the_tool_sideways(self):
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
+        plan = plan_sequence(p)
+        event, move = docking.events(plan, [1, 2])[4], plan['force_moves'][4]
+        rail = np.array([.001, .002])
+        with patch.object(docking, 'SEAT_SIDE_FOLLOW', 0.):
+            stiff = self.pushed_twist(plan, event, move, follow=True, rail=rail)
+        soft = self.pushed_twist(plan, event, move, follow=True, rail=rail)
+        self.assertAlmostEqual(soft[0], stiff[0], delta=.5)  # Same depth.
+        self.assertLess(soft[2], .45 * stiff[2])
+        self.assertLessEqual(soft[1], stiff[1] + .05)
+
+    def test_side_following_builds_up_with_the_push(self):
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
+        dock = docking.DockControl(plan_sequence(p)['force_moves'][4], KP, KD, .001, .001, .01, .05)
+        offset = dock.slide @ np.array([-.0005, .001, .002])
+        np.testing.assert_allclose(dock.push_target(offset), 0., atol=1e-12)
+        for elapsed, share in ((docking.SEAT_RISE_S / 2, .5), (docking.SEAT_RISE_S * 2, 1.)):
+            dock.push_s = elapsed
+            target = dock.j[-1] @ dock.push_target(offset)
+            np.testing.assert_allclose(target, np.r_[0., np.array([.001, .002]) * share * docking.SEAT_SIDE_FOLLOW,
+                                                     np.zeros(3)], atol=1e-9)
 
     ENTRY = np.array([0., 0., 0., .003, -.003, .002, 0.])
 

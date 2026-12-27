@@ -412,8 +412,8 @@ class ForceMoveSchedule:
             dock.watch_seat(past, float(torque_nm[5]), self.stats[index])
 
     def seat_shift(self, event, measured, plan_end):
-        """Offsets from W2 for the seat push: straight along the slot to the arm's depth while
-        pushing, then to the arm and to the entry pose. None when the push is released with
+        """Offsets from W2 for the seat push: to the arm's depth and most of its side offset, held square,
+        while pushing, then to the arm and to the entry pose. None when the push is released with
         the tool still short of W2."""
         index = event.get('dock_move')
         dock = self.moves[index]['dock'] if index is not None else None
@@ -425,7 +425,7 @@ class ForceMoveSchedule:
         past = float(dock.j[-1, 0] @ offset[:6])
         if released and past < -dock.position_tol:
             return None
-        line = np.r_[dock.straight * max(0., past), 0.]
+        line = np.r_[dock.push_target(offset[:6]), 0.]
         lift = self.moves[index + 1]['end'] if index + 1 < len(self.moves) else event['end']
         entry = event['entry_q'] - event['q']
         entry[6] = 0.

@@ -21,6 +21,10 @@ SEAT_PUSH_S = SEAT_RISE_S + SEAT_HOLD_S + SEAT_FALL_S
 # (2026-12-27 midday run, where waiting for a reversal held the full push on a seated tool).
 # The unseated run of 2026-12-19 stays within 0.08-0.3. Seen, it only ends the push.
 SEAT_TWIST_NM, SEAT_RELAXED_NM, SEAT_TICKS, SEAT_PAST_M = .5, .3, 3, .001
+# Share of the tool's offset across the slot that the push target follows, so the holder
+# guides the tool and the arm keeps a quarter of its side stiffness. On 2026-12-27 the tool
+# rode 2.3 mm above and 0.9 mm beside the target, pressed about 9 N down and 3.5 N sideways.
+SEAT_SIDE_FOLLOW = .75
 # Stationary hold for each load or geometry switch on a Dock line change. The arm leaves
 # after HANDOFF_S if the departure checks pass, and otherwise keeps holding until they do,
 # up to the HANDOFF_READY_S they always had. Recorded weight changes finish in 0.05 s.
@@ -313,8 +317,8 @@ class DockControl:
         self.basis = np.array([self.d, side, np.cross(self.d, side)])
         self.kp = kp
         self.j[:, :3] = self.basis @ self.j[:, :3]
-        # Joint motion per metre straight along the slot at W2, with W2's orientation.
-        self.straight = np.linalg.solve(self.j[-1], np.eye(6)[0]) if self.seat_force else None
+        # Joint motion per metre along and across the slot at W2, with W2's orientation.
+        self.slide = np.linalg.inv(self.j[-1])[:, :3] if self.seat_force else None
         # One command bin plus one report bin projected onto each line axis.
         self.resolution = np.abs(self.j[:, :3]).sum(axis=2) * (2 * POSITION_BIN_RAD)
         compliance = (self.j**2 / kp).sum(axis=2)
@@ -333,6 +337,13 @@ class DockControl:
         weighted = self.j / np.sqrt(kd)
         rates = weighted.transpose(0, 2, 1) @ (self.stiffness[:, :, None] * weighted)
         self.rate = np.linalg.eigvalsh(rates)[:, -1]
+
+    def push_target(self, offset):
+        """Joint offsets from W2 for the push target, given the arm's own: its depth along the
+        slot, and across the slot a share that builds up with the push. W2's orientation."""
+        along, *across = self.j[-1, :3] @ offset
+        share = SEAT_SIDE_FOLLOW * min(1., self.push_s / SEAT_RISE_S)
+        return self.slide @ np.array([max(0., along), share * across[0], share * across[1]])
 
     @property
     def pushing(self):
@@ -360,7 +371,7 @@ class DockControl:
 
     def _seat_push(self, k, w, j, e, ff, total, flange, held, dt, stats):
         """Total axial push follows the set force, wherever the tool is. The target
-        follows it straight along the slot (SeatShift.line). Position, tilt and
+        follows it along and mostly across the slot (push_target). Position, tilt and
         side error never reduce the force. The drives' position spring counts toward the force and
         its pull-back is cancelled, while their damping is kept. The push fades to no axial
         force, not to that pull-back. Alignment gets what is left."""
@@ -601,8 +612,9 @@ class SeatShift:
     The target follows the arm as the push fades, so the return starts from rest with no
     force. Holding the fully pushed pose instead shoved the tool back in with 38 N (2026-12-26 16:12).
 
-    During the push the target is `line`: W2 moved straight along the slot to the arm's own
-    depth, so the drives hold the tool square instead of pulling it back toward W2. With the
+    During the push the target is `line` (DockControl.push_target): W2 moved along the slot to
+    the arm's own depth and most of the way to it across the slot, so the drives hold the tool
+    square and let the holder guide it instead of pulling it back toward W2. With the
     target left at W2 the arm turned about 1.6 degrees in pitch and 1.1 in yaw while it went
     11 mm past W2 (five runs, 2026-12-26 and 27)."""
 
