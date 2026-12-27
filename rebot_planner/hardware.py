@@ -2457,6 +2457,7 @@ class Hardware:
                             # The full model/load interval starts AFTER arrival.
                             trajectory_began += elapsed_tool - change['start']
                             elapsed_tool = change['start']
+                            forces.watch_seat(change, measured, self.torque_nm)
                             pushing = forces.pushing(change)
                             if pushing:
                                 dock_wait['push_seconds'] = dock_wait['wait_seconds']

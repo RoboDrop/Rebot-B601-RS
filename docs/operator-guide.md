@@ -216,7 +216,8 @@ force you set, up to 100 N, wherever the tool is. It takes 1 s to build, holds
 for 3 s and releases in 0.5 s at up to the motors' peak torque. The arrival
 check starts after that. The slide before it never pauses. If the run stops, the
 message gives the set and held force. A tool at or past W2 along the
-slot counts as seated, whatever its tilt. The push fades to
+slot counts as seated, whatever its tilt. The push ends early
+when the wrist torque shows the tool snapping in; otherwise it runs in full. It fades to
 no force with the target following the arm, then the arm goes
 back to the pose it entered the holder with at pickup (the return W2 when the
 program has no pickup), lifts along that entry path, and returns to the plan in

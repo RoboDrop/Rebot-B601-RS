@@ -343,6 +343,49 @@ class DockTests(TestCase):
     def test_seat_push_without_a_pickup_offset_returns_to_w2(self):
         self.seats_and_lifts(.0054, .015, np.zeros(7))
 
+    # J6 torque past W2, every 10 ms: the run of 2026-12-26 16:18, and the unseated 2026-12-19 run.
+    SEATING = (0., .1, .1, .2, .1, .2, 1.1, 1.1, 1., 1., 1., -.6, -.5, -.4, -.5, -.4, -.5, -.4)
+    UNSEATED = (.1, .2, .3, .2, .1, .1, .2, .3, .2, .1, .1, .2, .1, .1, .2, .1, .1, .2)
+
+    def seat_watch(self, move, wrist, past=.005):
+        dock = docking.DockControl(move, KP, KD, .001, .001, .01, .05)
+        dock.push_s, dock.goal, stats = .8, 45., {}
+        for nm in wrist:
+            dock.watch_seat(past, nm, stats)
+        return dock, stats
+
+    def test_seating_is_seen_in_the_wrist_torque_only_past_w2(self):
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
+        move = plan_sequence(p)['force_moves'][4]
+        for sign in (1., -1.):
+            dock, stats = self.seat_watch(move, [sign * nm for nm in self.SEATING])
+            self.assertEqual((dock.push_s, stats['seated_push_n']), (docking.SEAT_RISE_S + docking.SEAT_HOLD_S, 45.))
+        for wrist, past in ((self.UNSEATED, .005), (self.SEATING, 0.), ((.6,)*9, .005), ((-.5,)*9, .005)):
+            dock, stats = self.seat_watch(move, wrist, past)
+            self.assertEqual((dock.push_s, stats), (.8, {}))
+
+    def test_push_ends_when_the_tool_seats_and_the_lift_follows(self):
+        watch = docking.DockControl.watch_seat
+        def seating(dock, past_m, wrist_nm, stats):
+            n = int((dock.push_s - 1.1) / .01)
+            watch(dock, past_m, self.SEATING[min(n, 17)] if n >= 0 else 0., stats)
+        # Synthetic drives report no torque, so stand in for the reading only.
+        schedule = ForceMoveSchedule.watch_seat
+        with patch.object(docking.DockControl, 'watch_seat', seating), \
+             patch.object(ForceMoveSchedule, 'watch_seat',
+                          lambda s, event, q, nm: schedule(s, event, q, [0.] * 6)):
+            log, _, _ = self.push_run(50., seats=True, past=.009, tilt=.02, entry=self.ENTRY)
+        stats = log['force_moves']['strokes'][4]
+        self.assertNotIn('support_pause', log)
+        self.assertEqual(log['force_moves']['strokes'][5]['result'], 'completed')
+        self.assertLess(log['dock_waits'][4]['push_seconds'], 2.)
+        self.assertAlmostEqual(stats['seated_push_n'], 50.)
+        self.assertAlmostEqual(stats['seated_past_w2_m'], .009, delta=5e-4)
+        push = [r['dock_push_n'] for r in log['samples'] if r.get('dock_push_n') is not None]
+        after = push[int(np.argmax(push)):]
+        self.assertLess(max(np.diff(after)), .5)  # Only fades once seated.
+
     def test_seat_push_fields(self):
         for i, value in ((5, 0), (5, 101.), (5, True), (4, 50.), (2, 50.)):
             bad = deepcopy(self.payload)

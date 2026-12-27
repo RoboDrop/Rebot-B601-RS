@@ -395,6 +395,14 @@ class ForceMoveSchedule:
         dock = self.moves[index]['dock'] if index is not None else None
         return bool(dock and dock.pushing)
 
+    def watch_seat(self, event, measured, torque_nm):
+        """Let a seat push end early when the tool seats."""
+        index = event.get('dock_move')
+        dock = self.moves[index]['dock'] if index is not None else None
+        if dock and dock.seat_force and dock.push_s > 0. and dock.pushing and len(torque_nm) > 5 and torque_nm[5] is not None:
+            past = float(dock.j[-1, 0] @ (np.asarray(measured, dtype=float) - event['q'])[:6])
+            dock.watch_seat(past, float(torque_nm[5]), self.stats[index])
+
     def seat_shift(self, event, measured, plan_end):
         """Offsets from W2 to the arm and to the entry pose, once the push is being released.
         None while pushing, or when the tool is still short of W2."""
@@ -417,6 +425,9 @@ class ForceMoveSchedule:
 
     def push_report(self):
         for s in self.stats:
+            if 'seated_push_n' in s:
+                return (f"; tool seated {s['seated_past_w2_m'] * 1000:.1f} mm past W2 at "
+                        f"{s['seated_push_n']:.0f} N")
             if 'push_set_n' in s:
                 return (f"; seat push set {s['push_set_n']:.0f} N, held {s.get('push_held_n', 0.):.0f} N"
                         + (f", limited by {', '.join(s['limited_s'])}" if s.get('limited_s') else ''))
