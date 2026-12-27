@@ -2256,6 +2256,7 @@ class Hardware:
         transfer_pending = None
         transfer_settled = True
         transfer_began = 0.
+        load_switched = None  # When a load change made in passing (W3) was requested.
         dock_wait = None
         # Prevalidated immutable contexts; no hashing or serialization in CAN.
         tool_contexts = [tool_context(self.tool, c['tool_scene']) for c in tool_changes]
@@ -2443,7 +2444,18 @@ class Hardware:
                     elapsed_tool = max(0., now - trajectory_began)
                     if event_index < len(events) and now >= trajectory_began and transfer_settled:
                         change = events[event_index]
-                        if elapsed_tool >= change['start']:
+                        if change.get('passing') and elapsed_tool >= change['start']:
+                            # Both slides run through W3 at speed. Switch the carried load here;
+                            # the line's own corridor and stall checks cover the position.
+                            event_index += 1
+                            support_index = change['number']
+                            self._support_target = (tool_scenes[change['scene']], tool_identities[support_index-1])
+                            monitor.gravity.select_scene(change['scene'])
+                            transfer_pending = load_switched = now
+                            self.trace.metadata.setdefault('dock_waits', []).append({
+                                'tool_index': support_index, 'action': 'support', 'planned_time_s': change['start'],
+                                'wall_start_s': now - trace_began, 'wait_seconds': 0., 'status': 'passed'})
+                        elif elapsed_tool >= change['start']:
                             if dock_wait is None:
                                 dock_wait = {'tool_index': change.get('number', tool_index),
                                     'action': change['action'],
@@ -2474,10 +2486,9 @@ class Hardware:
                             # further out than W2: friction may leave it off the entry pose.
                             near = (seat.returned if seat is not None and 'seat_direction' in change else
                                     np.all(np.abs(measured - expected_q) <= HOLD_TARGET_TOLERANCE))
-                            # A plain arrival switches nothing: check the position in passing, without
-                            # first proving 0.2 s of rest.
-                            passing = change['action'] == 'arrival' and 'seat_direction' not in change
-                            arrived = not pushing and near and (passing or hold_check['settled'])
+                            # Dock lines check only the position here. A tool change still proves
+                            # 0.2 s of rest before departure, inside its own hold.
+                            arrived = not pushing and near and ('coupling' in change or hold_check['settled'])
                             # A shifted lift ends beside W1 by the same offset; joints cover it.
                             if 'coupling' in change and arrived and (seat is None or 'seat_direction' in change):
                                 actual = monitor.coupling(measured, trajectory_began + change['start'] - settling)
@@ -2539,6 +2550,12 @@ class Hardware:
                             raise InterruptedError('Controller input lost during Return Home')
                     if self.support_enabled and transfer_pending is None:
                         self._gravity_update(monitor, measured, period)
+                    if load_switched is not None:
+                        if transfer_pending is None and (not self.support_enabled or
+                                np.max(np.abs(self._modeled_gravity(monitor, measured) - self.gravity_effort)) <= .01):
+                            load_switched = None
+                        elif now - load_switched >= docking.HANDOFF_READY_S:
+                            raise SupportPause('Tool load did not settle after W3; powered hold requested')
                     if not transfer_settled and elapsed_tool >= events[event_index - 1]['end']:
                         completed = events[event_index - 1]
                         unready = None
@@ -2558,7 +2575,8 @@ class Hardware:
                                 unready = 'Coupling moved during transfer; powered hold requested'
                         if unready is None:
                             transfer_settled = True
-                        elif now - transfer_began < docking.HANDOFF_READY_S:
+                        elif now - transfer_began < (docking.HANDOFF_READY_S if hold_check['settled']
+                                                     else DOCK_SETTLE_TIMEOUT_S):
                             # Not ready yet: keep holding just short of the end, so the
                             # next stroke cannot start, and check again on the next tick.
                             trajectory_began += elapsed_tool - (completed['end'] - 1e-6)

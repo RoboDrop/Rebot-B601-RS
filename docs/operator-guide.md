@@ -232,11 +232,14 @@ into the withdrawal. Operator direction 2026-12-19.
 W2 is the fully seated holder reference. Measure the slot direction in the
 coupling plane. Keep any verified incline on the outer W3–W4 leg; the slot itself stays flat apart from an explicit Seat push at W2.
 The marked change moves at up to 20 mm/s. The W1–W2 and W3–W4 lines hold that
-speed between short ramps. The 12 mm W2–W3 lines ease in and out over their
-whole length. Slow program speeds or ramps lengthen both. At W2 self-contact geometry
+speed between short ramps. When the W2–W3 and W3–W4 lines follow each other
+directly, the arm runs through W3 at that speed. With a step between them, or in
+a very slow program, it stops at W3. Slow program speeds or ramps lengthen the ramps. At W2 self-contact geometry
 changes. On the inner leg the model assigns the removable weight to the
 holder and keeps the attached geometry. At W3 the gravity worker switches
-load during a stationary interval of 0.25 s, extended to at most 1 s until the checks below pass. The drive support slews at
+load in passing, and the new load must be in effect within 1 s. If the arm stops at W3, it
+switches during a stationary interval of 0.25 s, extended until the checks below pass (at most
+1 s once the arm is at rest). The drive support slews at
 the installed rate. Departure requires fresh worker results, a completed
 ramp and settled alignment. Each endpoint uses the existing 1 mm and
 0.01 rad Cartesian criteria plus the joint and settle checks. These
@@ -570,8 +573,8 @@ load or tip relabeling in place of a mechanical transfer. Each repeat must
 also make sense with the tool left by the preceding iteration.
 
 The controller waits up to five additional seconds at the dock for stable
-encoder positions within 0.015 rad of target. W1 and W4 after a change only need the
-position, not a rest, because nothing switches there. A push arriving directly at
+encoder positions within 0.015 rad of target. Dock lines only need the
+position here; a tool change proves its 0.2 s of rest inside its own hold. A push arriving directly at
 the transfer must also finish within 1 mm along its stroke axis. While
 waiting, trajectory time stops. Gains, gravity support, feedback, tracking,
 self-contact monitoring, Stop, lease, watchdog and the run deadline remain

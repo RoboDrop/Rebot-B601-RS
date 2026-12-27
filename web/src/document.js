@@ -279,6 +279,12 @@ function cruise(u, a) {
   const s = a / (1 - a) * x ** 4 * (2.5 + x * (-3 + x));
   return u <= .5 ? s : 1 - s;
 }
+// A Dock line that runs through W3 at speed uses half of that law (cartesian_motion.path_progress).
+function cruiseProgress(u, p) {
+  if (p.cruise_moving === "end") return 2 * cruise(u / 2, p.cruise_ramp);
+  if (p.cruise_moving === "start") return 2 * cruise((1 + u) / 2, p.cruise_ramp) - 1;
+  return cruise(u, p.cruise_ramp);
+}
 export function sample(plan, t) {
   if (["quintic", "septic", "septic-spline"].includes(plan.interpolation) && plan.pieces?.length) {
     const pieces = plan.pieces;
@@ -292,7 +298,7 @@ export function sample(plan, t) {
     const u = Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start)));
     const x = Math.min(u, 1 - u);
     const s = x ** 4 * (35 + x * (-84 + x * (70 - 20 * x)));
-    const blend = p.cruise_ramp ? cruise(u, p.cruise_ramp) : plan.interpolation !== "quintic" ? (u <= 0.5 ? s : 1 - s)
+    const blend = p.cruise_ramp ? cruiseProgress(u, p) : plan.interpolation !== "quintic" ? (u <= 0.5 ? s : 1 - s)
       : u * u * u * (10 + u * (-15 + 6 * u));
     if (p.cartesian_spline) {
       if (u <= 0) return [...p.q0];

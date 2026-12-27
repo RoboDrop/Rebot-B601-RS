@@ -334,6 +334,12 @@ class DockControl:
     def pushing(self):
         return self.seat_force > 0. and self.push_s < SEAT_PUSH_S
 
+    def take_over(self, previous):
+        """Carry the preceding line's force through a waypoint both lines pass at speed."""
+        self.integral_n = previous.integral_n
+        self.previous_lag = previous.previous_lag
+        self.transverse_n = self.basis[1:] @ (previous.basis[1:].T @ previous.transverse_n)
+
     def watch_seat(self, past_m, wrist_nm, stats):
         """End the push once the wrist torque shows the tool seating. Never seen: full push."""
         if self.release_from is not None or past_m < SEAT_PAST_M or not math.isfinite(wrist_nm):

@@ -14,7 +14,8 @@ from . import docking
 from .force_guard import RATED_NM as FORCE_MOVE_JOINT_LIMIT_NM
 from .motion import (MAX_SPEED, PEAKS, motion_limits, septic, derivatives, edge_timing, motion_time_scale,
                      blended_septic, blend_junction_velocity)
-from .cartesian_motion import build_cartesian_motion, path_progress, sample_cartesian_path, sample_cartesian_piece
+from .cartesian_motion import (CannotPass, build_cartesian_motion, path_progress, sample_cartesian_path,
+                               sample_cartesian_piece)
 
 UNCHECKED = object()  # Sample not collision-checked (deadline reached).
 RESOLUTION = np.array([0.025] * 6 + [0.0005])
@@ -331,6 +332,9 @@ class ForceMoveSchedule:
                 return self.index, move
             self.stats[self.index]["result"] = "completed"
             self.index += 1
+            following = self.moves[self.index] if self.index < len(self.moves) else None
+            if following and move["dock"] and following["dock"] and following["start"] == move["end"]:
+                following["dock"].take_over(move["dock"])
         return None, None
 
     @staticmethod
@@ -733,9 +737,16 @@ def blend_joint_moves(pieces, frames, segments, candidates, *, offset, collision
     return junctions
 
 
-def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
-                  collision_pool=None, geometry=None, gravity_profile=None):
+def plan_sequence(payload, model=None, **options):
     """`geometry(tool, tool_scene)` may return a cached RobotModel."""
+    try:
+        return _plan_sequence(payload, model, **options)
+    except CannotPass:  # Too slow a program for the slides to run through W3: stop there.
+        return _plan_sequence(payload, model, pass_w3=False, **options)
+
+
+def _plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIMEOUT_S, deadline=None,
+                   collision_pool=None, geometry=None, gravity_profile=None, pass_w3=True):
     from .tool_loads import (tool_scene, identity, carried_load, tool_context, same_installed_tool,
                             validate_context, transfer_scene, at_tool_dock)
     geometry = geometry or (lambda tool, scene: RobotModel(tool=tool, tool_scene=scene))
@@ -761,6 +772,13 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                 raise ValueError(status['reason'])
     slot = None
     handoffs = {}
+    # Dock lines that meet at W3 with nothing between them run through it at speed.
+    w3_passes = {}
+    for i, role in roles.items():
+        after = roles.get(i + 1)
+        if (pass_w3 and after and after[2] == role[2]
+                and (role[:2], after[:2]) in ((('inner', 1), ('outer', 1)), (('outer', -1), ('inner', -1)))):
+            w3_passes.update({i: 'end', i + 1: 'start'})
     speed = bounded(payload.get("speed", 0.5), 0.05, MAX_SPEED, "Speed")
     ramp = bounded(payload.get("ramp", 1), 0.1, 1, "Ramp")
     blend = payload.get("blend", False)
@@ -1008,8 +1026,9 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
                     if arriving or departing or role:
                         stroke = float(np.linalg.norm(step["delta_xyz"]))
                         minimum_duration = max(minimum_duration, stroke * PEAKS[0] / WINGMAN_CHANGE_SPEED_M_S)
-                    if role and role[0] in ('normal', 'outer'):
-                        cruise_law = stroke / WINGMAN_CHANGE_SPEED_M_S, DOCK_CRUISE_RAMP_S
+                    moving = w3_passes.get(index)
+                    if role and (moving or role[0] in ('normal', 'outer')):
+                        cruise_law = stroke / WINGMAN_CHANGE_SPEED_M_S, DOCK_CRUISE_RAMP_S, moving
                 piece, duration, path_derivative = build_cartesian_motion(path, step_limits, minimum_duration, cruise_law)
                 start_xyz, start_rotation = desired(0)
                 end_xyz, end_rotation = desired(1)
@@ -1156,14 +1175,19 @@ def plan_sequence(payload, model=None, *, cartesian_budget_seconds=CARTESIAN_TIM
             if role and role[:2] in (('inner', 1), ('outer', -1)):
                 # W3 follows the outward inner leg or the inward outer leg. The
                 # support worker changes scenes during a fixed, zero-velocity hold.
-                event = dict(start=clock, end=clock+docking.HANDOFF_S, **push['endpoint'])
+                # When both slides run on through W3, the scene changes in passing instead.
+                hold = 0. if index in w3_passes else docking.HANDOFF_S
+                event = dict(start=clock, end=clock+hold, **push['endpoint'])
+                if not hold:
+                    event['passing'] = True
                 if role[1] == 1:
                     tool_changes[-1]['load_transfer'] = event
                 else:
                     handoffs[role[2]] = event
-                pieces.append(dict(start=clock, end=clock+docking.HANDOFF_S, q0=current.tolist(), q1=current.tolist()))
-                clock += docking.HANDOFF_S
-                frames.append(dict(t=clock, q=current.tolist(), tcp=frame_tcp(current), step=index))
+                if hold:
+                    pieces.append(dict(start=clock, end=clock+hold, q0=current.tolist(), q1=current.tolist()))
+                    clock += hold
+                    frames.append(dict(t=clock, q=current.tolist(), tcp=frame_tcp(current), step=index))
             if is_cartesian:
                 # Joint/gripper planning between constrained moves must not
                 # consume the Cartesian allowance. It is shared across all

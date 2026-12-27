@@ -13,14 +13,23 @@ from .model import LOWER, UPPER
 from .motion import CRUISE_PEAKS, PEAKS, cruise, derivatives, septic
 
 
-def cruise_timing(bounds, limits, cruise_s, ramp_s):
+class CannotPass(ValueError):
+    """The joint limits do not allow this stroke to pass its shared waypoint at speed."""
+
+
+def cruise_timing(bounds, limits, cruise_s, ramp_s, moving=None):
     """Shortest (duration, ramp fraction, peaks) of a stroke that spends ``cruise_s`` at its
     capped speed (stroke length / speed) and ramps over at least ``ramp_s``, or None when
-    the joint limits need longer ramps than the stroke has."""
+    the joint limits need longer ramps than the stroke has. A stroke ``moving`` at its start
+    or end has one ramp: it is half of the rest-to-rest law of a stroke twice as long."""
+    halves = 2 if moving else 1
+    cruise_s *= halves
     def timing(ramp):
         duration = cruise_s + ramp
         a = ramp / duration
+        duration /= halves
         v, acc, j = 1 / (1 - a), CRUISE_PEAKS[0] / (a * (1 - a)), CRUISE_PEAKS[1] / (a**2 * (1 - a))
+        acc, j = acc / halves, j / halves**2
         d1, d2, d3 = bounds
         peaks = [d1 * v / duration, (d2 * v**2 + d1 * acc) / duration**2,
                  (d3 * v**3 + 3 * d2 * v * acc + d1 * j) / duration**3]
@@ -46,14 +55,19 @@ def cruise_timing(bounds, limits, cruise_s, ramp_s):
 
 def path_progress(piece, u):
     """Path progress and its three derivatives in normalized time, by the piece's time law."""
+    moving = piece.get("cruise_moving")
+    if moving:  # Half of the rest-to-rest law, at full speed at its moving end.
+        p, v, a, j = cruise(u / 2 if moving == "end" else (1 + u) / 2, piece["cruise_ramp"])
+        return 2 * p - (moving == "start"), v, a / 2, j / 4
     if "cruise_ramp" in piece:
         return cruise(u, piece["cruise_ramp"])
     return (float(septic(u)), *derivatives(u))
 
 
 def build_cartesian_motion(path, limits, minimum_duration, cruise_law=None):
-    """``cruise_law`` is (seconds at the capped speed, ramp seconds). It replaces the
-    septic time law when it is quicker and stays inside the joint limits."""
+    """``cruise_law`` is (seconds at the capped speed, ramp seconds[, moving end]). It replaces
+    the septic time law when it is quicker and stays inside the joint limits. A stroke that
+    is moving at its ``start`` or ``end`` has no other law: it raises CannotPass instead."""
     values = np.asarray(path, dtype=float)
     progress = np.linspace(0, 1, len(values))
     degree = min(5, len(values) - 1)
@@ -85,7 +99,10 @@ def build_cartesian_motion(path, limits, minimum_duration, cruise_law=None):
     peaks = [peak / duration**order for order, peak in enumerate(normalized_peaks, 1)]
     limiting = ("minimum duration", "velocity", "acceleration", "jerk")[int(np.argmax(constraints))]
     steady = cruise_timing(bounds, limits, *cruise_law) if cruise_law else None
-    if steady is not None and steady[0] < duration:
+    moving = cruise_law[2] if cruise_law and len(cruise_law) > 2 else None
+    if moving and steady is None:
+        raise CannotPass("Joint limits do not allow passing this waypoint at speed")
+    if steady is not None and (moving or steady[0] < duration):
         duration, cruise_ramp, peaks = steady
         limiting = "minimum duration"
     else:
@@ -117,6 +134,7 @@ def build_cartesian_motion(path, limits, minimum_duration, cruise_law=None):
         "cartesian_spline": sections,
         "limiting": limiting,
         **({"cruise_ramp": cruise_ramp} if steady is not None else {}),
+        **({"cruise_moving": moving} if moving else {}),
         "peaks": dict(zip(("velocity", "acceleration", "jerk"), [p.tolist() for p in peaks])),
     }, duration, d1
 
@@ -140,7 +158,7 @@ def sample_cartesian_piece(piece, u):
     duration = piece["end"] - piece["start"]
     progress, v, a, j = path_progress(piece, u)
     q, q1, q2, q3 = sample_cartesian_path(piece["cartesian_spline"], progress)
-    if u <= 0 or u >= 1:
+    if (u <= 0 and piece.get("cruise_moving") != "start") or (u >= 1 and piece.get("cruise_moving") != "end"):
         return np.array(piece["q0" if u <= 0 else "q1"]), np.zeros(7), np.zeros(7), np.zeros(7)
     return (q, q1 * v / duration, (q2 * v**2 + q1 * a) / duration**2,
             (q3 * v**3 + 3 * q2 * v * a + q1 * j) / duration**3)

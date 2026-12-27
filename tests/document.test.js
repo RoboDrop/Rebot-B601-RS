@@ -179,6 +179,10 @@ test('playback matches controller pass-through curves, quintic holds and legacy 
   near(sample(cruise, .2), [.01953125]);
   near(sample(cruise, .5), [.1875]);
   near(sample(cruise, 1.8), [.98046875]);
+  // Two strokes that meet at speed are the two halves of that curve.
+  const [stroke] = cruise.pieces;
+  near(sample({ ...cruise, pieces: [{ ...stroke, cruise_moving: "end" }] }, .4), [.0390625]);
+  near(sample({ ...cruise, pieces: [{ ...stroke, cruise_moving: "start" }] }, 1.6), [.9609375]);
   const quintic = { interpolation: 'quintic', pieces: [
     { start: 0, end: 2, q0: [0, .02], q1: [.4, .02] },
     { start: 2, end: 3, q0: [.4, .02], q1: [.4, .02] },

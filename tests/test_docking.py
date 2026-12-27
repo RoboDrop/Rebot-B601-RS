@@ -10,7 +10,7 @@ from scipy.spatial.transform import Rotation
 
 from rebot_planner import docking
 from rebot_planner.model import ROOT, RobotModel, coupling_transform
-from rebot_planner.planning import (ForceMoveSchedule, ForceMoveStalled, plan_sequence,
+from rebot_planner.planning import (ForceMoveSchedule, ForceMoveStalled, _plan_sequence, plan_sequence,
                                     sample_plan_state, translation_target)
 from rebot_planner.tool_loads import plan_tool_scene, tool_context
 from tests.test_hardware import ClearMonitor
@@ -72,11 +72,18 @@ class DockTests(TestCase):
             t = (c['start'] + w3['start']) / 2
             self.assertEqual(plan_tool_scene(p,t)['attachment'], 'attached')
             self.assertEqual(plan_tool_scene(p,t,support=True)['attachment'], 'docked')
-            for event in (c, w3):
+            for event in (c,):
                 for when in np.linspace(event['start'],event['end'],4):
                     q,v = sample_plan_state(p,when)
                     np.testing.assert_allclose(q,event['q'],atol=1e-8)
                     np.testing.assert_allclose(v,0.,atol=1e-8)
+            # Both slides run through W3 at 20 mm/s; only the slot's slight incline changes there.
+            self.assertTrue(w3['passing'])
+            self.assertEqual(w3['start'], w3['end'])
+            before, after = (sample_plan_state(p, w3['start'] + d) for d in (-1e-6, 1e-6))
+            np.testing.assert_allclose(before[0], after[0], atol=1e-6)
+            np.testing.assert_allclose(before[1], after[1], atol=.006)
+            self.assertGreater(np.abs(before[1]).max(), .05)
         self.assertEqual(self.moves[-1]['kind'], 'guard')
         self.assertEqual(self.moves[-1]['stall_s'], 1.5)
         self.assertTrue(all(m['catch_up_rate'] == 1 for m in self.moves))
@@ -114,22 +121,33 @@ class DockTests(TestCase):
 
     def test_long_lines_cruise_at_the_change_speed_and_holds_are_short(self):
         plan = plan_sequence(dict(self.payload, speed=30))  # Slow programs need longer ramps.
-        pieces = {p['start']: p for p in plan['pieces']}
         for m in plan['force_moves']:
-            piece = pieces[m['start']]
             length = m['progress_m'][-1]
-            if m['dock']['leg'] == 'inner':
-                self.assertNotIn('cruise_ramp', piece)
-                self.assertGreaterEqual(m['end'] - m['start'], length * 35/16 / .02 - 1e-6)
-                continue
-            self.assertAlmostEqual(m['end'] - m['start'], length / .02 + .3, delta=.01)
+            # A line that runs through W3 has a ramp only at its other end.
+            ramps = 1 if m['dock']['leg'] == 'normal' else .5
+            self.assertAlmostEqual(m['end'] - m['start'], length / .02 + .3 * ramps, delta=.01)
             speeds = [np.linalg.norm(np.asarray(coupling_transform(sample_plan_state(plan, t + 1e-4)[0]))[:3, 3]
                                      - np.asarray(coupling_transform(sample_plan_state(plan, t - 1e-4)[0]))[:3, 3]) / 2e-4
-                      for t in np.linspace(m['start'] + .31, m['end'] - .31, 9)]
+                      for t in np.linspace(m['start'] + .31, m['end'] - .31, 5)]
             np.testing.assert_allclose(speeds, .02, atol=1e-4)
         for c in plan['tool_changes']:
-            for event in (c, c['load_transfer']):
-                self.assertAlmostEqual(event['end'] - event['start'], docking.HANDOFF_S)
+            self.assertAlmostEqual(c['end'] - c['start'], docking.HANDOFF_S)
+            self.assertEqual(c['load_transfer']['start'], c['load_transfer']['end'])
+
+    def test_lines_stop_at_w3_when_something_is_between_them_or_the_program_is_slow(self):
+        steps = deepcopy(self.payload['steps'])
+        i = next(n for n, s in enumerate(steps) if s.get('kind') == 'tool_change') + 2
+        steps.insert(i, dict(kind='wait', seconds=.5))
+        paused = plan_sequence(dict(self.payload, steps=steps))
+        self.assertNotIn('passing', paused['tool_changes'][0]['load_transfer'])
+        self.assertTrue(paused['tool_changes'][1]['load_transfer']['passing'])
+        slow = plan_sequence(dict(self.payload, speed=.05, ramp=.1))
+        for plan, changes in ((paused, paused['tool_changes'][:1]), (slow, slow['tool_changes'])):
+            for c in changes:
+                w3 = c['load_transfer']
+                self.assertNotIn('passing', w3)
+                self.assertAlmostEqual(w3['end'] - w3['start'], docking.HANDOFF_S)
+                np.testing.assert_allclose(sample_plan_state(plan, w3['start'])[1], 0., atol=1e-8)
 
     def test_malformed_or_ambiguous_lines_cannot_become_ordinary_pushes(self):
         for patch_step in (dict(force_n=5), dict(torque_nm=1), dict(dock_line=False), dict(kind='delta_xyz')):
@@ -327,7 +345,7 @@ class DockTests(TestCase):
 
     def seats_and_lifts(self, past, tilt, entry):
         log, _, seated = self.push_run(50., seats=True, past=past, tilt=tilt, entry=entry)
-        self.assertEqual([w['status'] for w in log['dock_waits']], ['settled'] * len(log['dock_waits']))
+        self.assertLessEqual({w['status'] for w in log['dock_waits']}, {'settled', 'passed'})
         self.assertNotIn('support_pause', log)
         self.assertEqual(log['force_moves']['strokes'][5]['result'], 'completed')
         # The arm returns to the pose it entered the holder with, lifts from exactly
@@ -462,10 +480,11 @@ class DockTests(TestCase):
 
     def test_recorded_w3_error_uses_signed_headroom_until_release(self):
         r = PRELOCK
-        event = docking.events(self.plan, [1, 2])[3]
+        plan = _plan_sequence(self.payload, pass_w3=False)
+        event = docking.events(plan, [1, 2])[3]
         np.testing.assert_allclose(event['q'], r['desired_position'], atol=1e-9)
         self.assertEqual(event['action'], 'support')
-        s = ForceMoveSchedule(self.plan, kp=KP, kd=KD)
+        s = ForceMoveSchedule(plan, kp=KP, kd=KD)
         t = event['start']
         q = np.array(r['actual_position'])
         v = np.array(r['actual_velocity'][:6])
@@ -506,6 +525,25 @@ class DockTests(TestCase):
         self.assertEqual(s.dock_sample['dock_integral_n'], 0.)
         self.assertIsNone(s.effort(t, q, event['q'], dock_event={'action':'both'}, **drive))
         self.assertIsNone(s.effort(t, q, event['q'], **drive))
+
+    def test_force_carries_through_w3_when_the_slides_run_on(self):
+        event = docking.events(self.plan, [1, 2])[3]
+        self.assertTrue(event['passing'])
+        s = ForceMoveSchedule(self.plan, kp=KP, kd=KD)
+        q = event['q'].copy()
+        # 0.5 mm behind along the slot, long enough to build pressure.
+        q[:6] -= np.linalg.pinv(np.asarray(self.moves[3]['jacobian'][-1])) @ np.r_[
+            .0005 * np.asarray(self.moves[3]['direction']), 0., 0., 0.]
+        drive = dict(feedforward=np.zeros(6), dt=.005, pd=np.zeros(6), gravity=np.zeros(6),
+                     velocity_error=np.zeros(6), age=.005)
+        for _ in range(200):
+            s.effort(event['start'] - 1e-6, q, event['q'], **drive)
+        before = dict(s.dock_sample)
+        self.assertGreater(before['dock_integral_n'], 2.)
+        s.effort(event['start'] + 1e-6, q, event['q'], **drive)
+        self.assertEqual(s.index, 4)
+        self.assertAlmostEqual(s.dock_sample['dock_integral_n'], before['dock_integral_n'], delta=1.)
+        self.assertAlmostEqual(s.dock_sample['dock_delivered_n'], before['dock_delivered_n'], delta=2.)
 
     def test_w2_recorded_crossing_and_persistent_side_load(self):
         event = docking.events(self.plan, [1, 2])[4]
@@ -640,11 +678,14 @@ class DockTests(TestCase):
             self.assertGreater(held['dock_delivered_n'], 0.)
 
     def test_fake_drive_worker_roundtrip_and_interrupted_handoff(self):
-        for scenario in ('roundtrip', 'slow_load', 'lost_load', 'stop_ramp', 'stuck', 'stop_pressure', 'resisted'):
+        stopping = _plan_sequence(self.payload, pass_w3=False)
+        for scenario in ('passing', 'passing_lost_load', 'passing_stuck',
+                         'roundtrip', 'slow_load', 'lost_load', 'stop_ramp', 'stuck', 'stop_pressure', 'resisted'):
             with self.subTest(scenario=scenario):
+                base = self.plan if scenario.startswith('passing') else stopping
                 hw = fixtures.ToolTeachingTests.make(self)
                 hw.connect()
-                for motor,value in zip(hw.motors,hw.to_motor(self.plan['start'])):
+                for motor,value in zip(hw.motors,hw.to_motor(base['start'])):
                     motor.pos = value
                 hw.read()
                 selected = []
@@ -664,7 +705,7 @@ class DockTests(TestCase):
                         return docking.waypoint(q)
                     def gravity_effort(self,q):
                         # A load report that settles late, or never, after the W3 switch.
-                        late = {'slow_load': .6, 'lost_load': 99.}.get(scenario, 0.)
+                        late = {'slow_load': .6, 'lost_load': 99., 'passing_lost_load': 99.}.get(scenario, 0.)
                         if len(selected) == 2 and late:
                             switched.append(clock.now)
                             if clock.now - switched[0] < late:
@@ -672,7 +713,7 @@ class DockTests(TestCase):
                         return np.full(6,self.load)
                 switched = []
                 interrupted = []
-                w3 = self.plan['tool_changes'][1]['load_transfer']
+                w3 = base['tool_changes'][1]['load_transfer']
                 missed = np.array(PRELOCK['actual_position'])
                 start = np.array(w3['q'])
                 blocked_at = None
@@ -683,6 +724,11 @@ class DockTests(TestCase):
                     if scenario=='stop_ramp' and len(selected)==2 and not interrupted:
                         interrupted.append(deepcopy(hw.hold_commands))
                         hw.stop()
+                    if scenario=='passing_stuck' and blocked_at is None and hw.phase=='running' and hw.elapsed >= w3['start']-.05:
+                        blocked_at = hw.to_motor(sample_plan_state(base, w3['start']-.05)[0])
+                    if scenario=='passing_stuck' and blocked_at is not None:
+                        for motor, value in zip(hw.motors, blocked_at):
+                            motor.pos = value
                     if (scenario in ('stuck', 'stop_pressure', 'resisted') and hw.phase=='running'
                             and w3['start']-.05 <= hw.elapsed < w3['end']):
                         if blocked_at is None:
@@ -696,9 +742,9 @@ class DockTests(TestCase):
                         if scenario=='stop_pressure' and duration > 2. and not interrupted:
                             interrupted.append(deepcopy(hw.hold_commands))
                             hw.stop()
-                    if hw.phase in ('support_hold','holding') or clock.now > 115.+self.plan['duration']:
+                    if hw.phase in ('support_hold','holding') or clock.now > 115.+base['duration']:
                         hw.release()
-                plan = hw.bind_tool_plan(deepcopy(self.plan))
+                plan = hw.bind_tool_plan(deepcopy(base))
                 plan['simulation_only'] = False  # Synthetic drives only.
                 with patch('rebot_planner.hardware.CollisionMonitor',Monitor), \
                      patch('rebot_planner.hardware.time',clock), \
@@ -707,6 +753,9 @@ class DockTests(TestCase):
                     hw.worker.join(10.)
                     self.assertFalse(hw.worker.is_alive())
                 log = hw.trace.snapshot()
+                if scenario=='passing_stuck':
+                    self.assertIn('stalled', log['support_pause']['reason'])
+                    continue
                 if scenario in ('stuck','stop_pressure','resisted'):
                     record = log['dock_waits'][3]
                     rows = [r for r in log['samples'] if r['phase']=='motion'
@@ -731,7 +780,11 @@ class DockTests(TestCase):
                         else:
                             self.assertTrue(interrupted)
                         continue
-                if scenario=='lost_load':
+                if scenario=='passing_lost_load':
+                    self.assertEqual(selected, ['geometry','support'])
+                    self.assertIn('did not settle after W3', log['support_pause']['reason'])
+                    self.assertAlmostEqual(clock_at_pause(log) - switched[0], docking.HANDOFF_READY_S, delta=.05)
+                elif scenario=='lost_load':
                     self.assertEqual(selected, ['geometry','support'])
                     self.assertIn('did not settle before departure', log['support_pause']['reason'])
                     self.assertAlmostEqual(clock_at_pause(log) - switched[0], docking.HANDOFF_READY_S, delta=.05)
@@ -740,15 +793,17 @@ class DockTests(TestCase):
                     np.testing.assert_allclose(log['support_pause']['gravity_nm'],[c[4] for c in interrupted[0]])
                 else:
                     self.assertNotIn('support_pause',log, str(log.get('support_pause')))
+                    w3_status = 'passed' if scenario=='passing' else 'settled'
                     self.assertEqual(selected, ['geometry','support','support','geometry'])
                     self.assertEqual(len(log['dock_waits']),6)
                     if scenario=='slow_load':
-                        w3 = self.plan['tool_changes'][0]['load_transfer']
+                        w3 = base['tool_changes'][0]['load_transfer']
                         held = [r['wall_time'] for r in log['samples']
                                 if w3['start']-1e-6 <= r['trajectory_time'] <= w3['end']+1e-6]
                         self.assertGreater(held[-1]-held[0], .55)
                         self.assertLess(held[-1]-held[0], .8)
-                    self.assertTrue(all(w['status']=='settled' for w in log['dock_waits']))
+                    self.assertEqual([w['status'] for w in log['dock_waits']],
+                                     ['settled', w3_status, 'settled', w3_status, 'settled', 'settled'])
                     # W4 and W1 switch nothing, so the arm checks them without resting there.
                     passed = [w['wait_seconds'] for w in log['dock_waits'] if w['action']=='arrival']
                     self.assertEqual(len(passed), 2)
