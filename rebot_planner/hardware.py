@@ -66,6 +66,11 @@ HOLD_TARGET_TOLERANCE = np.array([0.015] * 6 + [0.0005])
 # Feedback within this band past a recorded limit is the arm resting on its
 # stop (e.g. J3 compressing the folded-Home bumper ~0.03°), not a pose beyond it.
 LIMIT_FEEDBACK_TOLERANCE = np.array([0.002, 0.003, 0.002, 0.002, 0.002, 0.002, 0.00005])
+# J2's released folded-Home rest varies: -0.009 to -0.011 rad on 2026-12-02..04,
+# -0.019 to -0.028 on 2026-12-17..27 (saved traces and rejected starts in
+# server.log), while its recorded lower limit is one hand sweep's -0.01896.
+# The lowest rest is 0.0089 past that limit. Command limits are unchanged.
+LIMIT_FEEDBACK_TOLERANCE_LOWER = np.array([0.002, 0.012, 0.002, 0.002, 0.002, 0.002, 0.00005])
 HOLD_SLOPE_LIMIT = np.array([0.01] * 6 + [0.0005])
 HOLD_RANGE_LIMIT = np.array([0.003] * 6 + [0.0003])
 # Base-joint (J1) Coulomb friction feedforward, applied only while the
@@ -210,7 +215,7 @@ def geometry_pose(measured, joint_limits):
     measured = np.asarray(measured, dtype=float)
     lower, upper = validate_limits(joint_limits or PROFILE)
     clipped = np.clip(measured, lower, upper)
-    inside = np.abs(measured - clipped) <= LIMIT_FEEDBACK_TOLERANCE
+    inside = (measured >= lower - LIMIT_FEEDBACK_TOLERANCE_LOWER) & (measured <= upper + LIMIT_FEEDBACK_TOLERANCE)
     return np.where(inside, clipped, measured).tolist()
 
 
@@ -883,8 +888,8 @@ class Hardware:
         lower, upper = validate_limits(config.get("joint_limits", PROFILE))
         # Feedback noise allowance around the operator-confirmed recorded endpoints.
         # Command limits remain the exact measured profile bounds.
-        tolerance = LIMIT_FEEDBACK_TOLERANCE
-        outside = np.flatnonzero((q < lower - tolerance) | (q > upper + tolerance))
+        outside = np.flatnonzero((q < lower - LIMIT_FEEDBACK_TOLERANCE_LOWER)
+                                 | (q > upper + LIMIT_FEEDBACK_TOLERANCE))
         if len(outside):
             details = []
             for i in outside:

@@ -342,14 +342,14 @@ class HardwareTests(unittest.TestCase):
             def add_robstride_motor(self, motor_id, host, model):
                 motor = super().add_robstride_motor(motor_id, host, model)
                 if motor_id == 2:
-                    motor.pos = LOWER[1] - 0.01
+                    motor.pos = LOWER[1] - 0.02
                 return motor
 
         hw = self.make()
         hw.factory = RestingController
         state = hw.connect()
         self.assertEqual(state["phase"], "ready")
-        self.assertEqual(state["actual"][1], LOWER[1] - 0.01)
+        self.assertEqual(state["actual"][1], LOWER[1] - 0.02)
         self.assertIn("J2", state["pose_warning"])
         self.assertEqual(hw.refresh()["phase"], "ready")
         with self.assertRaisesRegex(ValueError, "J2"):
@@ -793,14 +793,14 @@ class HardwareTests(unittest.TestCase):
         hw = self.make()
         q = [0, LOWER[1] - 0.0005, LOWER[2] - 0.0001, 0, 0, 0, 0]
         self.assertEqual(hw.to_model(q)[1], LOWER[1])
-        q[1] = LOWER[1] - 0.01
+        q[1] = LOWER[1] - 0.02
         with self.assertRaises(ValueError):
             hw.to_model(q)
 
     def test_j2_power_on_boundary_reading_is_usable_without_changing_commands(self):
         hw = self.make()
         hw.connect()
-        for delta in (-0.0023, -0.00268, -0.003):
+        for delta in (-0.0023, -0.00315, -0.00891):
             measured = LOWER[1] + delta
             hw.motors[1].pos = measured
             state = hw.read()
@@ -814,7 +814,7 @@ class HardwareTests(unittest.TestCase):
             target[1] = measured
             with self.assertRaises(ValueError):
                 hw.to_motor(target)
-        hw.motors[1].pos = LOWER[1] - 0.0031
+        hw.motors[1].pos = LOWER[1] - 0.0121
         self.assertIn("J2", hw.read()["pose_warning"])
         with self.assertRaisesRegex(ValueError, "J2"):
             hw.execute(self.plan())
@@ -826,7 +826,7 @@ class HardwareTests(unittest.TestCase):
 
         hw = self.make()
         hw.connect()
-        measured = LOWER[1] - 0.0023009711876511574
+        measured = LOWER[1] - 0.00891  # Lowest logged released rest, 2026-12-26.
         hw.motors[1].pos = measured
         app = Application(hw)
         checked = []
@@ -867,15 +867,15 @@ class HardwareTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Tracking error"):
             hw._feedback(target)
 
-    def test_boundary_allowance_is_symmetric_and_does_not_expand_other_limits(self):
+    def test_boundary_allowance_covers_j2_rest_and_does_not_expand_other_limits(self):
         from rebot_planner.model import LOWER, UPPER
 
         hw = self.make()
-        for boundary, direction in ((LOWER, -1), (UPPER, 1)):
+        for boundary, direction, allowance in ((LOWER, -1, 0.012), (UPPER, 1, 0.003)):
             q = np.array(HOME)
-            q[1] = boundary[1] + direction * 0.0029
+            q[1] = boundary[1] + direction * (allowance - 0.0001)
             self.assertEqual(hw.to_model(q)[1], boundary[1])
-            q[1] = boundary[1] + direction * 0.0031
+            q[1] = boundary[1] + direction * (allowance + 0.0001)
             with self.assertRaisesRegex(ValueError, "J2"):
                 hw.to_model(q)
         for i in (0, 2, 3, 4, 5):
