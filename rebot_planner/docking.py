@@ -15,10 +15,12 @@ CHANGE_MAX_N = 100.
 # starts afterwards. Nothing but motor peak torque and CHANGE_MAX_N reduces it.
 SEAT_RISE_S, SEAT_HOLD_S, SEAT_FALL_S = .5, 3., .5
 SEAT_PUSH_S = SEAT_RISE_S + SEAT_HOLD_S + SEAT_FALL_S
-# The tool seats in two snaps past W2: the wrist (J6) twists one way at the first and springs
-# back past zero at the second. All four seated runs of 2026-12-26 show 1.1-1.2 then about
-# -0.5 N.m; the unseated run of 2026-12-19 stays within 0.08-0.3. Seen, it only ends the push.
-SEAT_TWIST_NM, SEAT_UNTWIST_NM, SEAT_TICKS, SEAT_PAST_M = .5, .2, 3, .001
+# The tool seats in two snaps past W2: the wrist (J6) twists one way at the first and relaxes
+# at the second. Seated runs of 2026-12-26 and 27 twist to 1.1-1.5 N.m. With the target fixed at
+# W2 J6 then sprang back to about -0.5; with the straight push it only fell to about 0.1
+# (2026-12-27 midday run, where waiting for a reversal held the full push on a seated tool).
+# The unseated run of 2026-12-19 stays within 0.08-0.3. Seen, it only ends the push.
+SEAT_TWIST_NM, SEAT_RELAXED_NM, SEAT_TICKS, SEAT_PAST_M = .5, .3, 3, .001
 # Stationary hold for each load or geometry switch on a Dock line change. The arm leaves
 # after HANDOFF_S if the departure checks pass, and otherwise keeps holding until they do,
 # up to the HANDOFF_READY_S they always had. Recorded weight changes finish in 0.05 s.
@@ -304,7 +306,7 @@ class DockControl:
         self.held_ticks = 0
         self.goal = 0.
         self.release_from = None  # Push force when the tool was seen to seat.
-        self.twist = self.untwisted = 0
+        self.twist = self.relaxed = 0
         # Basis with d first. Choose the least parallel Cartesian axis to build its complement.
         side = np.cross(self.d, np.eye(3)[np.argmin(abs(self.d))])
         side /= np.linalg.norm(side)
@@ -343,14 +345,15 @@ class DockControl:
         self.transverse_n = self.basis[1:] @ (previous.basis[1:].T @ previous.transverse_n)
 
     def watch_seat(self, past_m, wrist_nm, stats):
-        """End the push once the wrist torque shows the tool seating. Never seen: full push."""
+        """End the push once the wrist has twisted and relaxed, as when the tool seats.
+        Never seen: full push."""
         if self.release_from is not None or past_m < SEAT_PAST_M or not math.isfinite(wrist_nm):
             return
         if abs(wrist_nm) >= max(SEAT_TWIST_NM, abs(self.twist)) and self.twist * wrist_nm >= 0.:
             self.twist = wrist_nm
-        self.untwisted = self.untwisted + 1 if (
-            self.twist and wrist_nm * math.copysign(1., self.twist) <= -SEAT_UNTWIST_NM) else 0
-        if self.untwisted >= SEAT_TICKS and self.push_s < SEAT_RISE_S + SEAT_HOLD_S:
+        self.relaxed = self.relaxed + 1 if (
+            self.twist and wrist_nm * math.copysign(1., self.twist) <= SEAT_RELAXED_NM) else 0
+        if self.relaxed >= SEAT_TICKS and self.push_s < SEAT_RISE_S + SEAT_HOLD_S:
             self.release_from = self.goal
             self.push_s = SEAT_RISE_S + SEAT_HOLD_S
             stats.update(seated_past_w2_m=past_m, seated_push_n=self.goal)

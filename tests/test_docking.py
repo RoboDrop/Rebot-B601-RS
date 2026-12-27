@@ -422,6 +422,8 @@ class DockTests(TestCase):
 
     # J6 torque past W2, every 10 ms: the run of 2026-12-26 16:18, and the unseated 2026-12-19 run.
     SEATING = (0., .1, .1, .2, .1, .2, 1.1, 1.1, 1., 1., 1., -.6, -.5, -.4, -.5, -.4, -.5, -.4)
+    # Straight push of 2026-12-27: J6 relaxes without reversing.
+    STRAIGHT = (.4, .43, .46, .63, .85, .97, 1.15, 1.32, 1.43, 1.47, 1.46, .03, -.14, .18, .11, -.17, .09, .1)
     UNSEATED = (.1, .2, .3, .2, .1, .1, .2, .3, .2, .1, .1, .2, .1, .1, .2, .1, .1, .2)
 
     def seat_watch(self, move, wrist, past=.005):
@@ -435,8 +437,8 @@ class DockTests(TestCase):
         p = deepcopy(self.payload)
         p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
         move = plan_sequence(p)['force_moves'][4]
-        for sign in (1., -1.):
-            dock, stats = self.seat_watch(move, [sign * nm for nm in self.SEATING])
+        for sign, wrist in ((sign, wrist) for sign in (1., -1.) for wrist in (self.SEATING, self.STRAIGHT)):
+            dock, stats = self.seat_watch(move, [sign * nm for nm in wrist])
             self.assertEqual((dock.push_s, stats['seated_push_n']), (docking.SEAT_RISE_S + docking.SEAT_HOLD_S, 45.))
         for wrist, past in ((self.UNSEATED, .005), (self.SEATING, 0.), ((.6,)*9, .005), ((-.5,)*9, .005)):
             dock, stats = self.seat_watch(move, wrist, past)
