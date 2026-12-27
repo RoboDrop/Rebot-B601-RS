@@ -6,6 +6,14 @@ import numpy as np
 from .model import RobotModel, active_limits, configure_limits
 
 
+POSE_LAG_RAD = .03  # How far a joint may be from the pose its gravity was calculated at.
+
+
+def pose_lag(velocity, period):
+    """Per-joint limit: two late control cycles of commanded travel on top of the base."""
+    return POSE_LAG_RAD + 2 * period * np.abs(np.asarray(velocity, dtype=float)[:6])
+
+
 class CollisionMonitorError(RuntimeError):
     """Keep the exact checked pose, which may precede the latest telemetry."""
 
@@ -117,17 +125,17 @@ class _ModelWorker:
         self._wait(5, check_abort)
         self.pending_since = None
 
-    def gravity_effort(self, q):
-        return self._gravity_result(q)[0]
+    def gravity_effort(self, q, lag=POSE_LAG_RAD):
+        return self._gravity_result(q, lag)[0]
 
-    def gravity_and_force_map(self, q):
+    def gravity_and_force_map(self, q, lag=POSE_LAG_RAD):
         """Rigid gravity (6,) N·m and the force map (3, 6) 1/m, or None if absent/invalid.
 
         Freshness and pose-lag checks are exactly those of gravity_effort (both
         come from one worker result). A missing or malformed force map never
         raises, so it cannot interrupt gravity support.
         """
-        effort, result = self._gravity_result(q)
+        effort, result = self._gravity_result(q, lag)
         force_map = result.get('force_map')
         if force_map is not None:
             try:
@@ -139,7 +147,7 @@ class _ModelWorker:
                     force_map = None
         return effort, force_map
 
-    def _gravity_result(self, q):
+    def _gravity_result(self, q, lag=POSE_LAG_RAD):
         result = self.latest or {}
         if (self.latest_at is None or time.monotonic() - self.latest_at > .25
                 or 'gravity_nm' not in result):
@@ -148,8 +156,8 @@ class _ModelWorker:
         if effort.shape != (6,) or not np.isfinite(effort).all():
             raise RuntimeError('Invalid gravity result')
         delta = np.abs(np.asarray(q)[:6] - np.asarray(result['q'])[:6])
-        joint = int(np.argmax(delta))
-        if delta[joint] > .03:
+        joint = int(np.argmax(delta - lag))
+        if delta[joint] > np.broadcast_to(lag, 6)[joint]:
             age_ms = (time.monotonic() - self.latest_at) * 1000
             raise GravityPoseLag('Gravity calculation fell behind the measured pose '
                 f'(J{joint + 1}: {np.degrees(delta[joint]):.2f}°, result age {age_ms:.1f} ms)')
@@ -205,6 +213,7 @@ class CollisionMonitor:
                  check_collisions=True, tool_scene=None, tool_scenes=None, dock=False):
         self.workers = []
         self.collision = self.gravity = None
+        self.pose_lag = POSE_LAG_RAD  # The control loop widens this with commanded speed.
         options = dict(tool=tool, tool_scene=tool_scene, tool_scenes=tool_scenes)
         try:
             # The two independent processes can load the model concurrently.
@@ -244,20 +253,20 @@ class CollisionMonitor:
     def gravity_effort(self, q):
         if self.gravity is None:
             raise RuntimeError('Gravity result is stale or missing')
-        return self.gravity.gravity_effort(q)
+        return self.gravity.gravity_effort(q, self.pose_lag)
 
     def gravity_and_force_map(self, q):
         """(rigid_gravity_nm (6,), force_map (3, 6) or None) from the latest gravity result.
 
-        Same 0.25 s freshness and 0.03 rad pose-lag checks as gravity_effort; no
+        Same 0.25 s freshness and pose-lag checks as gravity_effort; no
         extra request or blocking (the lane keeps one outstanding request).
         """
         if self.gravity is None:
             raise RuntimeError('Gravity result is stale or missing')
-        return self.gravity.gravity_and_force_map(q)
+        return self.gravity.gravity_and_force_map(q, self.pose_lag)
 
     def coupling(self, measured, since):
-        _, result = self.gravity._gravity_result(measured)
+        _, result = self.gravity._gravity_result(measured, self.pose_lag)
         if self.gravity.latest_at < since:
             return None
         return result['coupling']

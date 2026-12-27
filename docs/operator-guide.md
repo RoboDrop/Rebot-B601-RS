@@ -790,7 +790,8 @@ override is `--gravity-profile /path/to/load-data.json`.
 
 Separate workers calculate gravity and check self-contact during playback.
 Each holds at most one pending pose with a 250 ms deadline. Gravity also
-checks a 0.03 rad pose lag. Tool transfers require fresh results for the
+holds the arm if a joint is more than 0.03 rad, plus two control cycles of
+commanded travel, from the pose it was calculated at. Tool transfers require fresh results for the
 new tool. Workers start before motor enable and close with the session.
 
 Playback adds rate-limited gravity effort to the commissioned position

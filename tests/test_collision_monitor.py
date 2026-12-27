@@ -2,7 +2,7 @@ import time
 import unittest
 import numpy as np
 from rebot_planner.collision_monitor import CollisionMonitor, CollisionMonitorError, _ModelWorker
-from rebot_planner.collision_monitor import GravityPoseLag
+from rebot_planner.collision_monitor import GravityPoseLag, pose_lag
 from rebot_planner.model import HOME
 
 
@@ -184,6 +184,29 @@ class IndependentGravityWorkerTests(unittest.TestCase):
         clock.now += .20
         with self.assertRaisesRegex(RuntimeError, '250 ms'):
             monitor.check(q)
+
+    def test_pose_lag_grows_with_commanded_speed_but_a_stall_still_stops(self):
+        # 2026-12-27: one late reading at 187 deg/s left J4 1.85 deg from its gravity pose.
+        monitor, clock = self.make_monitor()
+        still = [0.] * 7
+        monitor.check(still)
+        clock.now += .02
+        monitor.check(still)
+        moved = [0., 0., 0., np.radians(1.85), 0., 0., 0.]
+        with self.assertRaisesRegex(GravityPoseLag, 'fell behind.*J4'):
+            monitor.gravity_effort(moved)
+        speed = np.radians([0., 0., 0., -187., 0., 0., 0.])
+        monitor.pose_lag = pose_lag(speed, .005)
+        np.testing.assert_allclose(np.degrees(monitor.pose_lag[[0, 3]]), [1.719, 3.589], atol=1e-3)
+        monitor.gravity_effort(moved)
+        monitor.gravity_effort([0., 0., 0., np.radians(3.5), 0., 0., 0.])
+        for q, joint in (([0., 0., 0., np.radians(3.7), 0., 0., 0.], 'J4'),
+                         ([0., np.radians(1.85), 0., np.radians(3.), 0., 0., 0.], 'J2')):
+            with self.assertRaisesRegex(GravityPoseLag, 'fell behind.*' + joint):
+                monitor.gravity_effort(q)
+        clock.now = monitor.gravity.latest_at + .251
+        with self.assertRaisesRegex(RuntimeError, 'stale or missing'):
+            monitor.gravity_effort(moved)
 
     def test_scene_switch_waits_for_both_lanes_and_discards_inflight_old_load(self):
         monitor, clock = self.make_monitor()

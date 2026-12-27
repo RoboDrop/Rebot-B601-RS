@@ -22,7 +22,7 @@ from time import process_time, thread_time
 
 import numpy as np
 
-from .collision_monitor import CollisionMonitor, GravityPoseLag
+from .collision_monitor import CollisionMonitor, GravityPoseLag, pose_lag
 from .jog_stream import JogStream, INPUT_TIMEOUT, LIVE_DEFAULT_FORCE_N
 from .force_guard import (ForceGuard, PassRecorder, settings_for, lookup, validate_baseline, MODEL_FLOORS_NM,
                           MODEL_FORCE_REFERENCE_N)
@@ -2434,6 +2434,7 @@ class Hardware:
                     if now - began > 0.15 and any(s != 2 for s in self.motor_states):
                         raise RuntimeError("A motor left run mode unexpectedly")
                     measured = np.array(self.measured)
+                    monitor.pose_lag = pose_lag(last_velocity, period)
                     dock_target = dock_velocity = None
                     if sent_history:
                         dock_target, dock_velocity = docking.sent_reference(sent_history, self.feedback_received_at)
