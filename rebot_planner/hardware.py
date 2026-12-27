@@ -2483,7 +2483,8 @@ class Hardware:
                             settling = dock_wait['wait_seconds'] - dock_wait.get('push_seconds', 0.)
                             if 'seat_direction' in change:
                                 if seat is None or not seat.back:  # Follow the arm until it starts back.
-                                    seat = forces.seat_shift(change, measured, plan['duration']) or seat
+                                    seat = (forces.seat_shift(change, measured, plan['duration'])
+                                            or (seat if seat is not None and seat.released else None))
                                 if seat is not None:
                                     seat.level = forces.release_level(change)
                                     seat.back = min(1., settling / docking.SeatShift.RETURN_S)

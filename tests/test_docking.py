@@ -358,8 +358,11 @@ class DockTests(TestCase):
             plan = sample_plan_state(log['plan_used'], r['trajectory_time'])[0]
             np.testing.assert_allclose(target(r) - plan, entry, atol=2e-4)
         np.testing.assert_allclose(target(rows[-1]), self.payload['start'], atol=1e-6)
-        steps = np.abs(np.diff([target(r) for r in rows], axis=0)).max()
-        self.assertLess(steps, .003)
+        # No jump in the target, except to follow the fake arm where it is snapped into the seat.
+        steps = np.abs(np.diff([target(r) for r in rows], axis=0)).max(axis=1)
+        snap = np.abs(np.diff([r['actual_position'] for r in rows], axis=0)).max(axis=1) > .003
+        self.assertLessEqual(snap.sum(), 1)
+        self.assertLess(steps[~(snap | np.r_[False, snap[:-1]])].max(), .003)
         # Nothing shoves the tool back in once the push has faded.
         after = [r['dock_delivered_n'] or 0. for r in rows if r.get('dock_push_n') is None
                  and r['trajectory_time'] <= log['tool_changes_start'] + 1e-6]
@@ -372,6 +375,38 @@ class DockTests(TestCase):
             for r in rows[end-3:end+3]], axis=0)).max(), 1.)
         if past:  # The return starts where the arm rests, so it is a slow move.
             self.assertLess(min(np.abs(target(r) - seated).max() for r in rows), .002)
+
+    def pushed_twist(self, plan, event, move, follow, resistance=4500.):
+        """Rest pose of the drives' springs plus the push against a holder that only
+        resists along the slot. Returns mm past W2 and degrees off W2's orientation."""
+        s = ForceMoveSchedule(plan, kp=KP, kd=KD)
+        dock, w2, g = s.moves[4]['dock'], np.array(event['q'], dtype=float), np.array(move['support_nm'][-1])
+        jac, dt, q = np.array(move['jacobian'][-1]), .005, np.array(event['q'], dtype=float)
+        for i in range(400):
+            shift = s.seat_shift(event, q, plan['duration'])
+            target = w2 + (shift.at(event['start'])[0] if follow else 0.)
+            error = target - q
+            pd = KP[:6] * error[:6]
+            tau = s.effort(move['end'], q, target, g, dt, pd=pd, gravity=g, velocity_error=np.zeros(6),
+                           age=.005, dock_event=event)
+            depth = float(dock.j[-1, 0] @ (q - w2)[:6])
+            back = jac[:3].T @ np.array(move['direction']) * resistance * max(0., depth)
+            q[:6] += dt * (pd + tau - back) / KD[:6]
+        self.assertAlmostEqual(dock.push_total, 50., delta=.5)
+        return depth * 1e3, float(np.degrees(np.linalg.norm(jac[3:] @ (q - w2)[:6])))
+
+    def test_seat_push_goes_straight_along_the_slot(self):
+        p = deepcopy(self.payload)
+        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
+        plan = plan_sequence(p)
+        event, move = docking.events(plan, [1, 2])[4], plan['force_moves'][4]
+        self.assertEqual(event['action'], 'geometry')
+        depth, twist = self.pushed_twist(plan, event, move, follow=True)
+        fixed_depth, fixed = self.pushed_twist(plan, event, move, follow=False)
+        self.assertAlmostEqual(depth, fixed_depth, delta=.5)  # Same force, same depth.
+        self.assertGreater(depth, 10.)
+        self.assertGreater(fixed, 1.)
+        self.assertLess(twist, .1)
 
     ENTRY = np.array([0., 0., 0., .003, -.003, .002, 0.])
 

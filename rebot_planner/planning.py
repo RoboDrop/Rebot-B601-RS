@@ -412,24 +412,28 @@ class ForceMoveSchedule:
             dock.watch_seat(past, float(torque_nm[5]), self.stats[index])
 
     def seat_shift(self, event, measured, plan_end):
-        """Offsets from W2 to the arm and to the entry pose, once the push is being released.
-        None while pushing, or when the tool is still short of W2."""
+        """Offsets from W2 for the seat push: straight along the slot to the arm's depth while
+        pushing, then to the arm and to the entry pose. None when the push is released with
+        the tool still short of W2."""
         index = event.get('dock_move')
         dock = self.moves[index]['dock'] if index is not None else None
-        if not dock or not dock.seat_force or dock.push_s < docking.SEAT_RISE_S + docking.SEAT_HOLD_S:
+        if not dock or not dock.seat_force:
             return None
+        released = dock.push_s >= docking.SEAT_RISE_S + docking.SEAT_HOLD_S
         offset = np.asarray(measured, dtype=float) - event['q']
         offset[6] = 0.
-        if dock.j[-1, 0] @ offset[:6] < -dock.position_tol:
+        past = float(dock.j[-1, 0] @ offset[:6])
+        if released and past < -dock.position_tol:
             return None
+        line = np.r_[dock.straight * max(0., past), 0.]
         lift = self.moves[index + 1]['end'] if index + 1 < len(self.moves) else event['end']
         entry = event['entry_q'] - event['q']
         entry[6] = 0.
-        return docking.SeatShift(offset, entry, lift, plan_end)
+        return docking.SeatShift(offset, entry, lift, plan_end, line, released)
 
     def release_level(self, event):
         dock = self.moves[event['dock_move']]['dock']
-        return min(1., (dock.push_s - docking.SEAT_RISE_S - docking.SEAT_HOLD_S) / docking.SEAT_FALL_S)
+        return min(1., max(0., (dock.push_s - docking.SEAT_RISE_S - docking.SEAT_HOLD_S) / docking.SEAT_FALL_S))
 
     def push_report(self):
         for s in self.stats:
