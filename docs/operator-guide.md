@@ -734,9 +734,10 @@ Launchers are listed in the [README](../README.md#run-and-test).
 **Connect** opens telemetry. **Capture** updates the idle editor, and
 **Settings → Raw encoder angles & torque** shows raw motor readings,
 temperatures and reported states. Raw angles need not read zero at measured
-Home. Readings within the noise band past a recorded stop (about 0.1°)
-project onto that stop for self-contact geometry. Larger overruns are
-checked as measured. Tracking, ordinary holds and traces keep raw readings.
+Home. Readings within the noise band past a recorded stop (about 0.1°;
+0.7° at J2's folded-Home stop, where its released rest varies) project onto
+that stop for self-contact geometry. Larger overruns are checked as measured.
+Tracking, ordinary holds and traces keep raw readings.
 An out-of-travel start can be inspected but blocks planning and execution.
 
 **Program → Plan sequence** creates a server-retained route. Preview it.
