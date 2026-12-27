@@ -345,7 +345,7 @@ class DockTests(TestCase):
         # Nothing shoves the tool back in once the push has faded.
         after = [r['dock_delivered_n'] or 0. for r in rows if r.get('dock_push_n') is None
                  and r['trajectory_time'] <= log['tool_changes_start'] + 1e-6]
-        self.assertGreater(len(after), 50)
+        self.assertGreater(len(after), 25)
         self.assertLess(max(after), 5.)
         # The push hands over to the return with no jump in drive torque.
         end = next(i for i, r in enumerate(rows) if r.get('dock_push_n') is None and i > 50)
@@ -749,5 +749,9 @@ class DockTests(TestCase):
                         self.assertGreater(held[-1]-held[0], .55)
                         self.assertLess(held[-1]-held[0], .8)
                     self.assertTrue(all(w['status']=='settled' for w in log['dock_waits']))
+                    # W4 and W1 switch nothing, so the arm checks them without resting there.
+                    passed = [w['wait_seconds'] for w in log['dock_waits'] if w['action']=='arrival']
+                    self.assertEqual(len(passed), 2)
+                    self.assertLess(max(passed), .1)
                     self.assertTrue(any(row.get('support_index')!=row.get('tool_index') for row in log['samples']))
                     self.assertTrue(any('dock_cross_m' in row for row in log['samples']))

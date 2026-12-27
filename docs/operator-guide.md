@@ -212,7 +212,7 @@ line only. The 100 N changer limit, stall timeout, 5 s arrival check and
 temperature checks still apply. Use it for the final insertion, not routinely.
 
 **Push force · N** (return W3–W2 line only) finishes the insertion at W2 with the
-force you set, up to 100 N, wherever the tool is. It takes 1 s to build, holds
+force you set, up to 100 N, wherever the tool is. It takes 0.5 s to build, holds
 for 3 s and releases in 0.5 s at up to the motors' peak torque. The arrival
 check starts after that. The slide before it never pauses. If the run stops, the
 message gives the set and held force. A tool at or past W2 along the
@@ -570,7 +570,8 @@ load or tip relabeling in place of a mechanical transfer. Each repeat must
 also make sense with the tool left by the preceding iteration.
 
 The controller waits up to five additional seconds at the dock for stable
-encoder positions within 0.015 rad of target. A push arriving directly at
+encoder positions within 0.015 rad of target. W1 and W4 after a change only need the
+position, not a rest, because nothing switches there. A push arriving directly at
 the transfer must also finish within 1 mm along its stroke axis. While
 waiting, trajectory time stops. Gains, gravity support, feedback, tracking,
 self-contact monitoring, Stop, lease, watchdog and the run deadline remain

@@ -13,7 +13,7 @@ NORMAL_M, PRELOCK_M, CLEAR_M = .025, .012, .070
 CHANGE_MAX_N = 100.
 # Seat push at W2: ramp to the operator's force, hold it, release. The arrival check
 # starts afterwards. Nothing but motor peak torque and CHANGE_MAX_N reduces it.
-SEAT_RISE_S, SEAT_HOLD_S, SEAT_FALL_S = 1., 3., .5
+SEAT_RISE_S, SEAT_HOLD_S, SEAT_FALL_S = .5, 3., .5
 SEAT_PUSH_S = SEAT_RISE_S + SEAT_HOLD_S + SEAT_FALL_S
 # The tool seats in two snaps past W2: the wrist (J6) twists one way at the first and springs
 # back past zero at the second. All four seated runs of 2026-12-26 show 1.1-1.2 then about
@@ -589,7 +589,7 @@ class SeatShift:
     The target follows the arm as the push fades, so the return starts from rest with no
     force. Holding the fully pushed pose instead shoved the tool back in with 38 N (2026-12-26 16:12)."""
 
-    RETURN_S = 1.
+    RETURN_S = .6
     BLEND_S = 1.5
 
     def __init__(self, seated, entry, lift_end, plan_end):

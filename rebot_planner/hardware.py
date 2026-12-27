@@ -2474,7 +2474,10 @@ class Hardware:
                             # further out than W2: friction may leave it off the entry pose.
                             near = (seat.returned if seat is not None and 'seat_direction' in change else
                                     np.all(np.abs(measured - expected_q) <= HOLD_TARGET_TOLERANCE))
-                            arrived = not pushing and near and hold_check['settled']
+                            # A plain arrival switches nothing: check the position in passing, without
+                            # first proving 0.2 s of rest.
+                            passing = change['action'] == 'arrival' and 'seat_direction' not in change
+                            arrived = not pushing and near and (passing or hold_check['settled'])
                             # A shifted lift ends beside W1 by the same offset; joints cover it.
                             if 'coupling' in change and arrived and (seat is None or 'seat_direction' in change):
                                 actual = monitor.coupling(measured, trajectory_began + change['start'] - settling)
