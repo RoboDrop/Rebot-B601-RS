@@ -358,11 +358,8 @@ class DockTests(TestCase):
             plan = sample_plan_state(log['plan_used'], r['trajectory_time'])[0]
             np.testing.assert_allclose(target(r) - plan, entry, atol=2e-4)
         np.testing.assert_allclose(target(rows[-1]), self.payload['start'], atol=1e-6)
-        # No jump in the target, except to follow the fake arm where it is snapped into the seat.
-        steps = np.abs(np.diff([target(r) for r in rows], axis=0)).max(axis=1)
-        snap = np.abs(np.diff([r['actual_position'] for r in rows], axis=0)).max(axis=1) > .003
-        self.assertLessEqual(snap.sum(), 1)
-        self.assertLess(steps[~(snap | np.r_[False, snap[:-1]])].max(), .003)
+        steps = np.abs(np.diff([target(r) for r in rows], axis=0)).max()
+        self.assertLess(steps, .003)
         # Nothing shoves the tool back in once the push has faded.
         after = [r['dock_delivered_n'] or 0. for r in rows if r.get('dock_push_n') is None
                  and r['trajectory_time'] <= log['tool_changes_start'] + 1e-6]
@@ -375,68 +372,6 @@ class DockTests(TestCase):
             for r in rows[end-3:end+3]], axis=0)).max(), 1.)
         if past:  # The return starts where the arm rests, so it is a slow move.
             self.assertLess(min(np.abs(target(r) - seated).max() for r in rows), .002)
-
-    def pushed_twist(self, plan, event, move, follow, resistance=4500., rail=None):
-        """Rest pose of the drives' springs plus the push against a holder that only
-        resists along the slot, or that also guides the tool along a `rail` beside W2 (m across
-        the slot). Returns mm past W2, degrees off W2's orientation and the holder's side force."""
-        s = ForceMoveSchedule(plan, kp=KP, kd=KD)
-        dock, w2, g = s.moves[4]['dock'], np.array(event['q'], dtype=float), np.array(move['support_nm'][-1])
-        jac, dt, q = np.array(move['jacobian'][-1]), .005, np.array(event['q'], dtype=float)
-        for i in range(400):
-            shift = s.seat_shift(event, q, plan['duration'])
-            target = w2 + (shift.at(event['start'])[0] if follow else 0.)
-            error = target - q
-            pd = KP[:6] * error[:6]
-            tau = s.effort(move['end'], q, target, g, dt, pd=pd, gravity=g, velocity_error=np.zeros(6),
-                           age=.005, dock_event=event)
-            depth = float(dock.j[-1, 0] @ (q - w2)[:6])
-            back = jac[:3].T @ np.array(move['direction']) * resistance * max(0., depth)
-            side = np.zeros(2)
-            if rail is not None:
-                side = 9000. * (dock.j[-1, 1:3] @ (q - w2)[:6] - rail)
-                back = back + dock.j[-1, 1:3].T @ side
-            q[:6] += dt * (pd + tau - back) / KD[:6]
-        self.assertAlmostEqual(dock.push_total, 50., delta=.5)
-        return depth * 1e3, float(np.degrees(np.linalg.norm(jac[3:] @ (q - w2)[:6]))), float(np.hypot(*side))
-
-    def test_seat_push_goes_straight_along_the_slot(self):
-        p = deepcopy(self.payload)
-        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
-        plan = plan_sequence(p)
-        event, move = docking.events(plan, [1, 2])[4], plan['force_moves'][4]
-        self.assertEqual(event['action'], 'geometry')
-        depth, twist, _ = self.pushed_twist(plan, event, move, follow=True)
-        fixed_depth, fixed, _ = self.pushed_twist(plan, event, move, follow=False)
-        self.assertAlmostEqual(depth, fixed_depth, delta=.5)  # Same force, same depth.
-        self.assertGreater(depth, 10.)
-        self.assertGreater(fixed, 1.)
-        self.assertLess(twist, .1)
-
-    def test_seat_push_lets_the_holder_guide_the_tool_sideways(self):
-        p = deepcopy(self.payload)
-        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
-        plan = plan_sequence(p)
-        event, move = docking.events(plan, [1, 2])[4], plan['force_moves'][4]
-        rail = np.array([.001, .002])
-        with patch.object(docking, 'SEAT_SIDE_FOLLOW', 0.):
-            stiff = self.pushed_twist(plan, event, move, follow=True, rail=rail)
-        soft = self.pushed_twist(plan, event, move, follow=True, rail=rail)
-        self.assertAlmostEqual(soft[0], stiff[0], delta=.5)  # Same depth.
-        self.assertLess(soft[2], .45 * stiff[2])
-        self.assertLessEqual(soft[1], stiff[1] + .05)
-
-    def test_side_following_builds_up_with_the_push(self):
-        p = deepcopy(self.payload)
-        p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
-        dock = docking.DockControl(plan_sequence(p)['force_moves'][4], KP, KD, .001, .001, .01, .05)
-        offset = dock.slide @ np.array([-.0005, .001, .002])
-        np.testing.assert_allclose(dock.push_target(offset), 0., atol=1e-12)
-        for elapsed, share in ((docking.SEAT_RISE_S / 2, .5), (docking.SEAT_RISE_S * 2, 1.)):
-            dock.push_s = elapsed
-            target = dock.j[-1] @ dock.push_target(offset)
-            np.testing.assert_allclose(target, np.r_[0., np.array([.001, .002]) * share * docking.SEAT_SIDE_FOLLOW,
-                                                     np.zeros(3)], atol=1e-9)
 
     ENTRY = np.array([0., 0., 0., .003, -.003, .002, 0.])
 
@@ -452,8 +387,6 @@ class DockTests(TestCase):
 
     # J6 torque past W2, every 10 ms: the run of 2026-12-26 16:18, and the unseated 2026-12-19 run.
     SEATING = (0., .1, .1, .2, .1, .2, 1.1, 1.1, 1., 1., 1., -.6, -.5, -.4, -.5, -.4, -.5, -.4)
-    # Straight push of 2026-12-27: J6 relaxes without reversing.
-    STRAIGHT = (.4, .43, .46, .63, .85, .97, 1.15, 1.32, 1.43, 1.47, 1.46, .03, -.14, .18, .11, -.17, .09, .1)
     UNSEATED = (.1, .2, .3, .2, .1, .1, .2, .3, .2, .1, .1, .2, .1, .1, .2, .1, .1, .2)
 
     def seat_watch(self, move, wrist, past=.005):
@@ -467,8 +400,8 @@ class DockTests(TestCase):
         p = deepcopy(self.payload)
         p['steps'][5] = {**line(.012), 'seat_force_n': 50.}
         move = plan_sequence(p)['force_moves'][4]
-        for sign, wrist in ((sign, wrist) for sign in (1., -1.) for wrist in (self.SEATING, self.STRAIGHT)):
-            dock, stats = self.seat_watch(move, [sign * nm for nm in wrist])
+        for sign in (1., -1.):
+            dock, stats = self.seat_watch(move, [sign * nm for nm in self.SEATING])
             self.assertEqual((dock.push_s, stats['seated_push_n']), (docking.SEAT_RISE_S + docking.SEAT_HOLD_S, 45.))
         for wrist, past in ((self.UNSEATED, .005), (self.SEATING, 0.), ((.6,)*9, .005), ((-.5,)*9, .005)):
             dock, stats = self.seat_watch(move, wrist, past)

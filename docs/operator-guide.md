@@ -215,9 +215,7 @@ temperature checks still apply. Use it for the final insertion, not routinely.
 force you set, up to 100 N, wherever the tool is. It takes 0.5 s to build, holds
 for 3 s and releases in 0.5 s at up to the motors' peak torque. The arrival
 check starts after that. The slide before it never pauses. If the run stops, the
-message gives the set and held force. During the push the arm's target follows the
-tool along the slot and three quarters of its sideways and vertical offset, so the
-holder guides the tool while the arm holds it square. A tool at or past W2 along the
+message gives the set and held force. A tool at or past W2 along the
 slot counts as seated, whatever its tilt. The push ends early
 when the wrist torque shows the tool snapping in; otherwise it runs in full. It fades to
 no force with the target following the arm, then the arm goes

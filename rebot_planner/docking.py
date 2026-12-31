@@ -15,16 +15,10 @@ CHANGE_MAX_N = 100.
 # starts afterwards. Nothing but motor peak torque and CHANGE_MAX_N reduces it.
 SEAT_RISE_S, SEAT_HOLD_S, SEAT_FALL_S = .5, 3., .5
 SEAT_PUSH_S = SEAT_RISE_S + SEAT_HOLD_S + SEAT_FALL_S
-# The tool seats in two snaps past W2: the wrist (J6) twists one way at the first and relaxes
-# at the second. Seated runs of 2026-12-26 and 27 twist to 1.1-1.5 N.m. With the target fixed at
-# W2 J6 then sprang back to about -0.5; with the straight push it only fell to about 0.1
-# (2026-12-27 midday run, where waiting for a reversal held the full push on a seated tool).
-# The unseated run of 2026-12-19 stays within 0.08-0.3. Seen, it only ends the push.
-SEAT_TWIST_NM, SEAT_RELAXED_NM, SEAT_TICKS, SEAT_PAST_M = .5, .3, 3, .001
-# Share of the tool's offset across the slot that the push target follows, so the holder
-# guides the tool and the arm keeps a quarter of its side stiffness. On 2026-12-27 the tool
-# rode 2.3 mm above and 0.9 mm beside the target, pressed about 9 N down and 3.5 N sideways.
-SEAT_SIDE_FOLLOW = .75
+# The tool seats in two snaps past W2: the wrist (J6) twists one way at the first and springs
+# back past zero at the second. All four seated runs of 2026-12-26 show 1.1-1.2 then about
+# -0.5 N.m; the unseated run of 2026-12-19 stays within 0.08-0.3. Seen, it only ends the push.
+SEAT_TWIST_NM, SEAT_UNTWIST_NM, SEAT_TICKS, SEAT_PAST_M = .5, .2, 3, .001
 # Stationary hold for each load or geometry switch on a Dock line change. The arm leaves
 # after HANDOFF_S if the departure checks pass, and otherwise keeps holding until they do,
 # up to the HANDOFF_READY_S they always had. Recorded weight changes finish in 0.05 s.
@@ -310,15 +304,13 @@ class DockControl:
         self.held_ticks = 0
         self.goal = 0.
         self.release_from = None  # Push force when the tool was seen to seat.
-        self.twist = self.relaxed = 0
+        self.twist = self.untwisted = 0
         # Basis with d first. Choose the least parallel Cartesian axis to build its complement.
         side = np.cross(self.d, np.eye(3)[np.argmin(abs(self.d))])
         side /= np.linalg.norm(side)
         self.basis = np.array([self.d, side, np.cross(self.d, side)])
         self.kp = kp
         self.j[:, :3] = self.basis @ self.j[:, :3]
-        # Joint motion per metre along and across the slot at W2, with W2's orientation.
-        self.slide = np.linalg.inv(self.j[-1])[:, :3] if self.seat_force else None
         # One command bin plus one report bin projected onto each line axis.
         self.resolution = np.abs(self.j[:, :3]).sum(axis=2) * (2 * POSITION_BIN_RAD)
         compliance = (self.j**2 / kp).sum(axis=2)
@@ -338,13 +330,6 @@ class DockControl:
         rates = weighted.transpose(0, 2, 1) @ (self.stiffness[:, :, None] * weighted)
         self.rate = np.linalg.eigvalsh(rates)[:, -1]
 
-    def push_target(self, offset):
-        """Joint offsets from W2 for the push target, given the arm's own: its depth along the
-        slot, and across the slot a share that builds up with the push. W2's orientation."""
-        along, *across = self.j[-1, :3] @ offset
-        share = SEAT_SIDE_FOLLOW * min(1., self.push_s / SEAT_RISE_S)
-        return self.slide @ np.array([max(0., along), share * across[0], share * across[1]])
-
     @property
     def pushing(self):
         return self.seat_force > 0. and self.push_s < SEAT_PUSH_S
@@ -356,23 +341,21 @@ class DockControl:
         self.transverse_n = self.basis[1:] @ (previous.basis[1:].T @ previous.transverse_n)
 
     def watch_seat(self, past_m, wrist_nm, stats):
-        """End the push once the wrist has twisted and relaxed, as when the tool seats.
-        Never seen: full push."""
+        """End the push once the wrist torque shows the tool seating. Never seen: full push."""
         if self.release_from is not None or past_m < SEAT_PAST_M or not math.isfinite(wrist_nm):
             return
         if abs(wrist_nm) >= max(SEAT_TWIST_NM, abs(self.twist)) and self.twist * wrist_nm >= 0.:
             self.twist = wrist_nm
-        self.relaxed = self.relaxed + 1 if (
-            self.twist and wrist_nm * math.copysign(1., self.twist) <= SEAT_RELAXED_NM) else 0
-        if self.relaxed >= SEAT_TICKS and self.push_s < SEAT_RISE_S + SEAT_HOLD_S:
+        self.untwisted = self.untwisted + 1 if (
+            self.twist and wrist_nm * math.copysign(1., self.twist) <= -SEAT_UNTWIST_NM) else 0
+        if self.untwisted >= SEAT_TICKS and self.push_s < SEAT_RISE_S + SEAT_HOLD_S:
             self.release_from = self.goal
             self.push_s = SEAT_RISE_S + SEAT_HOLD_S
             stats.update(seated_past_w2_m=past_m, seated_push_n=self.goal)
 
     def _seat_push(self, k, w, j, e, ff, total, flange, held, dt, stats):
-        """Total axial push follows the set force, wherever the tool is. The target
-        follows it along and mostly across the slot (push_target). Position, tilt and
-        side error never reduce the force. The drives' position spring counts toward the force and
+        """Total axial push follows the set force, wherever the tool is. Position, tilt and
+        side error never reduce it. The drives' position spring counts toward the force and
         its pull-back is cancelled, while their damping is kept. The push fades to no axial
         force, not to that pull-back. Alignment gets what is left."""
         t = self.push_s
@@ -610,21 +593,13 @@ class SeatShift:
     Lifting from the pushed pose jams: on 2026-12-26 a 50 N push left the tool 12 mm past
     W2, tilted 2 degrees against the holder's side, and the lift could not move.
     The target follows the arm as the push fades, so the return starts from rest with no
-    force. Holding the fully pushed pose instead shoved the tool back in with 38 N (2026-12-26 16:12).
-
-    During the push the target is `line` (DockControl.push_target): W2 moved along the slot to
-    the arm's own depth and most of the way to it across the slot, so the drives hold the tool
-    square and let the holder guide it instead of pulling it back toward W2. With the
-    target left at W2 the arm turned about 1.6 degrees in pitch and 1.1 in yaw while it went
-    11 mm past W2 (five runs, 2026-12-26 and 27)."""
+    force. Holding the fully pushed pose instead shoved the tool back in with 38 N (2026-12-26 16:12)."""
 
     RETURN_S = .6
     BLEND_S = 1.5
 
-    def __init__(self, seated, entry, lift_end, plan_end, line=None, released=True):
+    def __init__(self, seated, entry, lift_end, plan_end):
         self.seated, self.entry, self.lift_end = seated, entry, lift_end
-        self.line = np.zeros(7) if line is None else line
-        self.released = released
         self.span = min(self.BLEND_S, plan_end - lift_end)
         self.level = 0.  # Rises to 1 while the push is released.
         self.back = 0.   # Then rises to 1 as the arm returns to the entry pose.
@@ -636,8 +611,7 @@ class SeatShift:
     def at(self, seconds):
         if seconds <= self.lift_end or self.span <= 0.:
             s = self.back*self.back*(3. - 2.*self.back)
-            pushed = self.line * (1. - self.level) + self.seated * self.level
-            return pushed * (1. - s) + self.entry * s, np.zeros(7)
+            return self.seated * self.level * (1. - s) + self.entry * s, np.zeros(7)
         u = min(1., (seconds - self.lift_end) / self.span)
         return (self.entry * (1. - u*u*(3. - 2.*u)), -self.entry * 6.*u*(1. - u) / self.span)
 
